@@ -17,9 +17,11 @@ Always ask about, at minimum:
 2. **Degree of math complexity / difficulty** — easy / medium / hard (see calibration in Step 4). This is the axis of how INTERTWINED topics are and how COMPLEX the math is.
 3. **Math-intensive ratio** — confirm the 30–45% split; for non-math topics, whether to include math-intensive questions at all (see Step 3). Do **not** ask whether to use numbers: math questions are always symbolic (see "Symbolic, not numerical" in Step 4).
 4. **Generation mode** — file-content / file-subject / topic-focused (see Step 1).
-5. **Foundations** — a dedicated *foundations quiz* or an *opening foundations block* (see
-   "Foundations first" in Step 4). Recommend the dedicated quiz when the quizzes directory has no
-   earlier quiz on this topic; otherwise recommend the opening block.
+5. **Foundations — always ask whether this quiz should be a foundations quiz** (never assume),
+   on every quiz request: a dedicated *foundations quiz*, an *opening foundations block*, or *none* (see "Foundations first" in
+   Step 4). Recommend the dedicated quiz when the quizzes directory has no earlier quiz on this
+   topic, otherwise the opening block. Foundations questions are always **medium** difficulty,
+   whatever difficulty is chosen for the rest of the quiz.
 
 Only after the user confirms (or overrides) these do you proceed to Step 1. The one exception: if the user explicitly says "use defaults" / "don't ask", honor that for this run. The default posture is always to ask.
 
@@ -74,42 +76,51 @@ Write questions in the MD format below. Follow these rules:
 
 **Foundations first (the first quizzes of every topic):**
 
-Applications come after the student can say what the model assumes and what "solved" means in
-it. So the **first quiz on a topic is a foundations quiz** (at least 70% of its questions), and
-**every later quiz opens with a foundations block** (`## foundations`, the first section, at least
-20% of the questions, never fewer than 2). Foundations questions test five things:
+Applications come after the student can state the problem formally and say what "solved" means in
+it. Whether foundations are included is **always asked in Step 0**. When they are, the **first
+quiz on a topic is a foundations quiz** (at least 70% foundations) and later quizzes **open with
+a foundations block** (`## foundations`, the first section, at least 20% of the questions, never
+fewer than 2). Foundations questions are **medium** difficulty: they connect the definition, the
+conditions and the result, and are never pure recall. They test five things:
 
-1. **The solution concept, and why it is the right one.** Competitive equilibrium, Nash, subgame
-   perfection, Bayesian Nash, perfect Bayesian, rational-expectations pricing, no-arbitrage — what
-   each requires, and what goes wrong if the weaker one is used (a Nash equilibrium sustained by
-   a non-credible threat; a price that ignores what the action reveals).
-2. **The efficiency benchmark.** Pareto efficiency and its conditions, first-best vs second-best,
-   the welfare theorems and when they fail, whether the equilibrium found is efficient and who
-   bears the inefficiency.
-3. **The equilibrium conditions the solution must satisfy.** First-order conditions, market
-   clearing, competitive investors breaking even (zero expected profit), participation (IR) and
-   incentive-compatibility (IC) constraints, limited liability, belief consistency and sequential
-   rationality, no-arbitrage.
-4. **The assumptions that make the model solvable, and what each one buys.** Who knows what and
-   when (information structure, timing of moves), common knowledge, rationality, risk neutrality,
-   commitment, verifiability/contractibility, competitive vs monopolistic supply of capital. Ask
-   what changes when one is relaxed.
-5. **How agents price or value claims inside the model.** Canonical case: outside investors buy
-   new equity in a firm that may take a project. They price the shares neither at the firm's
-   current (no-project) value nor at the value "as if the project were sure": competitive,
-   rational investors anticipate the decision the firm will take and break even given their
-   beliefs, so they pay the expected value of the claim *conditional on the firm's equilibrium
-   decision* — and, under asymmetric information, conditional on what the decision to issue
-   reveals (the pooling discount behind under-investment). Distractors are exactly those wrong
-   pricing rules: current value, value with the project for certain, value using insiders'
-   private information, value ignoring dilution.
+1. **The formal definition of the problem.** The primitives written as the course writes them: for
+   a game, players, actions or strategies, information and types, timing, and payoffs; for a
+   market or contract model, agents, endowments or technologies, preferences, constraints and
+   what each agent chooses; for a stochastic model, the probability space, filtration, dynamics
+   (SDE) and the payoff or objective. Ask which formulation is correct, which primitive is
+   missing, or what changes if one is altered.
+2. **The equilibrium (solution) conditions.** The concept used — competitive equilibrium, Nash,
+   subgame perfection, Bayesian Nash, perfect Bayesian, rational-expectations pricing,
+   no-arbitrage — and the conditions a solution must satisfy: first-order conditions, market
+   clearing, break-even of competitive investors, participation (IR) and incentive-compatibility
+   (IC) constraints, belief consistency and sequential rationality, the martingale condition under
+   the pricing measure. Include the efficiency benchmark (Pareto, first-best vs second-best) where
+   the course uses one.
+3. **The common assumptions used to solve problems, and what each one buys.** Information
+   structure and timing, common knowledge, rationality, risk neutrality, limited liability,
+   commitment, verifiability, competitive capital supply, complete markets, frictionless trading,
+   Lipschitz/growth conditions. Ask what breaks when one is dropped. Canonical case: investors
+   buying new equity in a firm that may take a project price it at the expected value of the claim
+   *conditional on the firm's equilibrium decision* (and on what the decision to issue reveals), not
+   at the no-project value, not at the value with the project for certain, not with insiders'
+   information; those wrong pricing rules are the distractors.
+4. **How results are stated formally.** The result written as the course states it, as in game
+   theory: "a strategy profile $\sigma^*$ is a subgame-perfect equilibrium if and only if…", "in any
+   PBE, the high type chooses…", "under $\mathbb{Q}$, $e^{-rt}S_t$ is a martingale, hence
+   $V_0 = \mathbb{E}^{\mathbb{Q}}[e^{-rT}g(S_T)]$". Ask which statement is correct and complete
+   (quantifiers, conditions, the object being characterised), and what each hypothesis is needed for.
+5. **How the result is measured and tested empirically.** What data identify the parameters, the
+   estimator or calibration used, the testable prediction and the test that would reject it, and
+   the usual threats (endogeneity, selection, measurement error, look-ahead bias, overfitting).
+   Example: how a pecking-order prediction, a risk-neutral density, an implied risk-free rate or a
+   term-structure model is estimated and tested.
 
-Each foundations explanation names the assumption or condition at work and says what breaks if it
-is dropped. Outside economics and finance the same block tests the course's equivalent ground
-rules — the guarantees and assumptions of the model in use (the C abstract machine, a memory
-model's ordering guarantees, an algorithm's preconditions, an agent's tool contract) — before
-any application. Foundations questions count toward the conceptual share and may be symbolic
-(e.g. "which constraint binds", "what is the investors' break-even condition").
+Each foundations explanation names the definition, condition or assumption at work and what breaks
+without it. Outside economics and finance the same five items apply to the course's own models (the
+C abstract machine and its defined-behaviour rules, a memory model's ordering guarantees, an
+algorithm's preconditions and complexity claims, an agent's tool contract) and to how claims about
+them are measured (benchmarks, tests, evals). Foundations questions count toward the conceptual
+share and may be symbolic.
 
 **Distribution:**
 - 30-45% math-intensive (derivations, comparative statics, proofs) — if applicable
