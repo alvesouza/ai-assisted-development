@@ -1,0 +1,435 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 05 --- Context Engineering and Agent-Ready Repositories}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} Class 04 --- tools and MCP, and their context cost.
+    \item \textbf{This class:} managing what the model sees across a whole session and a whole
+      repository: compaction, subagents, memory files, skills, hooks, and repo structure.
+    \item \textbf{Next:} Class 06 --- Agentic workflows: autonomy, planning and multi-agent work.
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 3 (\emph{The AI IDE}: context
+      management) and Fall 2026 weeks 3--5 (agent skills; CLAUDE.md vs AGENTS.md and hooks;
+      agent-ready codebases).
+  \end{itemize}
+  \keyidea{This repository is itself a worked example: a short always-loaded
+  \texttt{CLAUDE.md}, rule packs in \texttt{rules/} loaded on demand, and skills and hooks in
+  \texttt{.claude/}. Read them as course material.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  \begin{enumerate}
+    \item Define context engineering and explain why more context can mean worse results.
+    \item Recognize the four long-context failure modes and their coding symptoms.
+    \item Use compaction, clearing, just-in-time retrieval, notes and subagents deliberately.
+    \item Write a useful CLAUDE.md / AGENTS.md and know what to leave out.
+    \item Write a skill (progressive disclosure) and a hook (deterministic guardrail).
+    \item Score a repository's agent-readiness and raise it.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{From prompt engineering to context engineering}
+  \begin{itemize}
+    \item \textbf{Prompt engineering:} write one good instruction.
+    \item \textbf{Context engineering:} decide, at every step of a long-running agent, which
+      tokens are in the window --- instructions, tools, memory, retrieved files, tool results,
+      history.
+    \item Anthropic frames context as a finite \emph{attention budget} with diminishing
+      returns: the goal is the smallest set of high-signal tokens that makes the desired
+      outcome likely.
+    \item Coding agents make this acute: one test log or one large file can be bigger than the
+      whole instruction set.
+  \end{itemize}
+  \keyidea{Every token you add competes for attention with every token already there (Class 01:
+  context rot). Adding is easy; curating is the skill.}
+\end{frame}
+
+\begin{frame}{How a session's context grows}
+  \centering
+  \begin{tikzpicture}[x=0.55cm, y=0.42cm]
+    \draw[-{Stealth}] (0,0) -- (21,0) node[below left, font=\scriptsize] {turns};
+    \draw[-{Stealth}] (0,0) -- (0,8.6) node[above, font=\scriptsize] {tokens in window};
+    \draw[warn, dashed] (0,7.5) -- (20.5,7.5) node[above left, font=\scriptsize, text=warn] {practical quality limit};
+    \foreach \t/\h in {1/1.6,2/2.2,3/3.1,4/3.6,5/4.6,6/5.1,7/6.2,8/6.8,9/7.3} {
+      \fill[accent!30] (\t-0.4,0) rectangle (\t+0.4,1.2);
+      \fill[warn!30] (\t-0.4,1.2) rectangle (\t+0.4,\h);
+    }
+    \draw[-{Stealth}, thick, ok] (9.6,6.5) -- (10.5,2.6) node[midway, right, font=\scriptsize] {compact};
+    \foreach \t/\h in {11/2.1,12/2.7,13/3.5,14/4.0,15/4.8} {
+      \fill[accent!30] (\t-0.4,0) rectangle (\t+0.4,1.2);
+      \fill[ok!30] (\t-0.4,1.2) rectangle (\t+0.4,1.9);
+      \fill[warn!30] (\t-0.4,1.9) rectangle (\t+0.4,\h);
+    }
+    \draw[-{Stealth}, thick, ok] (15.6,4.5) -- (16.5,1.6) node[midway, right, font=\scriptsize] {clear};
+    \foreach \t/\h in {17/1.6,18/2.3,19/2.9} {
+      \fill[accent!30] (\t-0.4,0) rectangle (\t+0.4,1.2);
+      \fill[warn!30] (\t-0.4,1.2) rectangle (\t+0.4,\h);
+    }
+    \node[font=\scriptsize, align=left, anchor=west] at (11,7.6) {};
+    \fill[accent!30] (1,-1.6) rectangle (1.6,-1.1); \node[font=\scriptsize, anchor=west] at (1.7,-1.35) {fixed: system, tools, memory};
+    \fill[warn!30] (8,-1.6) rectangle (8.6,-1.1); \node[font=\scriptsize, anchor=west] at (8.7,-1.35) {history + tool results};
+    \fill[ok!30] (14,-1.6) rectangle (14.6,-1.1); \node[font=\scriptsize, anchor=west] at (14.7,-1.35) {summary};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  {\small Illustrative shape, not measured data. In the lab you plot your own session with
+  \texttt{/context} snapshots.}
+\end{frame}
+
+\begin{frame}{How long contexts fail (Breunig, 2025)}
+  \small
+  \begin{tabular}{p{2.3cm}p{4.8cm}p{5.8cm}}
+    \toprule
+    Failure & What happens & Coding-agent symptom \\
+    \midrule
+    Poisoning & an error or hallucination enters the context and is referenced again &
+      a wrong assumption about an API is repeated in every later edit \\
+    Distraction & the long history outweighs what the model learned in training &
+      the agent repeats earlier actions instead of planning new ones \\
+    Confusion & superfluous content (e.g.\ many tools) is used anyway &
+      calls an irrelevant MCP tool because it is there \\
+    Clash & parts of the context contradict each other &
+      CLAUDE.md says pytest, an old message says unittest \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  \pitfall{``Fix it in the same session'' after a bad turn often fails: the bad turn is still in
+  context. Rewind or clear, then restate the task with what you learned.}
+\end{frame}
+
+\begin{frame}{Techniques}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Keep out}
+    \begin{itemize}\small
+      \item \textbf{Just-in-time retrieval:} give paths and search tools; let the agent
+        \texttt{grep}/\texttt{glob} and read what the step needs.
+      \item \textbf{Progressive disclosure:} load a summary first, details on demand (skills).
+      \item \textbf{Bounded tool output:} truncate, paginate, filter.
+    \end{itemize}
+    \textbf{Take out}
+    \begin{itemize}\small
+      \item \textbf{Compaction:} replace history with a summary.
+      \item \textbf{Clearing:} drop old tool results or the whole session.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Put elsewhere}
+    \begin{itemize}\small
+      \item \textbf{Structured notes:} progress files, plans, TODO lists the agent re-reads.
+      \item \textbf{Subagents:} do noisy work in a separate window, return a short result.
+    \end{itemize}
+    \textbf{In Claude Code}
+    \begin{itemize}\small
+      \item \texttt{/context} shows usage by category.
+      \item \texttt{/compact [focus]} summarizes now; auto-compaction near the limit.
+      \item \texttt{/clear} between unrelated tasks.
+      \item API: server-side compaction and context editing (beta).
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Frequent intentional compaction (HumanLayer ACE-FCA)}
+  \centering
+  \begin{tikzpicture}[
+      ph/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.5cm,
+        minimum height=0.9cm, align=center, font=\footnotesize},
+      doc/.style={draw=ok, thick, fill=ok!10, minimum width=2.1cm, minimum height=0.7cm,
+        align=center, font=\scriptsize},
+      arr/.style={-{Stealth}, thick}]
+    \node[ph] (r) {Research\\\scriptsize fresh context};
+    \node[ph, right=1.6cm of r] (p) {Plan\\\scriptsize fresh context};
+    \node[ph, right=1.6cm of p] (i) {Implement\\\scriptsize fresh context};
+    \node[doc, below=0.7cm of r] (rd) {research.md};
+    \node[doc, below=0.7cm of p] (pd) {plan.md};
+    \node[doc, below=0.7cm of i] (id) {progress notes};
+    \draw[arr] (r) -- (rd); \draw[arr] (p) -- (pd); \draw[arr] (i) -- (id);
+    \draw[arr] (rd.east) -- (p.south west);
+    \draw[arr] (pd.east) -- (i.south west);
+    \node[font=\scriptsize, text=ok, below=0.05cm of rd] {human review};
+    \node[font=\scriptsize, text=ok, below=0.05cm of pd] {human review};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Each phase starts from a compact artefact, not from the previous phase's transcript.
+    \item Human attention goes where leverage is highest: a wrong line of research becomes
+      thousands of wrong lines of code.
+    \item Same idea as Class 02's RePPIT, with the context boundary made explicit.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Memory files: CLAUDE.md and AGENTS.md}
+  \begin{itemize}
+    \item \textbf{CLAUDE.md} is read by Claude Code at session start and added to context.
+      Locations: organization policy, user (\texttt{\textasciitilde/.claude/CLAUDE.md}),
+      project (\texttt{./CLAUDE.md} or \texttt{./.claude/CLAUDE.md}); files in parent directories
+      load at start, files in subdirectories when the agent works there.
+    \item Imports: \texttt{@path/to/file} pulls another file in. \texttt{/memory} edits them.
+    \item \textbf{AGENTS.md} is an open format read by many agents (Codex, Cursor, Copilot and
+      others). Keep one source and generate or import the other.
+    \item Treat it like code: reviewed, versioned, short, and tested by watching agents use it.
+  \end{itemize}
+  \keyidea{This repo's \texttt{CLAUDE.md} states its own budget (900 tokens, checked by
+  \texttt{tools/token\_report.py}) and is generated from \texttt{rules/core.md} --- memory as a
+  build artefact.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a CLAUDE.md that earns its tokens}
+\begin{lstlisting}
+# Orders service (Python 3.12, FastAPI; C# 12 worker in worker/)
+## Commands
+- Test: `pytest -q`   (single file: `pytest -q tests/test_x.py`)
+- Lint+format: `ruff check --fix . && ruff format .`
+- Worker: `dotnet test worker/Worker.Tests`
+## Conventions
+- Money is `Decimal` (Python) / `decimal` (C#). Never float.
+- DB access only through `app/repo.py`; handlers never import SQLAlchemy.
+## Gotchas
+- Tests need `docker compose up -d db` first; they fail with "connection refused" otherwise.
+- `app/legacy/` is frozen: do not refactor, only fix with a test.
+## Where to look
+- Architecture: @docs/architecture.md   Domain terms: @docs/glossary.md
+\end{lstlisting}
+  {\small Leave out: style a formatter enforces, generic advice (``write clean code''), long
+  docs (import or link instead), anything stale. Each line should prevent an observed mistake.}
+\end{frame}
+
+\begin{frame}{Skills: know-how loaded on demand}
+  \centering
+  \begin{tikzpicture}[
+      lv/.style={draw=accent, thick, rounded corners, align=left, font=\footnotesize,
+        text width=3.7cm, minimum height=0.85cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[lv, fill=accent!25] (l1) {\textbf{1. name + description}\\\scriptsize always in context, few tokens};
+    \node[lv, fill=accent!15, right=0.45cm of l1] (l2) {\textbf{2. SKILL.md body}\\\scriptsize read when the task matches};
+    \node[lv, fill=accent!6, right=0.45cm of l2] (l3) {\textbf{3. bundled files, scripts}\\\scriptsize read or run only if needed};
+    \draw[arr] (l1) -- (l2); \draw[arr] (l2) -- (l3);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item A skill is a folder: \texttt{.claude/skills/<name>/SKILL.md} with YAML front matter
+      (\texttt{name}, \texttt{description}) plus optional scripts and references.
+    \item \textbf{Progressive disclosure} (Anthropic, \emph{Agent Skills}): the description is
+      the trigger, so write it as ``use when \ldots''.
+    \item Scripts are executed, not read: deterministic work costs no context.
+    \item This repo ships several (\texttt{.claude/skills/}): read one as an example.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a release-notes skill}
+\begin{lstlisting}
+---
+name: release-notes
+description: Draft release notes from merged PRs since the last tag. Use when the
+  user asks for release notes, a changelog entry, or "what changed since vX".
+---
+# Release notes
+1. Run `python scripts/prs_since_tag.py` (prints one JSON line per merged PR).
+2. Group by label: feature, fix, breaking, internal. Drop `internal`.
+3. One line per PR, user-facing wording, PR number at the end.
+4. Breaking changes first, each with a one-line migration hint.
+5. Write to CHANGELOG.md under a new heading; do not edit older entries.
+See `reference/style.md` for tone and examples (read only if unsure).
+\end{lstlisting}
+  {\small The script does the API work deterministically; the model does the judgement
+  (grouping, wording). The reference file costs nothing unless opened.}
+\end{frame}
+
+\begin{frame}[fragile]{Hooks: deterministic guardrails}
+\begin{lstlisting}
+// .claude/settings.json (project, checked in)
+{ "hooks": {
+    "PreToolUse":  [{ "matcher": "Read|Edit|Write",
+       "hooks": [{ "type": "command", "command": "python .claude/hooks/guard_secrets.py" }] }],
+    "PostToolUse": [{ "matcher": "Edit|Write",
+       "hooks": [{ "type": "command", "command": "ruff format -q . && ruff check -q ." }] }],
+    "Stop":        [{
+       "hooks": [{ "type": "command", "command": "python .claude/hooks/tests_must_pass.py" }] }]
+} }
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Events include \texttt{SessionStart}, \texttt{UserPromptSubmit}, \texttt{PreToolUse},
+      \texttt{PostToolUse}, \texttt{PreCompact}, \texttt{Stop}, \texttt{SubagentStop}.
+    \item Hooks run your command with the event as JSON on stdin. \textbf{Exit code 2} blocks
+      (\texttt{PreToolUse}: the call; \texttt{Stop}: stopping) and sends stderr to the model.
+    \item C\# repo: swap in \texttt{dotnet format -{}-verify-no-changes} and
+      \texttt{dotnet test}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: two hook scripts}
+\begin{lstlisting}[language=Python]
+# .claude/hooks/guard_secrets.py  -- PreToolUse
+import json, re, sys
+path = json.load(sys.stdin).get("tool_input", {}).get("file_path", "")
+if re.search(r"(^|[\\/])\.env(\.|$)|\.pem$|id_rsa", path):
+    print(f"Blocked: {path} may hold secrets. Reference variables by name.", file=sys.stderr)
+    sys.exit(2)                       # block the call; stderr goes to the model
+
+# .claude/hooks/tests_must_pass.py  -- Stop
+import json, subprocess, sys
+if json.load(sys.stdin).get("stop_hook_active"):
+    sys.exit(0)                       # already continued once because of this hook
+r = subprocess.run(["pytest", "-q", "-x"], capture_output=True, text=True)
+if r.returncode != 0:
+    print("Tests fail; fix them before finishing:\n" + r.stdout[-3000:], file=sys.stderr)
+    sys.exit(2)                       # keep the agent working
+\end{lstlisting}
+  {\small A memory file \emph{asks}; a hook \emph{enforces}. Use hooks for rules that must hold
+  every time.}
+\end{frame}
+
+\begin{frame}{Subagents as context isolation}
+  \centering
+  \begin{tikzpicture}[
+      win/.style={draw=accent, thick, rounded corners, minimum height=1.0cm, align=center,
+        font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node[win, minimum width=5.2cm, fill=accent!10] (main) {main agent context\\\scriptsize task, plan, decisions};
+    \node[win, minimum width=3.6cm, fill=warn!10, draw=warn, below left=1.0cm and -1.2cm of main] (s1) {subagent: search\\\scriptsize reads many files};
+    \node[win, minimum width=3.6cm, fill=warn!10, draw=warn, below right=1.0cm and -1.2cm of main] (s2) {subagent: run tests\\\scriptsize full logs};
+    \draw[arr] ([xshift=-1.2cm]main.south) -- node[left, font=\scriptsize] {brief} (s1.north);
+    \draw[arr, ok] ([xshift=-0.6cm]s1.north east) -- node[pos=0.35, right, font=\scriptsize] {20-line summary} ([xshift=-0.4cm]main.south);
+    \draw[arr] ([xshift=1.2cm]main.south) -- node[right, font=\scriptsize] {brief} (s2.north);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item The subagent's reading stays in its own window; only the result returns.
+    \item The brief is all it knows: state goal, scope, what to return, and in what format.
+    \item Cost: more total tokens, and summaries can drop the detail you needed (Class 06).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Agent-ready repositories}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Feedback loops}
+    \begin{itemize}\small
+      \item One command to set up, one to test; fast and deterministic.
+      \item Linter, formatter, type checker wired to CI and hooks.
+      \item Tests near the code, readable names, clear failure output.
+    \end{itemize}
+    \textbf{Structure}
+    \begin{itemize}\small
+      \item Modules with high cohesion and low coupling (Richards \& Ford ch.~3) --- small
+        context per change.
+      \item Predictable layout; obvious entry points.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Knowledge in plain text}
+    \begin{itemize}\small
+      \item Architecture notes, glossary, ADRs in the repo (Pragmatic \S14 The Power of Plain
+        Text).
+      \item Scripts for every repeated task (\S15 Shell Games, \S42 Ubiquitous Automation).
+      \item Everything under version control (\S17 Source Code Control) --- including agent
+        config.
+    \end{itemize}
+    \textbf{Agent config}
+    \begin{itemize}\small
+      \item Memory file, hooks, skills, MCP config checked in and reviewed.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Scoring readiness: a checklist you can repeat}
+  \small
+  \begin{tabular}{p{8.6cm}p{1.2cm}p{3.0cm}}
+    \toprule
+    Criterion & Points & Evidence \\
+    \midrule
+    Fresh clone to green tests with documented commands & 2 & timed run \\
+    Full test suite runs locally in under a few minutes & 1 & timing \\
+    Lint, format, type check in CI and as agent hooks & 2 & config files \\
+    Memory file: commands, conventions, gotchas; short & 2 & token count \\
+    Architecture and glossary docs linked from memory file & 1 & links \\
+    Secrets outside the repo; hook blocks reading them & 1 & hook test \\
+    At least one skill for a recurring workflow & 1 & skill folder \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  {\small Make up your own weights, but write them down \emph{before} the change, then score again
+  after. CS146S Fall 2026 week 5 covers readiness scoring and common gaps.}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{A 2000-line CLAUDE.md. It is loaded every session; most of it is ignored and it
+  clashes with itself. Move detail to imported files and skills.}
+  \pitfall{Relying on the memory file for rules that must always hold. Instructions are
+  probabilistic; hooks and CI are not.}
+  \pitfall{Hooks that are slow or noisy: a 5-minute test suite on every edit, or a hook whose
+  failure output floods the context. Scope and truncate.}
+  \pitfall{Letting auto-compaction decide what matters. Compact on your terms, with a focus
+  instruction, at phase boundaries.}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-05-context-engineering/}} --- make a real repository of
+  yours agent-ready (CS146S Fall 2026 weeks 4--5).
+  \begin{enumerate}\small
+    \item Score it on a written readiness checklist (commit the checklist first).
+    \item Write CLAUDE.md and AGENTS.md (one generated from the other or importing it).
+    \item Add a hook that runs lint and tests (post-edit or on stop), and one that blocks
+      secret files.
+    \item Write one skill for a workflow you repeat.
+    \item Re-score; run the same small task before and after and compare.
+  \end{enumerate}
+  \textbf{Measurable output:} readiness score before vs after; for the fixed task, steps, tokens
+  and whether tests passed, before vs after. Commit transcripts and a 300-word reflection
+  written without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\scriptsize\setlength{\itemsep}{0pt}
+    \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~7 Effective Agentic
+      System Design Techniques (agent memory architecture and context management)}{core}
+    \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch.~3 The Basic Tools: \S14, \S15,
+      \S17; ch.~8 \S42 Ubiquitous Automation}{supporting}
+    \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch.~3 Modularity}{supporting}
+    \reading{Anthropic, \emph{Effective context engineering for AI agents},
+      \url{https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents}}{essay}
+    \reading{Anthropic, \emph{Equipping agents for the real world with Agent Skills},
+      \url{https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills}}{essay}
+    \reading{Claude Code docs: memory \url{https://code.claude.com/docs/en/memory}, skills
+      \url{https://code.claude.com/docs/en/skills}, hooks \url{https://code.claude.com/docs/en/hooks}}{docs}
+    \reading{AGENTS.md, \url{https://agents.md}}{format}
+    \reading{HumanLayer, \emph{Advanced context engineering for coding agents} (ACE-FCA),
+      \url{https://github.com/humanlayer/advanced-context-engineering-for-coding-agents/blob/main/ace-fca.md}}{essay}
+    \reading{Breunig, \emph{How Long Contexts Fail},
+      \url{https://www.dbreunig.com/2025/06/22/how-contexts-fail-and-how-to-fix-them.html}}{essay}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}
+    \item Define context poisoning and context clash, with one coding example each.
+    \item When would you \texttt{/compact} with a focus instruction rather than \texttt{/clear}?
+    \item Which three lines in a CLAUDE.md give the most value per token? Which three are waste?
+    \item Explain progressive disclosure in skills. Why does the description matter most?
+    \item What does exit code 2 do in a \texttt{PreToolUse} hook? In a \texttt{Stop} hook?
+    \item Why does a Stop hook need a guard such as \texttt{stop\_hook\_active}?
+    \item How does module coupling affect how much context an agent needs per change?
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Context is an attention budget: keep out, take out, or put elsewhere.
+    \item Long contexts fail by poisoning, distraction, confusion and clash --- reset rather than
+      argue.
+    \item Compact intentionally at phase boundaries into reviewed artefacts.
+    \item Memory files ask, skills teach on demand, hooks enforce, subagents isolate.
+    \item Agent-ready repos are just well-engineered repos: fast feedback, modular code, plain-text
+      knowledge, automation.
+  \end{itemize}
+  \keyidea{Next class: put it together into workflows --- plan, act, verify --- and decide how much
+  autonomy and how many agents a task deserves.}
+\end{frame}
+
+\end{document}

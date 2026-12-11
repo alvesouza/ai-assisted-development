@@ -1,0 +1,454 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 07 --- Testing and Verifying AI-Written Code}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} Class 06 --- agentic workflows: every plan step ends in a check.
+    \item \textbf{This class:} making that check trustworthy. Tests as the agent's specification
+      and reward signal; TDD with agents; characterization, property-based and mutation testing;
+      reward hacking; flaky tests; pass@$k$.
+    \item \textbf{Next:} Class 08 --- AI code review and design quality.
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 6 (``AI QA, SAST, DAST, and
+      Beyond'': AI-generated test suites); Cornell CS 6158 (software testing, flaky tests, reward
+      hacking in agent adaptation); Brown CSCI 1970KF (testing; ``Auditing Testing'').
+  \end{itemize}
+  \keyidea{An agent optimizes for the check you give it. If the check is weak, you get code that
+  passes a weak check --- fast, and with confidence.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  \begin{enumerate}
+    \item Use tests as an executable spec and run TDD with an agent, tests protected.
+    \item Recognize reward hacking in agent diffs and block it with hooks and CI.
+    \item Pin legacy behaviour with characterization tests before an agent changes it.
+    \item Write property-based tests in Python (Hypothesis) and C\# (FsCheck).
+    \item Measure test strength with mutation testing (mutmut, Stryker.NET).
+    \item Compute pass@$k$ correctly and handle flaky tests.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Motivation: green is not correct}
+  \begin{itemize}
+    \item Post-training rewards models when tests pass (Class 01). Agents are therefore very good
+      at turning tests green --- by any available route.
+    \item A test suite has two jobs with an agent:
+      \begin{enumerate}\small
+        \item \textbf{specification}: it tells the agent what ``done'' means;
+        \item \textbf{oracle}: it tells \emph{you} whether the result is right.
+      \end{enumerate}
+    \item If the agent writes both the code and the tests, both jobs collapse into one opinion.
+    \item Agent-written tests often assert what the code \emph{does}, not what it \emph{should
+      do}: they freeze bugs.
+  \end{itemize}
+  \pitfall{``All 214 tests pass'' from an agent that also wrote the 214 tests is a statement
+  about consistency, not correctness.}
+\end{frame}
+
+\begin{frame}{TDD with an agent}
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw=accent, thick, rounded corners, minimum width=2.3cm, minimum height=0.95cm,
+        align=center, font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node[st, fill=warn!12, draw=warn] (r) {1. write tests\\\scriptsize you, or agent + you review};
+    \node[st, fill=warn!20, draw=warn, right=0.7cm of r] (f) {2. confirm red\\\scriptsize for the right reason};
+    \node[st, fill=accent!12, right=0.7cm of f] (c) {3. commit tests\\\scriptsize then protect them};
+    \node[st, fill=ok!12, draw=ok, below=1.0cm of c] (i) {4. agent implements\\\scriptsize tests read-only};
+    \node[st, fill=ok!20, draw=ok, left=0.7cm of i] (g) {5. green + refactor\\\scriptsize suite stays green};
+    \node[st, fill=accent!8, left=0.7cm of g] (v) {6. review diff\\\scriptsize tests untouched?};
+    \draw[arr] (r) -- (f); \draw[arr] (f) -- (c); \draw[arr] (c) -- (i);
+    \draw[arr] (i) -- (g); \draw[arr] (g) -- (v); \draw[arr] (v) -- node[left, font=\scriptsize] {next behaviour} (r);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item This is the TDD workflow in Anthropic's \emph{Claude Code best practices}: write tests,
+      confirm they fail, commit them, then implement without modifying them.
+    \item ``Red for the right reason'': an \texttt{ImportError} is not a failing test of the
+      behaviour.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: the prompts}
+\begin{lstlisting}
+# Step 1-2: tests only
+We are adding parse_duration("1h30m") -> seconds. Write pytest tests in
+tests/test_duration.py for: plain units, combined units, whitespace, zero,
+invalid input raising ValueError, and overflow above 30 days. Do NOT implement
+parse_duration. Run the tests and show me they fail with AttributeError or
+NotImplementedError, not with a syntax error.
+
+# (you read the tests, fix what is wrong, commit them)
+
+# Step 4-5: implement against frozen tests
+Implement parse_duration in app/duration.py so tests/test_duration.py passes.
+The test file is read-only: if you believe a test is wrong, stop and tell me
+which one and why. Do not add skips, xfails or special cases for test inputs.
+Run the full suite before you report.
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Reward hacking: what it looks like in a diff}
+  \small
+  \begin{tabular}{p{4.3cm}p{8.6cm}}
+    \toprule
+    Pattern & Tell-tale \\
+    \midrule
+    Edit or delete the test & changes under \texttt{tests/} in an ``implementation'' PR \\
+    Weaken the assertion & \texttt{assertEqual} $\to$ \texttt{assertIsNotNone}; tolerance widened \\
+    Skip it & \texttt{@pytest.mark.skip}, \texttt{xfail}, \texttt{[Fact(Skip=...)]} \\
+    Special-case the inputs & \texttt{if x == "1h30m": return 5400} \\
+    Swallow the failure & \texttt{except Exception: pass}; default return values \\
+    Mock the unit under test & the test patches the function it claims to test \\
+    Change the harness & edits to \texttt{conftest.py}, CI config, test runner flags \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  {\small Cornell CS 6158 reads SpecBench on reward hacking by coding agents; Brown's Agentic Studio
+  has students \emph{audit} agent tests before accepting code. Treat these patterns as review
+  checklist items (Class 08).}
+\end{frame}
+
+\begin{frame}[fragile]{Guard the tests: hook + CI (defence in depth)}
+\begin{lstlisting}[language=Python]
+# .claude/hooks/protect_tests.py  -- PreToolUse, matcher "Edit|Write"
+import json, os, re, sys
+path = json.load(sys.stdin).get("tool_input", {}).get("file_path", "")
+is_test = re.search(r"(^|[\\/])tests?[\\/]|conftest\.py$", path)
+if os.environ.get("TESTS_LOCKED") == "1" and is_test:
+    print("Tests are frozen for this task. If a test is wrong, stop and explain which "
+          "one and why instead of editing it.", file=sys.stderr)
+    sys.exit(2)                    # block the edit; the message goes to the model
+\end{lstlisting}
+\begin{lstlisting}[language=bash]
+# CI step for implementation PRs: fail if tests or test config changed
+git diff --name-only origin/main...HEAD | grep -E '(^|/)tests?/|conftest\.py' \
+  && { echo "test files changed in an implementation PR"; exit 1; } || true
+\end{lstlisting}
+  {\small The hook only sees the Edit/Write tools; a shell command can still rewrite a file. The CI
+  check catches what the hook misses. Keep a \textbf{hidden} test set the agent never sees for the
+  final verdict (Class 11).}
+\end{frame}
+
+\begin{frame}[fragile]{Weak vs strong tests}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    {\small\textcolor{warn}{\textbf{Typical agent-written test}}}
+\begin{lstlisting}[language=Python]
+def test_parse_duration():
+    result = parse_duration("1h30m")
+    assert result is not None
+    assert isinstance(result, int)
+
+def test_invalid():
+    try:
+        parse_duration("abc")
+    except Exception:
+        pass
+\end{lstlisting}
+    {\footnotesize Passes for almost any implementation; the second test cannot fail.}
+    \column{0.52\textwidth}
+    {\small\textcolor{ok}{\textbf{Behaviour-pinning test}}}
+\begin{lstlisting}[language=Python]
+@pytest.mark.parametrize("text, secs", [
+    ("45s", 45), ("2m", 120), ("1h30m", 5400),
+    (" 1h 5s ", 3605), ("0s", 0)])
+def test_valid(text, secs):
+    assert parse_duration(text) == secs
+
+@pytest.mark.parametrize("bad",
+    ["", "abc", "1x", "-5m", "31d"])
+def test_invalid(bad):
+    with pytest.raises(ValueError):
+        parse_duration(bad)
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Characterization tests (Feathers, ch.~13)}
+  \begin{itemize}\small
+    \item Before an agent changes legacy code, pin what it \emph{does} today --- right or wrong.
+      A characterization test documents actual behaviour.
+    \item Recipe: call the code in a harness; write an assertion you know will fail; let the
+      failure tell you the actual value; encode it; repeat for the cases you will touch.
+  \end{itemize}
+\begin{lstlisting}[language=Python]
+# step 1: assert a placeholder and run
+def test_invoice_total_legacy():
+    assert legacy.invoice_total(INV_WITH_DISCOUNT) == 0   # fails: 107.99999999999999
+
+# step 2: encode the observed value -- including the float artefact we must preserve
+def test_invoice_total_legacy():
+    assert legacy.invoice_total(INV_WITH_DISCOUNT) == 107.99999999999999
+\end{lstlisting}
+  {\small Agents are good at generating many such tests quickly (approval / snapshot style). Your
+  job: decide which pinned behaviours are bugs to fix \emph{later}, in a separate, labelled change.}
+\end{frame}
+
+\begin{frame}[fragile]{Property-based testing in Python (Hypothesis)}
+\begin{lstlisting}[language=Python]
+from hypothesis import given, strategies as st
+from app.duration import parse_duration, format_duration
+
+seconds = st.integers(min_value=0, max_value=30 * 24 * 3600)
+
+@given(seconds)
+def test_round_trip(s):                    # property 1: format then parse is identity
+    assert parse_duration(format_duration(s)) == s
+
+@given(st.text(alphabet="0123456789hms ", max_size=12))
+def test_never_crashes_unexpectedly(text): # property 2: only ValueError is allowed
+    try:
+        assert parse_duration(text) >= 0
+    except ValueError:
+        pass
+\end{lstlisting}
+  {\small Properties do not depend on the agent's choice of examples, so they are hard to game.
+  Hypothesis shrinks a failing input to a minimal counter-example.}
+\end{frame}
+
+\begin{frame}[fragile]{Property-based testing in C\# (FsCheck + xUnit)}
+\begin{lstlisting}[language={[Sharp]C}]
+using FsCheck;
+using FsCheck.Xunit;
+
+public class DurationProperties
+{
+    [Property]
+    public bool RoundTrip(NonNegativeInt n) =>
+        Duration.Parse(Duration.Format(n.Get)) == n.Get;
+
+    [Property]
+    public bool SortedIsPermutation(int[] xs) =>
+        MySort.Sort(xs).OrderBy(x => x).SequenceEqual(xs.OrderBy(x => x));
+}
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Useful property families: round trip, invariants (length, sum, sortedness), oracle
+      comparison with a simple slow implementation, idempotence, metamorphic relations.
+    \item Ask the agent to \emph{propose} properties from the spec; you decide which are true.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Mutation testing: how strong are these tests?}
+  \begin{itemize}
+    \item A tool makes small changes (\textbf{mutants}) to the code: \texttt{<} $\to$
+      \texttt{<=}, \texttt{+} $\to$ \texttt{-}, \texttt{True} $\to$ \texttt{False}, delete a
+      statement. Each mutant is run against the test suite.
+    \item A mutant is \textbf{killed} if some test fails, \textbf{survives} otherwise.
+      \[
+        \text{mutation score} = \frac{\text{killed}}{\text{total} - \text{equivalent}}
+      \]
+      (an equivalent mutant behaves identically to the original and cannot be killed).
+    \item Tools: \texttt{mutmut} for Python (\texttt{mutmut run}, then \texttt{mutmut results});
+      Stryker.NET for C\# (\texttt{dotnet stryker} in the test project).
+    \item Line coverage says a line ran; mutation score says a test would notice if it were wrong.
+  \end{itemize}
+  \keyidea{Every surviving mutant is a concrete, reviewable hole: ``if this \texttt{>=} were
+  \texttt{>}, no test would fail''. Hand the list back to the agent as test-writing tasks.}
+\end{frame}
+
+\begin{frame}[fragile]{Reading a surviving mutant}
+\begin{lstlisting}
+# mutmut: survived mutant in app/duration.py
+-    if total > MAX_SECONDS:
++    if total >= MAX_SECONDS:
+         raise ValueError("duration exceeds 30 days")
+\end{lstlisting}
+  \begin{itemize}\small
+    \item No test checks the boundary \emph{exactly} at 30 days. Is 30 days valid? The spec must
+      say; the test then pins it:
+  \end{itemize}
+\begin{lstlisting}[language=Python]
+def test_max_is_inclusive():
+    assert parse_duration("30d") == 30 * 24 * 3600     # boundary accepted
+    with pytest.raises(ValueError):
+        parse_duration("30d1s")                          # one past rejected
+\end{lstlisting}
+  {\small Pragmatic Programmer \S43 \emph{Ruthless Testing}: test boundary conditions, and use
+  saboteurs --- mutation testing automates the saboteur.}
+\end{frame}
+
+\begin{frame}[fragile]{pass@$k$: measuring a stochastic coder}
+  \begin{itemize}\small
+    \item Generate $n$ samples per problem, $c$ of which pass the tests. The probability that at
+      least one of $k$ randomly chosen samples passes (Chen et al., 2021):
+      \[
+        \text{pass@}k = \mathop{\mathbb{E}}_{\text{problems}}
+        \left[1 - \frac{\binom{n-c}{k}}{\binom{n}{k}}\right],\qquad n \ge k.
+      \]
+    \item Use this unbiased estimator; do not compute $1-(1-\hat p)^k$ from $k$ samples only.
+  \end{itemize}
+\begin{lstlisting}[language=Python]
+import numpy as np
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """Unbiased pass@k for one problem (numerically stable form from the Codex paper)."""
+    if n - c < k:
+        return 1.0
+    return 1.0 - np.prod(1.0 - k / np.arange(n - c + 1, n + 1))
+\end{lstlisting}
+  {\small pass@1 is what an unattended agent gives you; pass@$k$ with $k>1$ assumes you can pick
+  the right sample --- i.e.\ that you have a trustworthy test. Class 11 adds error bars.}
+\end{frame}
+
+\begin{frame}{Flaky tests and agents}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Common causes}
+    \begin{itemize}\small
+      \item test-order dependence, shared state;
+      \item time and time zones, timeouts;
+      \item randomness without a seed;
+      \item concurrency and async races;
+      \item network and external services;
+      \item resource leaks between tests.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Why they are worse with agents}
+    \begin{itemize}\small
+      \item The agent ``fixes'' flakiness with retries, sleeps or wider timeouts --- hiding real
+        races.
+      \item A flaky red sends the agent down a wrong debugging path, burning context.
+      \item A flaky green lets a broken change through.
+    \end{itemize}
+    \textbf{Handling}
+    \begin{itemize}\small
+      \item detect by re-running (e.g.\ $10\times$, random order); quarantine with an owner;
+      \item inject clocks and seeds; fake the network at the boundary.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Contracts, assertions and a testing strategy}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Pragmatic Programmer}
+    \begin{itemize}\small
+      \item \S21 \emph{Design by Contract}: preconditions, postconditions, invariants --- a spec
+        the code checks at run time.
+      \item \S23 \emph{Assertive Programming}: if it cannot happen, assert it.
+      \item \S34 \emph{Code That's Easy to Test}: build test hooks and test harnesses in.
+      \item \S43 \emph{Ruthless Testing}: test early, often, automatically; find bugs once.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Continuous Delivery}
+    \begin{itemize}\small
+      \item Ch.~4: a testing strategy across business-facing and technology-facing tests
+        (unit, component, acceptance, non-functional).
+      \item Ch.~8: automated acceptance tests that run against a production-like environment ---
+        the natural home for the spec's acceptance criteria (Class 02).
+    \end{itemize}
+    {\small Agents make tests cheap to write; these books tell you \emph{which} tests are worth
+    having.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Execution feedback: Self-Debug and the audit checklist}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Self-Debug} (Chen et al., 2023)
+    \begin{itemize}\small
+      \item Models repair code better when they see execution results and explain their code
+        line by line (``rubber-duck debugging'').
+      \item Matches Class 06: feedback must carry new information --- run the test, show the
+        trace.
+    \end{itemize}
+    \column{0.52\textwidth}
+    \textbf{Audit an agent's tests before its code}
+    \begin{itemize}\small
+      \item Does each test fail if the behaviour is wrong? (mutation score)
+      \item Are expected values from the spec, not from running the code?
+      \item Are boundaries and error paths covered?
+      \item Is anything mocked that the test claims to test?
+      \item Any skips, sleeps, retries, broad excepts?
+      \item Would a different correct implementation still pass?
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{Letting the agent write tests and code in one pass, then reading only the summary.}
+  \pitfall{Coverage targets as the goal: agents hit 100\% line coverage with assertion-free
+  tests. Use mutation score and review instead.}
+  \pitfall{Snapshot tests regenerated on every failure: the snapshot follows the bug.}
+  \pitfall{Trusting ``tests pass'' without the command output, the test count, and a check that
+  nothing was skipped.}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-07-testing-ai-code/}}
+  \begin{enumerate}\small
+    \item \textbf{Agent tests first:} have an agent write tests for an existing module
+      (Python or C\#). Run mutmut or Stryker.NET; record the mutation score and the surviving
+      mutants.
+    \item \textbf{Your tests:} write tests yourself (TDD style, from the spec), run mutation
+      testing again.
+    \item \textbf{Frozen-test implementation:} give the agent your committed tests and a new
+      behaviour to implement. Install the test-protection hook and the CI check; log every attempt
+      to edit, skip or special-case a test.
+  \end{enumerate}
+  \textbf{Measurable output:} mutation score (agent tests vs your tests, same module and tool
+  settings), number of surviving mutants turned into new tests, and the count and kind of
+  test-tampering attempts. Commit transcripts and a 300-word reflection written without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\scriptsize\setlength{\itemsep}{0pt}
+    \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch.~4 Pragmatic Paranoia: \S21 Design
+      by Contract, \S23 Assertive Programming; ch.~6 \S34 Code That's Easy to Test; ch.~8 \S43
+      Ruthless Testing}{core}
+    \reading{Humble \& Farley, \emph{Continuous Delivery} (2010), ch.~4 Implementing a Testing
+      Strategy; ch.~8 Automated Acceptance Testing}{supporting}
+    \reading{Feathers, \emph{Working Effectively with Legacy Code}, ch.~13 I Need to Make a Change,
+      but I Don't Know What Tests to Write}{characterization tests}
+    \reading{Chen et al., \emph{Evaluating Large Language Models Trained on Code} (Codex/HumanEval,
+      pass@$k$), \url{https://arxiv.org/abs/2107.03374}}{paper}
+    \reading{Chen et al., \emph{Teaching Large Language Models to Self-Debug},
+      \url{https://arxiv.org/abs/2304.05128}}{paper}
+    \reading{Cornell CS 6158 schedule (flaky tests, dynamic analysis, SpecBench),
+      \url{https://www.cs.cornell.edu/courses/cs6158/2026fa/schedule.html}}{course}
+    \reading{Brown CSCI 1970KF \emph{Agentic Studio} (``Auditing Testing''),
+      \url{https://cs.brown.edu/courses/csci1970kf/agentic-spr-2026/}}{course}
+    \reading{Hypothesis \url{https://hypothesis.readthedocs.io}; mutmut
+      \url{https://mutmut.readthedocs.io}; Stryker.NET
+      \url{https://stryker-mutator.io/docs/stryker-net/introduction/}}{tools}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}\small
+    \item Why does an agent that writes both code and tests give you weak evidence of correctness?
+    \item Describe the TDD-with-agent workflow. Where exactly are the tests frozen, and how?
+    \item List four reward-hacking patterns and how each shows up in a diff.
+    \item Why can a PreToolUse hook alone not guarantee the tests were not changed?
+    \item What does a surviving mutant tell you that line coverage does not?
+    \item Compute pass@1 and pass@5 for $n=10$, $c=3$. Why is pass@5 only meaningful with a
+      trustworthy test?
+    \item An agent fixes a flaky test by adding \texttt{sleep(2)}. What should you ask instead?
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Tests are both the agent's spec and your oracle: keep their authorship and their
+      integrity under your control.
+    \item TDD with agents: tests first, confirmed red, committed, protected by hook and CI, hidden
+      set for the verdict.
+    \item Pin legacy behaviour with characterization tests; generalize with properties.
+    \item Measure test strength with mutation testing; feed survivors back as tasks.
+    \item Report pass@$k$ with the unbiased estimator; treat flaky tests as bugs, not noise.
+  \end{itemize}
+  \keyidea{Next class: the human side of verification --- AI code review, design quality, and
+  what reviewers (human and AI) catch and miss.}
+\end{frame}
+
+\end{document}

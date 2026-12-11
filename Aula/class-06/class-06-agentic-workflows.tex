@@ -1,0 +1,471 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 06 --- Agentic Workflows: Autonomy, Planning and Multi-Agent Work}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} Class 05 --- context engineering: memory files, skills, hooks,
+      compaction, subagents as isolation.
+    \item \textbf{This class:} how to \emph{run} agents on real work --- autonomy levels, the
+      plan $\to$ act $\to$ verify loop, reflection, subagents, parallel worktrees, background
+      agents, and orchestrating several agents on one large project.
+    \item \textbf{Next:} Class 07 --- Testing and verifying AI-written code (the ``verify'' step in
+      depth).
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 4 (``How to be an agent
+      manager''; assignment \emph{Coding with Claude Code}); Fall 2026 week 4 (planner /
+      implementer / reviewer subagents) and week 8 (background agents, fleets, issue-to-PR).
+  \end{itemize}
+  \keyidea{Your job shifts from writing every line to managing a worker that is fast, tireless
+  and literal: give it a plan, a sandbox, a check, and a budget.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  \begin{enumerate}
+    \item Run explore $\to$ plan $\to$ implement $\to$ verify, and name the artefact of each phase.
+    \item Choose an autonomy level from risk, reversibility and verifiability.
+    \item Use reflection with external feedback, and explain why intrinsic self-correction is
+      unreliable.
+    \item Use subagents (planner, implementer, reviewer, scout) and know when they cost more than
+      they save.
+    \item Orchestrate several agents on a large project: module split, contracts first, one
+      worktree each, scoped tools, merge order, budgets.
+    \item Compare workflows on time, tokens, diff size and defects.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Motivation: why one-shot prompting stops scaling}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{``Build feature X'' in one prompt}
+    \begin{itemize}\small
+      \item Agent guesses the design; you discover it in a 900-line diff.
+      \item Errors in early steps compound silently.
+      \item Context fills with exploration; quality drops late.
+      \item Nothing to review except the final code.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Managed workflow}
+    \begin{itemize}\small
+      \item Cheap checkpoints: research notes, a plan, small diffs.
+      \item Each step ends in a check (tests, types, run).
+      \item Fresh context per phase.
+      \item Review effort goes where leverage is highest.
+    \end{itemize}
+  \end{columns}
+  \pitfall{Measuring a workflow by how fast code appeared. Measure time to an accepted, green
+  pull request.}
+\end{frame}
+
+\begin{frame}{Autonomy is a dial}
+  \centering
+  \begin{tikzpicture}[
+      lv/.style={draw=accent, thick, rounded corners, minimum width=2.25cm, minimum height=1.05cm,
+        align=center, font=\scriptsize},
+      arr/.style={-{Stealth}, thick}]
+    \node[lv, fill=accent!5] (a) {suggest\\you apply};
+    \node[lv, fill=accent!12, right=0.25cm of a] (b) {edit with approval\\per change};
+    \node[lv, fill=accent!20, right=0.25cm of b] (c) {auto-accept edits;\\approve shell};
+    \node[lv, fill=accent!30, right=0.25cm of c] (d) {autonomous in\\sandbox + budget};
+    \node[lv, fill=accent!40, right=0.25cm of d] (e) {background agent\\opens a PR};
+    \draw[arr] ([yshift=-0.35cm]a.south west) -- ([yshift=-0.35cm]e.south east)
+      node[midway, below, font=\scriptsize] {more autonomy needs stronger automated verification and a sandbox};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Decide by: \textbf{verifiability} (is there a strong automatic check?),
+      \textbf{reversibility} (can git undo it?), \textbf{blast radius} (what can it touch?).
+    \item Irreversible actions --- push, deploy, delete, send, pay --- stay behind a human gate at
+      every level.
+    \item Claude Code permission modes (\texttt{-{}-permission-mode}): \texttt{manual},
+      \texttt{acceptEdits}, \texttt{plan}, \texttt{auto}, \texttt{dontAsk},
+      \texttt{bypassPermissions}; plus allow/deny rules in \texttt{settings.json}. Bypass only
+      in a sandbox with no secrets.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Plan $\to$ act $\to$ verify (execution monitoring)}
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.3cm,
+        minimum height=0.9cm, align=center, font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node[st] (p) {plan step $k$\\\scriptsize files + check};
+    \node[st, right=1.3cm of p] (a) {act\\\scriptsize small diff};
+    \node[st, right=1.3cm of a, fill=ok!12, draw=ok] (v) {verify\\\scriptsize run the check};
+    \node[st, right=1.3cm of v] (n) {commit;\\\scriptsize step $k{+}1$};
+    \draw[arr] (p) -- (a); \draw[arr] (a) -- (v);
+    \draw[arr] (v) -- node[above, font=\scriptsize] {pass} (n);
+    \draw[arr, warn] (v.south) -- ++(0,-0.7) -| node[pos=0.25, below, font=\scriptsize]
+      {fail: diagnose; fix, or \emph{replan} if the plan's assumption was wrong} (p.south);
+    \draw[arr] (n.north) -- ++(0,0.5) -| (p.north);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item AIMA ch.~11 (\emph{Planning and Acting in the Real World}): plans fail on contact with
+      the world, so an executing agent monitors outcomes and replans. Each plan step therefore
+      carries its own check.
+    \item A plan is a file (this repo: \texttt{.agent/plans/<slug>.md}) --- it survives context
+      resets and is reviewed like code.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: explore $\to$ plan $\to$ code $\to$ commit}
+\begin{lstlisting}
+# 1 EXPLORE (no edits)
+Read app/billing/ and tests/billing/. Explain how invoices are rounded today and
+list every call site of round_money(). Do not change any file.
+# 2 PLAN (written to a file, reviewed by me)
+Write .agent/plans/invoice-rounding.md: steps, files per step, and the test that
+proves each step. Note anything in the spec you find ambiguous. Stop after writing.
+# 3 CODE (one step at a time)
+Implement step 1 only. Run `pytest -q tests/billing`. Show me the diff and the
+test output. If a test fails for a reason the plan did not expect, stop and say so.
+# 4 COMMIT
+Commit with a message that cites the plan step; open a draft PR.
+\end{lstlisting}
+  {\small Pattern from Anthropic's \emph{Claude Code best practices}. Plan mode
+  (\texttt{-{}-permission-mode plan}) enforces step 1--2 behaviour: read and propose, no edits.}
+\end{frame}
+
+\begin{frame}{Tracer bullets, prototypes and verification}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Pragmatic Programmer \S10, \S11}
+    \begin{itemize}\small
+      \item \textbf{Tracer bullet:} thin, end-to-end, \emph{kept}. Proves the architecture;
+        grows by small verified increments.
+      \item \textbf{Prototype:} throwaway, explores one risk.
+      \item With agents, prototypes are nearly free. The discipline: label them, learn, delete
+        them --- never let a prototype become the product by accident.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{What counts as verification}
+    \begin{itemize}\small
+      \item Evidence you can re-run: test output, type checker, build, a screenshot of the
+        running app, a benchmark.
+      \item Not evidence: the agent saying ``done'', ``should work'', or ``all tests pass''
+        without the output.
+      \item Ask for the command and its output; re-run it yourself on anything that merges.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Reflection: when self-correction works}
+  \begin{itemize}
+    \item \textbf{Reflexion} (Shinn et al., 2023): after a failed attempt, the agent writes a
+      verbal reflection on \emph{feedback from the environment} (e.g.\ failing tests), stores it,
+      and retries with it in context.
+    \item \textbf{LLMs Cannot Self-Correct Reasoning Yet} (Huang et al., 2023): asking a model to
+      review its own answer with \emph{no new information} did not reliably improve results and
+      sometimes made them worse.
+    \item \textbf{Self-Debug} (Chen et al., 2023): models fix code better when they see execution
+      results and explain the code line by line.
+  \end{itemize}
+  \keyidea{Feedback must carry new information: a compiler error, a failing test, a linter, a
+  reviewer with a different context. ``Double-check your work'' is not a verifier.}
+  {\small Biswas \& Talukdar ch.~4 (Reflection and Introspection) covers the agent-design side.}
+\end{frame}
+
+\begin{frame}{Subagent roles: planner, implementer, reviewer, scout}
+  \centering
+  \begin{tikzpicture}[
+      ag/.style={draw=accent, thick, rounded corners, minimum width=2.5cm, minimum height=1.0cm,
+        align=center, font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node[ag, fill=accent!12] (m) {main session\\\scriptsize you + coordinator};
+    \node[ag, fill=ok!10, draw=ok, below left=0.9cm and 2.4cm of m] (sc) {scout\\\scriptsize read-only search};
+    \node[ag, fill=ok!10, draw=ok, below left=0.9cm and -0.2cm of m] (pl) {planner\\\scriptsize writes plan file};
+    \node[ag, fill=ok!10, draw=ok, below right=0.9cm and -0.2cm of m] (im) {implementer\\\scriptsize edits, runs tests};
+    \node[ag, fill=warn!10, draw=warn, below right=0.9cm and 2.4cm of m] (rv) {reviewer\\\scriptsize read-only, fresh eyes};
+    \foreach \x in {sc,pl,im,rv} \draw[arr] (m) -- (\x);
+  \end{tikzpicture}
+  \vspace{0.15cm}
+  \begin{itemize}\small
+    \item Coordinator / worker / delegator (Biswas ch.~6). Workers get a fresh context, a scoped
+      toolset and possibly a cheaper model; they return a short result.
+    \item Costs: each worker re-reads context, lacks your implicit knowledge, and its summary can
+      drop the one detail that mattered. Start with a roster of one.
+    \item A reviewer with the \emph{same} context as the author shares its blind spots: give it the
+      diff and the spec, not the transcript.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a reviewer subagent}
+\begin{lstlisting}
+---
+name: reviewer
+description: Read-only review of a diff before merge. Use after an implementer
+  finishes a plan step, or when asked "review this". Cannot edit.
+tools: Read, Grep, Glob, Bash
+model: opus
+---
+You review. You have no edit tools and must not request them.
+Input: a diff range and the plan file. For every finding give file:line, a concrete
+failure scenario, severity (high/med/low) and your confidence.
+Check: does the diff do what the plan step says, and nothing else? Are tests
+asserting behaviour, or only that code runs? Any secrets, unchecked input, silent
+exception swallowing? If you find nothing, say what you checked.
+\end{lstlisting}
+  {\small Lives in \texttt{.claude/agents/reviewer.md}. This repository ships real
+  \texttt{planner}, \texttt{implementer}, \texttt{reviewer} and \texttt{scout} definitions in
+  \texttt{.claude/agents/} --- read them; \texttt{rules/model-routing.md} explains the model tiers.}
+\end{frame}
+
+\begin{frame}{Orchestrator--workers at scale (Anthropic's research system)}
+  \begin{itemize}
+    \item A lead agent plans, spawns parallel workers with explicit objectives, output formats,
+      tool guidance and boundaries, then synthesizes their results.
+    \item Lessons the post reports:
+      \begin{itemize}\small
+        \item it pays on \textbf{breadth-first} tasks with independent sub-questions;
+        \item it uses \textbf{many more tokens} than a single agent, so the task must be worth it;
+        \item vague delegation produced duplicated or missing work: briefs must be specific;
+        \item scale effort to complexity --- simple questions should not spawn ten workers.
+      \end{itemize}
+    \item The post also notes that most coding tasks have fewer truly parallelizable parts than
+      research. Tightly coupled edits parallelize poorly; the next three frames show how to make
+      a large coding project parallel anyway --- by splitting it so the parts \emph{are}
+      independent.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Orchestrating a large project (1/3): split, then fix contracts}
+  \centering
+  \begin{tikzpicture}[
+      mainc/.style={circle, draw=accent, fill=accent!30, inner sep=1.6pt},
+      wt/.style={circle, draw=ok, fill=ok!30, inner sep=1.5pt}]
+    \draw[thick, accent] (0,0) -- (10.6,0);
+    \node[font=\scriptsize, anchor=east] at (-0.1,0) {main};
+    \node[mainc] at (0.3,0) {};
+    \node[mainc, fill=warn!60, draw=warn] at (1.2,0) {};
+    \node[font=\scriptsize, text=warn, below] at (1.2,-0.05) {contracts};
+    \foreach \y/\n/\m/\k in {1.05/db/5.6/1, 0.55/api/7.2/2, -0.55/worker/8.8/3, -1.05/ui/10.4/4} {
+      \draw[ok, thick] (1.2,0) -- (2.0,\y) -- (\m-0.5,\y) -- (\m,0);
+      \node[wt] at (3.4,\y) {}; \node[wt] at (4.3,\y) {};
+      \node[font=\scriptsize, anchor=south west, inner sep=1pt] at (2.0,\y) {feat-\n};
+      \node[mainc] at (\m,0) {};
+      \node[font=\scriptsize, fill=white, inner sep=1pt] at (\m,{\y>0 ? -0.3 : 0.3}) {\k};
+    }
+    \node[font=\scriptsize, anchor=west] at (10.7,0) {merge order};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item \textbf{Decompose along module boundaries} (Richards \& Ford ch.~3): one work item = one
+      module or vertical slice with a file set that overlaps no other item. Overlap means
+      sequential work, not parallel.
+    \item Write the split as a plan file; per item: goal, files it \emph{owns}, files it may read,
+      interfaces it must not change, its check command.
+    \item \textbf{Land shared contracts first}: interfaces, types, schemas, test fixtures go to
+      main before fan-out. Agents code against frozen contracts; a contract change goes back
+      through the coordinator.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Orchestrating a large project (2/3): worktrees and scoped tools}
+\begin{lstlisting}[language=bash]
+# one worktree + branch per agent (interactive sessions in separate terminals)
+claude -w feat-api                        # Claude Code creates the worktree for the session
+git worktree add ../orders-db -b feat-db  # or create it yourself, then run claude in it
+
+# a background session: returns an id; `claude agents` lists, `claude attach <id>` opens
+cd ../orders-db && claude --bg "Do item 2 of .agent/plans/orders.md; touch only db/"
+
+# headless worker with its own small toolset and a spend cap
+claude -p "$(cat .agent/plans/items/03-worker.md)" --output-format json \
+  --mcp-config mcp/queue.json --strict-mcp-config \
+  --allowedTools "Read,Grep,Glob,Edit,Bash(dotnet test *),mcp__queue" \
+  --max-budget-usd 5
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Separate checkouts stop agents overwriting each other; conflicts move to merge time,
+      where they are visible.
+    \item Per-agent MCP config: the migration agent gets the database server, the UI agent the
+      browser server --- neither pays for the other's tool definitions (Class 04).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Orchestrating a large project (3/3): coordinator, merges, budgets}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Thin coordinator}
+    \begin{itemize}\small
+      \item Owns the plan; hands out self-contained items; reads short results.
+      \item Keeps verification: runs the checks itself, does not trust a worker's ``done''.
+      \item Does not re-read workers' files --- that rebuilds the context it was saving.
+    \end{itemize}
+    \textbf{Integrate continuously}
+    \begin{itemize}\small
+      \item Each branch passes the full suite and lint before merge.
+      \item Merge in dependency order; rebase the others and re-run their checks.
+      \item Reviewer subagent on each PR; a human approves.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Budget and stop}
+    \begin{itemize}\small
+      \item Per-agent caps: steps, spend (\texttt{-{}-max-budget-usd} with \texttt{-p}),
+        wall clock.
+      \item A blocked agent writes its blocker into the plan file and stops --- no improvising
+        outside its file set.
+    \end{itemize}
+    \textbf{Signs it is not paying off}
+    \begin{itemize}\small
+      \item merge conflicts in most PRs;
+      \item agents waiting on each other's interfaces;
+      \item the review queue is longer than the coding time.
+    \end{itemize}
+    Then run fewer agents in parallel.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a headless fan-out driver}
+\begin{lstlisting}[language=Python]
+import json, subprocess
+from concurrent.futures import ThreadPoolExecutor
+
+def run_agent(item: str, worktree: str) -> dict:
+    """Run one plan item headless in its own worktree; returns Claude Code's JSON result."""
+    r = subprocess.run(
+        ["claude", "-p", open(item).read(), "--output-format", "json",
+         "--allowedTools", "Read,Grep,Glob,Edit,Bash(pytest *)", "--max-budget-usd", "3"],
+        cwd=worktree, capture_output=True, text=True, timeout=1800)
+    return json.loads(r.stdout)
+
+items = {"items/01-api.md": "../orders-api", "items/02-db.md": "../orders-db"}
+with ThreadPoolExecutor(max_workers=len(items)) as pool:
+    results = dict(zip(items, pool.map(run_agent, items, items.values())))
+for item, res in results.items():          # verification stays with the coordinator
+    ok = subprocess.run(["pytest", "-q"], cwd=items[item]).returncode == 0
+    print(item, "green" if ok else "RED", res.get("total_cost_usd"))
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Long-running and background agents}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Harnesses for long-running agents} (Anthropic)
+    \begin{itemize}\small
+      \item An \emph{initializer} session sets up the environment, a feature list (all initially
+        failing) and a progress file.
+      \item Each later \emph{coding} session reads progress and git log, picks one feature,
+        implements, tests end to end, commits, updates progress.
+      \item Fresh sessions resume from files, not from memory.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Background agents} (CS146S Fall 2026 week 8)
+    \begin{itemize}\small
+      \item Ticket in, sandboxed cloud run, pull request out: Stripe's \emph{Minions}, Spotify's
+        background coding agent for fleet-wide migrations, Ramp, Open SWE.
+      \item Humans review PRs, not keystrokes; CI is the gate.
+      \item Needs: hermetic sandbox, scoped tokens, budgets, a strong test suite.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Choosing a workflow}
+  \small
+  \begin{tabular}{p{3.3cm}p{5.0cm}p{4.6cm}}
+    \toprule
+    Workflow & Fits & Fails when \\
+    \midrule
+    Single session & small, well-specified change & task outgrows one context \\
+    Plan then execute & multi-file feature; design choices matter & plan not reviewed;
+      steps lack checks \\
+    Planner + implementer + reviewer & risky change; independent review wanted &
+      roles share context; overhead $>$ task \\
+    Parallel worktrees & separable modules, frozen contracts & file sets overlap; contracts move \\
+    Background agents & many similar, well-tested changes & weak tests; no sandbox \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  {\small The lab makes you measure three of these on the same feature instead of guessing.}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{Letting the agent implement before you have read its plan.}
+  \pitfall{Parallel agents in one working tree, overwriting each other's edits.}
+  \pitfall{A background agent with network access, write tokens and no budget or step cap.}
+  \pitfall{Reflection loops with no new evidence: they polish confident wrong answers.}
+  \pitfall{More agents as the answer to slow review. Review throughput is the bottleneck;
+  parallelism moves the queue, it does not shorten it.}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-06-agentic-workflows/}}
+  \begin{enumerate}\small
+    \item CS146S \emph{Coding with Claude Code} (\texttt{week4/assignment.md}).
+    \item Build \emph{one} feature three ways, from the same spec and starting commit:
+      (a) a single session; (b) plan-then-execute with a reviewed plan file;
+      (c) planner + implementer + reviewer subagents.
+    \item For each: wall time, input/output tokens (or cost), diff size
+      (\texttt{git diff -{}-shortstat}), defects found afterwards by a fixed hidden test set and
+      your own review.
+  \end{enumerate}
+  \textbf{Measurable output:} one table, three rows, four metrics; state the model and effort
+  used, and repeat at least twice per workflow to see the variance. Commit transcripts and a
+  300-word reflection written without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\scriptsize\setlength{\itemsep}{0pt}
+    \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~4 Reflection and
+      Introspection; ch.~6 Exploring the Coordinator, Worker, and Delegator Approach; ch.~7
+      Effective Agentic System Design Techniques (sequential and parallel processing)}{core}
+    \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch.~2 \S10 Tracer Bullets, \S11
+      Prototypes and Post-it Notes}{supporting}
+    \reading{Russell \& Norvig, \emph{AIMA} (3rd ed.), ch.~11 Planning and Acting in the Real World}{supporting}
+    \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch.~3 Modularity}{splitting work}
+    \reading{Anthropic, \emph{Claude Code best practices},
+      \url{https://www.anthropic.com/engineering/claude-code-best-practices}}{essay}
+    \reading{Anthropic, \emph{How we built our multi-agent research system},
+      \url{https://www.anthropic.com/engineering/multi-agent-research-system}}{essay}
+    \reading{Anthropic, \emph{Effective harnesses for long-running agents},
+      \url{https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents}}{essay}
+    \reading{Claude Code docs: subagents \url{https://code.claude.com/docs/en/sub-agents}; common
+      workflows \url{https://code.claude.com/docs/en/common-workflows}}{docs}
+    \reading{Shinn et al., \emph{Reflexion}, \url{https://arxiv.org/abs/2303.11366}; Huang et al.,
+      \emph{LLMs Cannot Self-Correct Reasoning Yet}, \url{https://arxiv.org/abs/2310.01798}}{papers}
+    \reading{Stripe, \emph{Minions},
+      \url{https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents}; Spotify,
+      \url{https://engineering.atspotify.com/2025/11/spotifys-background-coding-agent-part-1}}{case studies}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}\small
+    \item What artefact does each phase of explore $\to$ plan $\to$ code $\to$ commit produce, and
+      who reviews it?
+    \item Give a task where full autonomy is acceptable and one where it is not. What decides it?
+    \item What does Reflexion use that intrinsic self-correction lacks?
+    \item When does a subagent cost more than it saves? Give two concrete signs.
+    \item Four agents must build a feature touching the API, the schema, a worker and the UI. What
+      do you land on main first, and how do you assign files?
+    \item Why do parallel agents need separate worktrees, and what still conflicts at merge time?
+    \item Name three signals that running more agents in parallel has stopped paying off.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Run work as plan $\to$ act $\to$ verify, with plans as reviewed files and a check per
+      step.
+    \item Set autonomy by verifiability, reversibility and blast radius; keep irreversible actions
+      gated.
+    \item Self-correction needs external feedback; a reviewer needs a different context.
+    \item Subagents isolate context and parallelize, at a token and coordination cost.
+    \item Large projects parallelize only after a module split and frozen contracts: one worktree
+      and toolset per agent, a thin coordinator, ordered merges, budgets.
+  \end{itemize}
+  \keyidea{Next class: the verify step in depth --- tests as the agent's specification, and how to
+  catch an agent gaming them.}
+\end{frame}
+
+\end{document}

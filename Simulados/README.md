@@ -1,0 +1,21 @@
+# Quizzes
+
+One conceptual quiz per class (10 questions, basic/medium, little to no math).
+Run `python -m http.server` in the project root, open `http://localhost:8000/quiz.html` and load a file.
+
+| File | Quiz |
+|---|---|
+| [quiz-class-01-how-llms-work.md](quiz-class-01-how-llms-work.md) | Class 01 — How LLMs Work: concepts |
+| [quiz-class-02-prompting-specs.md](quiz-class-02-prompting-specs.md) | Class 02 — Prompting and Writing Specifications: concepts |
+| [quiz-class-03-coding-agent-anatomy.md](quiz-class-03-coding-agent-anatomy.md) | Class 03 — Anatomy of a Coding Agent: concepts |
+| [quiz-class-04-tool-use-mcp.md](quiz-class-04-tool-use-mcp.md) | Class 04 — Tool Use and the Model Context Protocol: concepts |
+| [quiz-class-05-context-engineering.md](quiz-class-05-context-engineering.md) | Class 05 — Context Engineering and Agent-Ready Repositories: concepts |
+| [quiz-class-06-agentic-workflows.md](quiz-class-06-agentic-workflows.md) | Class 06 — Agentic Workflows: concepts |
+| [quiz-class-07-testing-ai-code.md](quiz-class-07-testing-ai-code.md) | Class 07 — Testing and Verifying AI-Written Code: concepts |
+| [quiz-class-08-ai-code-review.md](quiz-class-08-ai-code-review.md) | Class 08 — AI Code Review and Design Quality: concepts |
+| [quiz-class-09-legacy-refactoring.md](quiz-class-09-legacy-refactoring.md) | Class 09 — Debugging, Refactoring and Legacy Code with AI: concepts |
+| [quiz-class-10-security-agentic.md](quiz-class-10-security-agentic.md) | Class 10 — Security of AI-Written Code and Agentic Systems: concepts |
+| [quiz-class-11-evals.md](quiz-class-11-evals.md) | Class 11 — Evaluating Coding Agents and LLM Features: concepts |
+| [quiz-class-12-llm-apps.md](quiz-class-12-llm-apps.md) | Class 12 — Building LLM-Powered Applications: concepts |
+| [quiz-class-13-delivery-impact.md](quiz-class-13-delivery-impact.md) | Class 13 — Delivery, Operations and Measuring the Impact of AI: concepts |
+| [quiz-class-14-architecture-capstone.md](quiz-class-14-architecture-capstone.md) | Class 14 — Architecture, the AI-Native Team and Capstone: concepts |

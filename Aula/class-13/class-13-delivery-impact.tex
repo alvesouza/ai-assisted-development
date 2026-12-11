@@ -1,0 +1,339 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 13 --- Delivery, Operations and Measuring the Impact of AI}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (p) {Class 12\\Building LLM-powered\\applications};
+  \node[box, fill=accent!15, right=of p] (c) {\textbf{Class 13}\\Delivery, operations\\and measuring impact};
+  \node[box, fill=gray!10, right=of c] (n) {Class 14\\Architecture, AI-native\\team and capstone};
+  \draw[-Stealth, thick] (p) -- (c);
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Model course: Stanford CS146S Fall 2025 week 9 \emph{Agents Post-Deployment} (monitoring, incident response, triage) and Fall 2026 weeks 8--9 \emph{Background Agents} and \emph{The Software Factory} (issue-to-PR pipelines, fleets of agents).
+  \item Uses everything so far: review rules (08), SAST (10), evals (11) become \emph{pipeline gates}.
+  \item Main books: \emph{Continuous Delivery} (Humble \& Farley) and \emph{Accelerate} (Forsgren, Humble \& Kim).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Learning goals}
+\begin{enumerate}
+  \item Design a deployment pipeline whose gates every AI-written change must pass.
+  \item Run a coding agent headless in CI and build an issue-to-PR pipeline safely.
+  \item Decouple deployment from release so that agent-written changes can be rolled back cheaply.
+  \item Use observability and AI-assisted triage in incident response, with humans in control of actions.
+  \item Measure delivery with DORA's metrics instead of lines generated or suggestions accepted.
+  \item Read the evidence on AI and delivery performance (DORA 2024/2025, METR) without over-claiming.
+\end{enumerate}
+\end{frame}
+
+\section{Motivation}
+\begin{frame}{The bottleneck moves downstream}
+\begin{itemize}
+  \item If code is cheap to write, the limits become integration, verification, release and operation.
+  \item \emph{Continuous Delivery} ch 1 (The Problem of Delivering Software) names the old anti-patterns --- manual deployment, deploying to a production-like environment only at the end, manual configuration of production. Agents make each of them hurt faster.
+  \item Large batches are the enemy: AI tools make large diffs easy, and large diffs are slower to review, riskier to deploy and harder to revert.
+  \item DORA 2024 reported that AI adoption was associated with \emph{lower} software delivery throughput and stability, even as individuals reported higher productivity; the report's advice: keep changes small and test thoroughly.
+\end{itemize}
+\keyidea{``Lines of code generated'' is an output measure. Delivery performance is an outcome measure. Optimise the outcome.}
+\end{frame}
+
+\section{Pipeline}
+\begin{frame}{A deployment pipeline with AI-specific gates}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 5mm, font=\footnotesize,
+  st/.style={draw, rounded corners, align=center, minimum height=11mm, minimum width=21mm}]
+  \node[st, fill=gray!10] (c) {Commit / PR\\(agent or human)};
+  \node[st, fill=accent!12, right=of c] (cs) {Commit stage\\build, unit tests,\\lint, SAST, SCA};
+  \node[st, fill=accent!18, right=of cs] (ac) {Acceptance\\tests + evals\\(Class 11)};
+  \node[st, fill=yellow!20, right=of ac] (rv) {Review\\AI + human\\by risk tier};
+  \node[st, fill=ok!15, right=of rv] (rel) {Deploy, then\\release behind\\a flag};
+  \foreach \x/\y in {c/cs,cs/ac,ac/rv,rv/rel} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[-Stealth, warn, thick] (cs.south) -- ++(0,-5mm) -| node[pos=0.25, below] {any failure stops the line; fix or revert} (c.south);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item \emph{Continuous Delivery} ch 5 (Anatomy of the Deployment Pipeline): every change goes through the same automated path; artefacts are built once and promoted.
+  \item Ch 7 (The Commit Stage): fast feedback, minutes not hours, so agents and people can iterate on it.
+  \item New for AI changes: eval suites for LLM features, fitness functions (Class 08), diff-size limits, and a check that no test was deleted or weakened.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Continuous integration discipline, applied to agents}
+\small
+\emph{Continuous Delivery} ch 3 (Continuous Integration) lists essential practices. Each maps to an agent rule:
+\begin{center}
+\begin{tabular}{@{}p{0.42\textwidth}p{0.5\textwidth}@{}}
+\toprule
+CD practice & Agent rule \\
+\midrule
+Don't check in on a broken build & agent may not open a PR while main is red \\
+Run commit tests locally before committing & stop hook runs tests before the agent finishes \\
+Don't comment out failing tests & CI fails if a test is removed, skipped or loosened \\
+Always be prepared to revert & one intent per PR; revert is one click \\
+Time-box fixing before reverting & agent gets $N$ attempts, then the PR is closed \\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{1mm}
+Accelerate ch 4 (Technical Practices) finds these practices --- version control, deployment automation, CI, trunk-based development, test automation --- predict delivery performance.
+\end{frame}
+
+\begin{frame}[fragile]{Headless agents in CI}
+\begin{lstlisting}
+# Claude Code non-interactive mode: print result, structured output, bounded tools
+claude -p "Fix the failing test in tests/test_dates.py. Do not edit tests." \
+  --output-format json \
+  --allowedTools "Read,Edit,Bash(pytest:*)" \
+  --max-turns 20
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item \texttt{-p} runs one task without a UI; \texttt{-{}-output-format json} gives a machine-readable result; \texttt{-{}-allowedTools} and \texttt{-{}-max-turns} bound what it can do and for how long.
+  \item The CI runner is the sandbox: ephemeral, no production credentials, egress restricted where possible.
+  \item Same idea in other tools: OpenAI Codex and GitHub Copilot both offer agent modes that run against a repository and open PRs (see their docs).
+\end{itemize}
+\pitfall{Issue and PR text are attacker-controlled input to a privileged agent (Class 10). Restrict who can trigger the agent, and give its token the narrowest permissions.}
+\end{frame}
+
+\begin{frame}{Issue-to-PR pipeline}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 5mm, font=\footnotesize,
+  st/.style={draw, rounded corners, align=center, minimum height=10mm, minimum width=19mm}]
+  \node[st, fill=gray!10] (i) {Issue\\labelled \texttt{agent}\\by a maintainer};
+  \node[st, fill=accent!12, right=of i] (w) {Workflow\\on ephemeral\\runner};
+  \node[st, fill=accent!20, right=of w] (a) {Agent:\\branch, code,\\tests, PR};
+  \node[st, fill=yellow!20, right=of a] (g) {Gates:\\tests, lint,\\Semgrep, evals};
+  \node[st, fill=ok!15, right=of g] (h) {Human\\review\\and merge};
+  \foreach \x/\y in {i/w,w/a,a/g,g/h} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[-Stealth, dashed] (g.south) -- ++(0,-4mm) -| node[pos=0.25, below] {failures fed back to the agent, $N$ attempts max} (a.south);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Case studies from CS146S F26 W8: Stripe's ``Minions'' (one-shot, end-to-end coding agents), Spotify's background coding agent (fleet-wide migrations), Ramp's background agent; LangChain's Open SWE as open-source reference.
+  \item Common pattern in those write-ups: well-scoped tasks, a standard environment, CI as the arbiter, a human merges.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Sketch: GitHub Actions workflow}
+\begin{lstlisting}
+on:
+  issues:
+    types: [labeled]
+jobs:
+  agent:
+    if: github.event.label.name == 'agent'
+    runs-on: ubuntu-latest
+    permissions: { contents: write, pull-requests: write, issues: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Implement issue #${{ github.event.issue.number }} and open a PR.
+            Run the test suite before finishing. Never edit files under tests/golden/.
+          claude_args: "--max-turns 30"
+\end{lstlisting}
+\small Inputs \texttt{anthropic\_api\_key}, \texttt{prompt}, \texttt{claude\_args} as in the action's usage docs (v1). Branch protection, not the prompt, enforces that tests pass and a human approves.
+\end{frame}
+
+\begin{frame}{Deploying and releasing (\emph{Continuous Delivery} ch 10)}
+\begin{itemize}
+  \item \textbf{Deploy $\neq$ release}: ship code dark, turn it on with a feature flag, turn it off without a deploy.
+  \item \textbf{Blue-green deployments}: two identical environments; switch the router; switch back to roll back.
+  \item \textbf{Canary releasing}: expose a small share of users first; compare error rates and latency before widening.
+  \item \textbf{Rollback is a feature}: rehearse it. Schema migrations must be backward compatible (expand, migrate, contract).
+  \item For LLM features: release a new prompt or model version as a flag or canary too, with the eval suite as the promotion check.
+\end{itemize}
+\keyidea{The cheaper it is to undo a change, the less you depend on catching every defect in review.}
+\end{frame}
+
+\section{Operations}
+\begin{frame}{Observability and AI-assisted incident response}
+\small
+\begin{itemize}
+  \item Google SRE book, Introduction: SLOs and \textbf{error budgets} --- reliability is a target, and the budget decides how fast you may change things.
+  \item Traces and spans connect a user request across services; logs and metrics alone rarely localise a fault.
+  \item Agents help with \textbf{triage}: summarise alerts, correlate a spike with recent deploys, read traces, propose a likely cause and a rollback (CS146S F25 W9; Resolve.ai posts).
+  \item Keep \textbf{actions} human-approved or limited to pre-approved, reversible runbook steps (restart, roll back, scale up).
+\end{itemize}
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 5mm, font=\footnotesize,
+  st/.style={draw, rounded corners, align=center, minimum height=8mm, minimum width=18mm}]
+  \node[st, fill=warn!12] (al) {Alert};
+  \node[st, fill=accent!12, right=of al] (tr) {Agent triage\\(read-only)};
+  \node[st, fill=yellow!20, right=of tr] (hy) {Hypothesis\\+ evidence};
+  \node[st, fill=ok!15, right=of hy] (ac) {Human approves\\runbook action};
+  \node[st, fill=gray!10, right=of ac] (pm) {Postmortem\\$\to$ new test/eval};
+  \foreach \x/\y in {al/tr,tr/hy,hy/ac,ac/pm} \draw[-Stealth] (\x) -- (\y);
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+\section{Measuring}
+\begin{frame}{DORA's software delivery metrics}
+\small
+\emph{Accelerate} ch 2 (Measuring Performance) introduced four measures and found that high performers do better on throughput \emph{and} stability --- no trade-off. DORA's current guide lists five:
+\begin{center}
+\begin{tabular}{@{}llp{0.44\textwidth}@{}}
+\toprule
+Group & Metric & Meaning \\
+\midrule
+Throughput & Change lead time & commit to running in production \\
+ & Deployment frequency & how often you deploy to production \\
+ & Failed deployment recovery time & time to recover from a deployment that failed \\
+Instability & Change fail rate & share of deployments that need immediate intervention \\
+ & Deployment rework rate & share of deployments that are unplanned fixes for production issues \\
+\bottomrule
+\end{tabular}
+\end{center}
+\footnotesize Source: \url{https://dora.dev/guides/dora-metrics-four-keys/} (check exact definitions there).
+\end{frame}
+
+\begin{frame}[fragile]{Worked code: computing the metrics from deploy records}
+\begin{lstlisting}[language=Python]
+from statistics import median
+from datetime import timedelta
+
+# one record per production deployment, from CI and incident tooling
+def dora(deploys: list[dict], weeks: float) -> dict:
+    hours = lambda td: td / timedelta(hours=1)
+    failed = [d for d in deploys if d["failed"]]
+    return {
+        "deploys_per_week": len(deploys) / weeks,
+        "lead_time_h_median": median(hours(d["deployed_at"] - c)
+                                     for d in deploys for c in d["commit_times"]),
+        "change_fail_rate": len(failed) / len(deploys),
+        "recovery_h_median": median(hours(d["restored_at"] - d["deployed_at"])
+                                    for d in failed) if failed else None,
+        "rework_rate": sum(d["unplanned_fix"] for d in deploys) / len(deploys),
+    }
+\end{lstlisting}
+\small Split the records by origin (agent PR vs human PR) and compute both sets. With a few dozen deployments, put bootstrap intervals on the differences (Class 11).
+\end{frame}
+
+\begin{frame}{What the evidence says (and does not)}
+\small
+\begin{itemize}
+  \item \textbf{DORA 2025}, \emph{State of AI-assisted Software Development}: ``AI's primary role is as an amplifier, magnifying an organization's existing strengths and weaknesses.'' Returns come from the surrounding system, not the tools; the companion \emph{DORA AI Capabilities Model} describes seven capabilities that amplify the benefits.
+  \item \textbf{DORA 2024}: AI adoption associated with lower delivery throughput and stability, despite gains in individual productivity, flow and satisfaction.
+  \item \textbf{METR RCT (2025)}: experienced developers on their own mature repos took 19\% \emph{longer} with early-2025 AI tools, while believing they were 20\% faster (Class 11).
+\end{itemize}
+\textbf{Reading these together}
+\begin{itemize}
+  \item Survey associations are not causal; one RCT is one setting. None of them measures \emph{your} team.
+  \item The consistent message: small batches, strong tests, fast feedback and good platforms decide whether AI helps.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Measuring your own impact}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textcolor{ok}{\textbf{Measure}}
+\begin{itemize}\small
+  \item Lead time, change fail rate, rework, recovery --- split by agent vs human PRs
+  \item Review time and review rounds per PR
+  \item Revert rate and escaped defects
+  \item Tokens and money per merged PR
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textcolor{warn}{\textbf{Do not optimise}}
+\begin{itemize}\small
+  \item Lines of code generated
+  \item Share of code ``written by AI''
+  \item Suggestion acceptance rate
+  \item Number of PRs opened
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2mm}
+\small
+\begin{itemize}
+  \item Goodhart's law: a measure that becomes a target stops measuring. Output metrics are easy to inflate with agents.
+  \item Cost matters too: CS146S F26 W10 asks \emph{Does AI Spending Translate to Faster Shipping?} Track spend next to the delivery metrics.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+\begin{itemize}
+  \item Agent PRs that bypass gates ``because they are small''.
+  \item Production secrets available to the CI job that runs the agent.
+  \item Letting anyone trigger the agent with an issue or comment.
+  \item Measuring success by PR count while review queues and change fail rate grow.
+  \item No rollback path: feature flags and backward-compatible migrations added only after the first incident.
+  \item Auto-remediation agents with write access to production and no approval step.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab brief}
+\labbox{\textbf{Lab 13 --- Delivery and impact} (\texttt{Labs/lab-13-delivery-impact/})
+\begin{enumerate}
+  \item Build a GitHub Actions pipeline in which an agent opens a PR from an issue label.
+  \item The PR must pass tests, lint, Semgrep and the Unit 11 eval before a human reviews it.
+  \item Run it for 2 weeks on real work alongside your own PRs.
+\end{enumerate}
+\textbf{Measurable output}: lead time and change-failure rate for agent PRs vs your own PRs over the 2 weeks (with counts, so the reader sees the sample size); share of agent PRs that passed all gates on the first attempt.\\
+\textbf{Deliverables}: workflow files, metrics script and table, transcripts of two agent runs, 300-word reflection.}
+\end{frame}
+
+\begin{frame}{Readings}
+\footnotesize
+\textbf{Books}
+\begin{itemize}
+  \reading{Humble \& Farley, \emph{Continuous Delivery}, ch 1, 3, 5, 7, 10}{pipeline, CI, commit stage, release}
+  \reading{Forsgren, Humble \& Kim, \emph{Accelerate}, ch 2, 4, 5}{metrics, practices, architecture}
+  \reading{Kleppmann, \emph{Designing Data-Intensive Applications}, ch 1}{reliability}
+\end{itemize}
+\textbf{Web}
+\begin{itemize}\scriptsize
+  \item DORA, State of AI-assisted Software Development 2025 --- \url{https://dora.dev/research/2025/dora-report/}
+  \item DORA, software delivery metrics guide --- \url{https://dora.dev/guides/dora-metrics-four-keys/}
+  \item DORA 2024 report --- \url{https://dora.dev/research/2024/dora-report/}
+  \item Google SRE book --- \url{https://sre.google/sre-book/table-of-contents/}
+  \item METR RCT --- \url{https://arxiv.org/abs/2507.09089}
+  \item claude-code-action usage --- \url{https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md}
+  \item GitHub Copilot docs --- \url{https://docs.github.com/en/copilot} \quad OpenAI Codex docs --- \url{https://developers.openai.com/codex}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+\begin{enumerate}
+  \item Which gates would you add to a commit stage specifically because changes are AI-written?
+  \item Map three practices from \emph{Continuous Delivery} ch 3 to rules for an agent.
+  \item Why must the agent-triggering workflow restrict who can label issues?
+  \item Explain deploy vs release. How does that change how much you rely on review?
+  \item Name DORA's five metrics and say which are throughput and which instability.
+  \item Why is ``share of code written by AI'' a poor target?
+  \item DORA 2024 and METR both report negative results. What exactly does each measure?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+\begin{itemize}
+  \item Cheap code moves the bottleneck to integration, verification and release.
+  \item Every AI change goes through the same pipeline: commit stage, acceptance tests and evals, risk-based review, flagged release.
+  \item Headless agents and issue-to-PR pipelines work when tasks are scoped, runners are sandboxed and CI is the arbiter.
+  \item Measure outcomes with DORA's metrics, split by agent vs human work, with intervals.
+  \item Evidence so far: AI amplifies the system it lands in.
+\end{itemize}
+\keyidea{Next class: the decisions agents cannot make for you --- architecture, team practice --- and the capstone.}
+\end{frame}
+
+\end{document}

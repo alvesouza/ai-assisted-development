@@ -1,0 +1,136 @@
+---
+tags: [map, cross-reference]
+date: 2026-12-11
+---
+# Books Index
+
+Book → chapters → units. Chapter numbers confirmed from each file's TOC (see [[Livros/BOOKS]]).
+Units link to their rule files; plan in [[Map/class-plan]].
+
+# Biswas & Talukdar, Building Agentic AI Systems (2025)
+#book/biswas
+| Chapter | Units |
+|---|---|
+| ch 1 Fundamentals of Generative AI | [[rules/01_how-llms-work\|01]] |
+| ch 2 Principles of Agentic Systems | [[rules/03_coding-agent-anatomy\|03]] |
+| ch 3 Essential Components of Intelligent Agents | [[rules/03_coding-agent-anatomy\|03]] |
+| ch 4 Reflection and Introspection | [[rules/06_agentic-workflows\|06]] |
+| ch 5 Enabling Tool Use and Planning in Agents | [[rules/03_coding-agent-anatomy\|03]], [[rules/04_tool-use-mcp\|04]] |
+| ch 6 Exploring the Coordinator, Worker, and Delegator Approach | [[rules/06_agentic-workflows\|06]] |
+| ch 7 Effective Agentic System Design Techniques | [[rules/02_prompting-specs\|02]], [[rules/05_context-engineering\|05]], [[rules/06_agentic-workflows\|06]] |
+| ch 8 Building Trust in Generative AI Systems | [[rules/10_security-agentic\|10]] |
+| ch 9 Managing Safety and Ethical Considerations | [[rules/10_security-agentic\|10]] |
+| ch 10 Common Use Cases and Applications | [[rules/12_llm-apps\|12]] |
+| ch 11 Conclusion and Future Outlook | [[rules/14_architecture-capstone\|14]] |
+
+# Hunt & Thomas, The Pragmatic Programmer (1st ed., 2000)
+#book/pp
+| Section | Units |
+|---|---|
+| ch 2 §7 The Evils of Duplication, §8 Orthogonality | [[rules/08_ai-code-review\|08]] |
+| ch 2 §10 Tracer Bullets, §11 Prototypes and Post-it Notes | [[rules/06_agentic-workflows\|06]] |
+| ch 2 §13 Estimating | [[rules/02_prompting-specs\|02]] |
+| ch 3 §14 The Power of Plain Text, §15 Shell Games, §17 Source Code Control | [[rules/05_context-engineering\|05]] |
+| ch 3 §18 Debugging | [[rules/09_legacy-refactoring\|09]] |
+| ch 4 §21 Design by Contract, §23 Assertive Programming | [[rules/07_testing-ai-code\|07]] |
+| ch 5 §26 Decoupling and the Law of Demeter | [[rules/08_ai-code-review\|08]] |
+| ch 6 §31 Programming by Coincidence, §33 Refactoring | [[rules/09_legacy-refactoring\|09]] |
+| ch 6 §34 Code That's Easy to Test | [[rules/07_testing-ai-code\|07]] |
+| ch 7 §36 The Requirements Pit, §39 The Specification Trap, §40 Circles and Arrows | [[rules/02_prompting-specs\|02]] |
+| ch 8 §41 Pragmatic Teams, §46 Pride and Prejudice | [[rules/14_architecture-capstone\|14]] |
+| ch 8 §42 Ubiquitous Automation | [[rules/05_context-engineering\|05]] |
+| ch 8 §43 Ruthless Testing | [[rules/07_testing-ai-code\|07]] |
+
+# Russell & Norvig, Artificial Intelligence: A Modern Approach (3rd ed., 2010)
+#book/aima
+| Chapter | Units |
+|---|---|
+| ch 2 Intelligent Agents; ch 3 Solving Problems by Searching; ch 10 Classical Planning | [[rules/03_coding-agent-anatomy\|03]] |
+| ch 11 Planning and Acting in the Real World | [[rules/03_coding-agent-anatomy\|03]], [[rules/06_agentic-workflows\|06]] |
+| ch 18 Learning from Examples | [[rules/11_evals\|11]] |
+| ch 26 Philosophical Foundations; ch 27 AI: The Present and Future | [[rules/14_architecture-capstone\|14]] |
+Exercise answers: Instructor's Manual (in `Livros/`).
+
+# Feathers, Working Effectively with Legacy Code (2004)
+#book/welc
+| Chapter | Units |
+|---|---|
+| ch 1 Changing Software; ch 2 Working with Feedback; ch 3 Sensing and Separation; ch 4 The Seam Model | [[rules/09_legacy-refactoring\|09]] |
+| ch 13 I Need to Make a Change, but I Don't Know What Tests to Write | [[rules/07_testing-ai-code\|07]], [[rules/09_legacy-refactoring\|09]] |
+| ch 16 I Don't Understand the Code Well Enough to Change It; ch 22 I Need to Change a Monster Method and I Can't Write Tests for It; ch 25 Dependency-Breaking Techniques | [[rules/09_legacy-refactoring\|09]] |
+
+# Humble & Farley, Continuous Delivery (2010)
+#book/cd
+| Chapter | Units |
+|---|---|
+| ch 1 The Problem of Delivering Software; ch 3 Continuous Integration; ch 5 Anatomy of the Deployment Pipeline; ch 7 The Commit Stage; ch 10 Deploying and Releasing Applications | [[rules/13_delivery-impact\|13]] |
+| ch 4 Implementing a Testing Strategy; ch 8 Automated Acceptance Testing | [[rules/07_testing-ai-code\|07]] |
+| ch 9 Testing Nonfunctional Requirements | [[rules/10_security-agentic\|10]] |
+
+# Richards & Ford, Fundamentals of Software Architecture (2020)
+#book/fsa
+| Chapter | Units |
+|---|---|
+| ch 1 Introduction (laws of software architecture) | [[rules/14_architecture-capstone\|14]] |
+| ch 2 Architectural Thinking; ch 18 Choosing the Appropriate Architecture Style; ch 19 Architecture Decisions; ch 22 Making Teams Effective | [[rules/14_architecture-capstone\|14]] |
+| ch 3 Modularity | [[rules/05_context-engineering\|05]], [[rules/06_agentic-workflows\|06]], [[rules/08_ai-code-review\|08]] |
+| ch 4–5 Architecture Characteristics | [[rules/12_llm-apps\|12]] |
+| ch 6 Measuring and Governing Architecture Characteristics | [[rules/08_ai-code-review\|08]] |
+
+# Goodfellow, Bengio & Courville, Deep Learning (2016)
+#book/gbc
+| Chapter | Units |
+|---|---|
+| ch 5 Machine Learning Basics; ch 6 Deep Feedforward Networks; ch 10 Sequence Modeling: Recurrent and Recursive Nets | [[rules/01_how-llms-work\|01]] |
+| ch 11 Practical Methodology | [[rules/11_evals\|11]] |
+
+# Géron, Hands-On Machine Learning with Scikit-Learn and TensorFlow (1st ed., 2017)
+#book/geron
+| Chapter | Units |
+|---|---|
+| ch 1 The Machine Learning Landscape; ch 10 Introduction to Artificial Neural Networks; ch 14 Recurrent Neural Networks | [[rules/01_how-llms-work\|01]] |
+| ch 2 End-to-End Machine Learning Project; ch 3 Classification | [[rules/11_evals\|11]] |
+
+# Gamma, Helm, Johnson & Vlissides, Design Patterns
+#book/gof
+| Chapter | Units |
+|---|---|
+| ch 1 Introduction; ch 2 A Case Study: Designing a Document Editor | [[rules/08_ai-code-review\|08]] |
+| ch 4 Structural Patterns (Adapter, Facade, Proxy); ch 5 Behavioral Patterns (Command) | [[rules/04_tool-use-mcp\|04]] |
+
+# Ford, Richards, Sadalage & Dehghani, Software Architecture: The Hard Parts (2021)
+#book/sahp
+| Chapter | Units |
+|---|---|
+| ch 4 Architectural Decomposition; ch 5 Component-Based Decomposition Patterns | [[rules/09_legacy-refactoring\|09]] |
+| ch 1 What Happens When There Are No "Best Practices"?; ch 15 Build Your Own Trade-Off Analysis | [[rules/14_architecture-capstone\|14]] |
+
+# Forsgren, Humble & Kim, Accelerate (2018)
+#book/accelerate
+| Chapter | Units |
+|---|---|
+| ch 2 Measuring Performance; ch 4 Technical Practices; ch 5 Architecture | [[rules/13_delivery-impact\|13]] |
+| ch 6 Integrating Infosec into the Delivery Lifecycle | [[rules/10_security-agentic\|10]] |
+| ch 7–11 (management, product development, sustainability, satisfaction, leadership) | [[rules/14_architecture-capstone\|14]] |
+
+# Kleppmann, Designing Data-Intensive Applications (2017/2018)
+#book/ddia
+| Chapter | Units |
+|---|---|
+| ch 1 Reliable, Scalable, and Maintainable Applications | [[rules/12_llm-apps\|12]], [[rules/13_delivery-impact\|13]] |
+| ch 3 Storage and Retrieval; ch 4 Encoding and Evolution; ch 11 Stream Processing | [[rules/12_llm-apps\|12]] |
+
+# Lakshmanan, Robinson & Munn, Machine Learning Design Patterns (2020)
+#book/mldp
+| Chapter | Units |
+|---|---|
+| ch 2 Data Representation Design Patterns (Embeddings) | [[rules/12_llm-apps\|12]] |
+| ch 5 Design Patterns for Resilient Serving; ch 6 Reproducibility Design Patterns | [[rules/11_evals\|11]], [[rules/12_llm-apps\|12]] |
+
+# Bell, Brunton-Spall, Smith & Bird, Agile Application Security (2017)
+#book/aas
+| Chapter | Units |
+|---|---|
+| ch 6 Agile Vulnerability Management; ch 8 Threat Assessments and Understanding Attacks; ch 11 Agile Security Testing | [[rules/10_security-agentic\|10]] |
+| ch 10 Code Review for Security | [[rules/08_ai-code-review\|08]] |
+| ch 13 Operations and OpSec | [[rules/13_delivery-impact\|13]] |

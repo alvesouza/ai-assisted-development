@@ -1,0 +1,355 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 02 --- Prompting and Writing Specifications}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} Class 01 --- the model is a stateless next-token predictor over a
+      finite, position-sensitive context.
+    \item \textbf{This class:} how to fill that context with instructions, examples, output
+      formats and specifications that an agent can execute and you can check.
+    \item \textbf{Next:} Class 03 --- Anatomy of a coding agent (the loop that consumes your
+      prompts and specs).
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 1 (``Power prompting for LLMs'')
+      and Fall 2026 week 2 (\emph{Advanced Context Engineering}: advanced prompting, RePPIT and
+      spec-driven development).
+  \end{itemize}
+  \keyidea{A prompt is a program for a stochastic interpreter. A spec is the part of that program
+  you want to survive the session: versioned, reviewable, testable.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  \begin{enumerate}
+    \item Structure a prompt into role, context, task, constraints, examples and output format.
+    \item Write instructions that state intent (the ``why''), not only rules.
+    \item Decide when few-shot examples, explicit reasoning or structured outputs help.
+    \item Turn a vague request into a spec with goals, non-goals, interfaces and acceptance
+      criteria an agent can be tested against.
+    \item Use a research $\to$ propose $\to$ plan $\to$ implement $\to$ test cadence
+      (RePPIT) instead of one-shot ``build me X''.
+    \item Log and fix spec ambiguity systematically.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Motivation: the same request, two outcomes}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Prompt A}\\[2pt]
+    {\small\ttfamily ``Add caching to the API client.''}
+    \begin{itemize}\small
+      \item Which calls? What key? What TTL?
+      \item In memory or on disk? Thread-safe?
+      \item What happens on a stale entry?
+      \item How will you know it worked?
+    \end{itemize}
+    The model fills every gap with the \emph{most likely} answer from its training data, not
+    with your answer.
+    \column{0.48\textwidth}
+    \textbf{Prompt B}\\[2pt]
+    {\small\ttfamily ``Cache GET /users/\{id\} in memory for 60 s, keyed by id, thread-safe.
+    Invalidate on PUT/DELETE of the same id. Add tests: hit, miss, expiry, invalidation. Do not
+    change the public interface.''}
+    \begin{itemize}\small
+      \item Scope, mechanism, invariants, tests, constraint.
+      \item Each sentence removes a branch of the search.
+    \end{itemize}
+  \end{columns}
+  \pitfall{Underspecification does not fail loudly. You get working-looking code that answers a
+  different question.}
+\end{frame}
+
+\begin{frame}{Anatomy of a prompt}
+  \centering
+  \begin{tikzpicture}[
+      lay/.style={draw=accent, thick, minimum height=0.62cm, align=left,
+        font=\footnotesize, text width=8.4cm, inner sep=3pt}]
+    \node[lay, fill=accent!25] (r) {\textbf{Role / system}: who the model is acting as, standing rules};
+    \node[lay, fill=accent!15, below=0pt of r] (c) {\textbf{Context}: repo facts, files, docs, data --- delimited};
+    \node[lay, fill=ok!15, below=0pt of c] (t) {\textbf{Task}: one clear objective and the reason for it};
+    \node[lay, fill=gray!15, below=0pt of t] (k) {\textbf{Constraints}: must / must not, scope, style, budget};
+    \node[lay, fill=warn!12, below=0pt of k] (e) {\textbf{Examples}: 1--3 input $\to$ output pairs, varied};
+    \node[lay, fill=accent!8, below=0pt of e] (o) {\textbf{Output format}: schema, file layout, ``done'' criterion};
+    \draw[decorate, decoration={brace, amplitude=5pt}] ([xshift=4pt]r.north east) -- ([xshift=4pt]k.south east)
+      node[midway, right=7pt, font=\scriptsize, align=left] {stable: put first,\\cacheable};
+    \draw[decorate, decoration={brace, amplitude=5pt}] ([xshift=4pt]e.north east) -- ([xshift=4pt]o.south east)
+      node[midway, right=7pt, font=\scriptsize, align=left] {varies per call};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \raggedright{\small Anthropic's prompting guide recommends clear, direct instructions, explaining
+  motivation, using examples, and delimiting parts of the prompt (e.g.\ with XML tags).}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a structured code-review prompt}
+\begin{lstlisting}
+<role>You review Python pull requests for a payments service.</role>
+<context>
+  <conventions>Money is Decimal, never float. All I/O goes through repo.py.</conventions>
+  <diff>{{DIFF}}</diff>
+</context>
+<task>
+Find defects that would cause wrong amounts or lost writes. We care about these
+because a wrong charge costs a refund and a support ticket.
+</task>
+<constraints>
+- Report at most 5 findings, most severe first. Ignore style.
+- Quote the exact line for each finding. If unsure, say "uncertain" and why.
+</constraints>
+<output>JSON list of {"line": str, "severity": "high|med|low", "why": str}</output>
+\end{lstlisting}
+  {\small Note the \emph{why} in the task: models generalize from stated intent to cases the
+  rules did not list. The ``say uncertain'' clause gives the model a legal alternative to
+  inventing a finding.}
+\end{frame}
+
+\begin{frame}{Examples, reasoning and format: when each helps}
+  \small
+  \begin{tabular}{p{3.0cm}p{4.8cm}p{5.0cm}}
+    \toprule
+    Technique & Helps when & Watch out \\
+    \midrule
+    Few-shot examples & format or style is hard to describe; edge cases matter &
+      model copies surface features; vary the examples \\
+    Explicit reasoning & multi-step logic, planning, debugging &
+      current models think natively; raise \texttt{effort} instead of ``think step by step'' \\
+    Structured output & a program consumes the answer &
+      schema-valid is not correct; still validate values \\
+    Decomposition & task has separable stages &
+      errors propagate; check between stages \\
+    Role prompt & domain vocabulary and priorities &
+      a role does not add knowledge \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \pitfall{Recipes written for older models (ALL-CAPS warnings, ``you MUST'', assistant
+  prefill) can over-steer current ones; prefill is rejected by current Claude models. Re-test old
+  prompts when you change model.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: structured output in Python}
+\begin{lstlisting}[language=Python]
+from pydantic import BaseModel
+import anthropic
+
+class Finding(BaseModel):
+    line: str
+    severity: str          # "high" | "med" | "low"
+    why: str
+
+class Review(BaseModel):
+    findings: list[Finding]
+
+client = anthropic.Anthropic()
+resp = client.messages.parse(
+    model="claude-opus-5-5", max_tokens=16000,
+    system=REVIEW_SYSTEM_PROMPT,
+    messages=[{"role": "user", "content": f"<diff>{diff}</diff>"}],
+    output_format=Review)
+for f in resp.parsed_output.findings:      # validated Review instance
+    print(f.severity, f.line)
+\end{lstlisting}
+  {\small The schema guarantees \emph{shape}. Whether \texttt{line} exists in the diff is your
+  check, not the model's.}
+\end{frame}
+
+\begin{frame}{From prompt to specification}
+  \begin{itemize}
+    \item A prompt lives for one call; a \textbf{spec} lives in the repo and drives many calls,
+      many agents, and your review.
+    \item Minimal spec skeleton:
+      \begin{enumerate}\small
+        \item \textbf{Problem and users} --- why this exists.
+        \item \textbf{Goals and non-goals} --- non-goals stop scope creep by the agent.
+        \item \textbf{Interface} --- CLI flags, function signatures, HTTP routes, data shapes.
+        \item \textbf{Behaviour} --- rules and edge cases, as examples.
+        \item \textbf{Acceptance criteria} --- each one convertible to a test.
+        \item \textbf{Constraints} --- language, dependencies, performance, security.
+        \item \textbf{Open questions} --- what you have not decided (the agent must ask, not guess).
+      \end{enumerate}
+  \end{itemize}
+  \keyidea{``Specs are the new source code'': the durable artefact is the intent; the code is
+  one compilation of it.}
+\end{frame}
+
+\begin{frame}{The Pragmatic Programmer on requirements}
+  \begin{itemize}
+    \item \textbf{\S36 The Requirements Pit:} requirements are rarely lying on the surface ---
+      dig for them. Separate the policy (``only supervisors see salaries'') from the mechanism,
+      and record policy as metadata the code reads.
+    \item \textbf{\S39 The Specification Trap:} some things are better done than described.
+      Beyond a point, more spec detail gives diminishing returns.
+    \item \textbf{\S40 Circles and Arrows:} do not become a slave to formal methods; use them
+      as one tool among many.
+    \item \textbf{\S13 Estimating:} state estimates in units that convey accuracy, and iterate
+      the schedule with the code.
+  \end{itemize}
+  {\small Agents shift the balance in \S39: a spec detailed enough to test is now cheap to turn
+  into code, so the threshold where ``doing beats describing'' moves --- but it still exists.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a one-page spec (excerpt)}
+\begin{lstlisting}
+# Spec: csvstat - summary statistics for CSV columns
+## Goal      Print count, mean, min, max, null count per numeric column.
+## Non-goals No plotting. No type inference beyond int/float/empty.
+## Interface csvstat FILE [--cols a,b] [--json]
+             exit 0 ok, 2 bad args, 3 unreadable file
+## Behaviour
+- Empty cell = null; excluded from mean/min/max, counted in nulls.
+- Non-numeric cell in a numeric column -> column reported as "text", skipped.
+- --json prints {"col": {"count":..,"mean":..}} ; floats to 6 significant digits.
+## Acceptance
+- A1 fixtures/basic.csv -> matches fixtures/basic.out byte for byte
+- A2 missing file -> exit 3, message on stderr, nothing on stdout
+- A3 --cols x where x absent -> exit 2
+## Open questions  Q1 Thousands separators? (decide before implementing)
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Acceptance criteria become tests (C\#, xUnit)}
+\begin{lstlisting}[language={[Sharp]C}]
+public class CsvStatAcceptance
+{
+    [Fact] // A2: missing file -> exit 3, stderr only
+    public void MissingFile_Exits3_WritesNothingToStdout()
+    {
+        var r = Cli.Run("csvstat", "does-not-exist.csv");
+        Assert.Equal(3, r.ExitCode);
+        Assert.Empty(r.StdOut);
+        Assert.Contains("cannot read", r.StdErr);
+    }
+
+    [Theory] // A1: golden files
+    [InlineData("fixtures/basic.csv", "fixtures/basic.out")]
+    public void Basic_MatchesGolden(string input, string expected) =>
+        Assert.Equal(File.ReadAllText(expected), Cli.Run("csvstat", input).StdOut);
+}
+\end{lstlisting}
+  {\small Write these \emph{before} the agent writes \texttt{csvstat}. \texttt{Cli.Run} is a
+  small test helper you own. Class 07 shows how to stop the agent from editing them.}
+\end{frame}
+
+\begin{frame}{RePPIT: Research, Propose, Plan, Implement, Test}
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.0cm,
+        minimum height=0.9cm, font=\footnotesize, align=center},
+      arr/.style={-{Stealth}, thick}]
+    \node[st] (r) {Research\\\scriptsize read code};
+    \node[st, right=0.45cm of r] (p) {Propose\\\scriptsize options};
+    \node[st, right=0.45cm of p] (pl) {Plan\\\scriptsize steps, files};
+    \node[st, right=0.45cm of pl] (i) {Implement\\\scriptsize small diffs};
+    \node[st, right=0.45cm of i] (t) {Test\\\scriptsize run, verify};
+    \foreach \a/\b in {r/p, p/pl, pl/i, i/t} \draw[arr] (\a) -- (\b);
+    \draw[arr, warn] (t.south) -- ++(0,-0.6) -| node[pos=0.25, below, font=\scriptsize] {failure or new fact: return to the earliest stage it invalidates} (r.south);
+    \node[ok, font=\scriptsize, above=0.15cm of p] {human review};
+    \node[ok, font=\scriptsize, above=0.15cm of pl] {human review};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item CS146S Fall 2026 week 2 names this cadence; spec-driven tools such as OpenSpec keep the
+      proposal and spec changes in the repository, reviewed before code.
+    \item The cheapest place to catch a misunderstanding is the plan, not the diff.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: asking for a plan, not code}
+\begin{lstlisting}
+Read spec/csvstat.md and src/. Do not write code yet.
+1. List every ambiguity in the spec as a numbered question, with the
+   interpretation you would choose and why.
+2. Propose a plan: files to create or change, in order, each with the
+   acceptance criteria (A1..An) it satisfies.
+3. Say which criteria you cannot test automatically.
+Stop after the plan and wait for my answers.
+\end{lstlisting}
+  \begin{itemize}\small
+    \item The agent becomes your spec reviewer: its ambiguity list is a free check of your spec.
+    \item Answers go back \emph{into the spec file}, not only into the chat --- otherwise the next
+      session loses them.
+    \item The lab asks you to log every ambiguity found this way and where it came from.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{Negative-only instructions (``don't use globals'') without the alternative. Say what
+  to do instead and why.}
+  \pitfall{Contradictions between system prompt, CLAUDE.md and the spec. The model resolves them
+  silently, differently each run. One source of truth per rule.}
+  \pitfall{Acceptance criteria that are not executable (``fast'', ``clean''). Give a number,
+  a fixture or a command.}
+  \pitfall{Prompt over-fitting: tuning a prompt on one example until it passes. Keep 5--10 cases
+  and re-run all of them on every change (Class 11 formalizes this).}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-02-prompting-specs/}}
+  \begin{enumerate}\small
+    \item Work through CS146S \emph{LLM Prompting Playground}
+      (\texttt{week1} of \texttt{mihail911/modern-software-dev-assignments}).
+    \item Write a one-page spec for a small CLI tool (Python or C\#) with numbered acceptance
+      criteria and golden-file fixtures.
+    \item Give an agent the spec \emph{alone} and let it build the tool. Log every question it
+      asks and every point where it guessed.
+    \item Revise the spec, rebuild from scratch, compare.
+  \end{enumerate}
+  \textbf{Measurable output:} acceptance tests passed (first build vs second build) and the count
+  of ambiguities found per spec section. Commit transcripts and a 300-word reflection written
+  without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\footnotesize\setlength{\itemsep}{0pt}
+    \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer} (2000), ch.~7 Before the Project:
+      \S36 The Requirements Pit, \S39 The Specification Trap, \S40 Circles and Arrows}{core}
+    \reading{Hunt \& Thomas, ch.~2 A Pragmatic Approach: \S13 Estimating}{supporting}
+    \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~7 Effective Agentic
+      System Design Techniques (focused system prompts and instructions)}{supporting}
+    \reading{Anthropic, \emph{Prompt engineering overview},
+      \url{https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview}}{docs}
+    \reading{OpenAI, \emph{Prompt engineering guide},
+      \url{https://platform.openai.com/docs/guides/prompt-engineering}}{docs}
+    \reading{DAIR.AI, \emph{Prompting Guide: techniques},
+      \url{https://www.promptingguide.ai/techniques}}{reference}
+    \reading{Mehta, \emph{Specs Are the New Source Code},
+      \url{https://blog.ravi-mehta.com/p/specs-are-the-new-source-code}}{essay}
+    \reading{OpenSpec, \url{https://openspec.dev}}{tool}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}
+    \item Which parts of a prompt should come first for prompt caching, and why?
+    \item Why does explaining the motivation for a rule improve compliance on unlisted cases?
+    \item Give a task where few-shot examples hurt, and explain the mechanism.
+    \item What does a structured-output schema guarantee, and what does it not?
+    \item Rewrite ``the tool should be fast and robust'' as two executable acceptance criteria.
+    \item What is a non-goal for, from the agent's point of view?
+    \item In RePPIT, where should a human review happen, and what is cheapest to fix there?
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Structure prompts: role, delimited context, task with intent, constraints, examples,
+      output format.
+    \item Prefer clear statements of intent over emphatic rules; re-test old prompts on new
+      models.
+    \item Structured outputs fix the shape of the answer; tests fix its meaning.
+    \item Specs are durable prompts: goals, non-goals, interface, behaviour by example,
+      executable acceptance criteria, open questions.
+    \item Work in RePPIT stages and review the plan before the code.
+  \end{itemize}
+  \keyidea{Next class: open the box --- the agent loop that turns these instructions into tool
+  calls, edits and test runs.}
+\end{frame}
+
+\end{document}

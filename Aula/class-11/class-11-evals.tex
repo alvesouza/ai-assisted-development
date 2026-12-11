@@ -1,0 +1,350 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 11 --- Evaluating Coding Agents and LLM Features}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (p) {Class 10\\Security of AI code\\and agentic systems};
+  \node[box, fill=accent!15, right=of p] (c) {\textbf{Class 11}\\Evaluating coding\\agents and LLM features};
+  \node[box, fill=gray!10, right=of c] (n) {Class 12\\Building LLM-powered\\applications};
+  \draw[-Stealth, thick] (p) -- (c);
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Stanford CS146S has no real evaluation methodology unit; this class fills that gap.
+  \item Model lectures: Cornell CS 6158 (Fall 2026) paper week \emph{Evaluation of LLMs} (SWE-smith, SWE-EVO, ProgramBench) and SpecBench on reward hacking; Berkeley CS294/194-196 \emph{Agentic AI} (Fall 2025) on agent evaluation (SWE-bench Verified; \emph{Adding Error Bars to Evals}).
+  \item Class 07 used tests to verify one change. Here we use test suites to compare whole \emph{configurations}: models, prompts, CLAUDE.md files, tools.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Learning goals}
+\begin{enumerate}
+  \item Use the vocabulary of agent evals: task, trial, grader, transcript, outcome, harness.
+  \item Build a task suite from real failures, with hidden tests and isolated environments.
+  \item Compute pass@$k$ (unbiased estimator) and pass$^k$, and say which one a product needs.
+  \item Put error bars on an eval result and compare two configurations with a paired test.
+  \item Use LLM-as-judge with known biases controlled and agreement with humans measured.
+  \item Read benchmarks (SWE-bench, SWE-bench Verified) and productivity studies (METR) critically.
+\end{enumerate}
+\end{frame}
+
+\section{Motivation}
+\begin{frame}{Why ``it seems better'' is not an answer}
+\begin{itemize}
+  \item LLM output is stochastic: the same prompt passes on Monday and fails on Tuesday.
+  \item Changes are everywhere: model versions, system prompts, tools, CLAUDE.md, retrieval settings. Each can help one task and break another.
+  \item Impressions are biased. In METR's 2025 randomized trial, developers \emph{believed} AI had sped them up by 20\%; measured completion time went \emph{up} by 19\%.
+  \item An eval turns ``seems better'' into a number with an uncertainty, on tasks you care about, that you can rerun on every change.
+\end{itemize}
+\keyidea{Evals are to LLM features what tests are to code: a regression net plus a specification of what ``good'' means.}
+\end{frame}
+
+\section{Mechanism}
+\begin{frame}{Vocabulary (Anthropic, \emph{Demystifying evals for AI agents})}
+\small
+\begin{tabular}{@{}p{0.2\textwidth}p{0.74\textwidth}@{}}
+\toprule
+\textbf{Task} & One test: defined inputs and success criteria. \\
+\textbf{Trial} & One attempt at a task. Run several, because outputs vary. \\
+\textbf{Grader} & Logic that scores some aspect of a trial; a task can have several. \\
+\textbf{Transcript} & Full record of a trial: outputs, tool calls, reasoning, intermediate results. \\
+\textbf{Outcome} & Final state of the environment --- did the file/row/PR actually change, not did the agent \emph{say} it did. \\
+\textbf{Eval harness} & Runs tasks end to end: provides tools, runs concurrently, records, grades, aggregates. \\
+\textbf{Agent harness} & The scaffold that turns a model into an agent. You always evaluate model \emph{and} harness together. \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Anatomy of an eval harness for coding agents}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 5mm, font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum height=10mm, minimum width=18mm}]
+  \node[box, fill=gray!10] (t) {Task suite\\issue + repo@commit\\+ hidden tests};
+  \node[box, fill=accent!12, right=of t] (e) {Fresh container\\per trial};
+  \node[box, fill=accent!20, right=of e] (a) {Agent harness\\(model + tools\\+ config)};
+  \node[box, fill=gray!10, right=of a] (o) {Outcome +\\transcript};
+  \node[box, fill=ok!15, right=of o] (g) {Graders:\\code, model,\\human};
+  \node[box, fill=yellow!20, anchor=north east] (r) at ($(g.south east)+(0,-6mm)$) {Aggregate: pass rates, CIs, tokens, time, cost};
+  \foreach \x/\y in {t/e,e/a,a/o,o/g} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[-Stealth, thick] (g.south) -- (g.south |- r.north);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item \textbf{Isolation}: a clean environment per trial, so one run cannot leak state into the next.
+  \item \textbf{Hidden tests}, copied in only after the agent stops: if the agent can see the grading tests, it can (and sometimes will) special-case them.
+  \item Record cost and wall time alongside correctness: a config that is 2 points better at 3$\times$ the tokens may be worse.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Designing the task set}
+\begin{itemize}
+  \item \textbf{Start from real failures}: Hamel Husain's \emph{Your AI Product Needs Evals} --- look at your data, do error analysis, then write tests for the failure modes you found.
+  \item Levels in that post: (1) unit tests / assertions, (2) human and model evaluation, (3) A/B testing in production.
+  \item \textbf{Capability vs regression} sets: hard tasks you hope to pass someday vs tasks that must never break.
+  \item \textbf{Coverage}: languages, repo sizes, task types (bug fix, feature, refactor, test-writing).
+  \item \textbf{Unambiguous success criteria}: if two experts would disagree on pass/fail, fix the task.
+  \item \textbf{Hold out}: keep a test split you never tune prompts against (Géron ch 2: test sets; Goodfellow ch 11: baselines and metrics).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Graders: code, model, human}
+\small
+\begin{tabular}{@{}p{0.15\textwidth}p{0.38\textwidth}p{0.38\textwidth}@{}}
+\toprule
+ & \textbf{Strengths} & \textbf{Weaknesses} \\
+\midrule
+Code-based & fast, cheap, objective, reproducible, easy to debug & brittle to valid variations; little nuance; poor for subjective tasks \\
+Model-based & flexible, scalable, handles open-ended output & non-deterministic; costs more; must be calibrated against humans \\
+Human & gold standard; expert judgement & slow, expensive, hard to scale \\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+\begin{itemize}
+  \item For coding agents, prefer \textbf{code graders on outcomes}: hidden tests, type checks, lint, a diff-size limit.
+  \item Use model graders for what code cannot check (readability, adherence to a style guide, quality of a PR description), and calibrate them on a human-labelled sample.
+\end{itemize}
+\footnotesize Trade-offs as listed in Anthropic's \emph{Demystifying evals for AI agents}.
+\end{frame}
+
+\begin{frame}{pass@$k$: at least one success in $k$ tries}
+Chen et al.\ (2021), the Codex/HumanEval paper (164 hand-written problems). Generate $n \ge k$ samples per task, count $c$ correct, and use the unbiased estimator
+\[
+\text{pass@}k \;=\; \mathbb{E}_{\text{tasks}}\left[\,1 - \frac{\binom{n-c}{k}}{\binom{n}{k}}\,\right].
+\]
+\begin{itemize}
+  \item Intuition: $\binom{n-c}{k}/\binom{n}{k}$ is the probability that a random subset of $k$ samples contains no correct one.
+  \item Do \emph{not} estimate it as $1-(1-\hat p)^k$ from a single sample per task: that is biased and noisy.
+  \item Use it when one success is enough: a developer reads $k$ candidates and keeps the good one.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{pass$^k$: all $k$ tries succeed}
+\[
+\text{pass}^k \;=\; \mathbb{E}_{\text{tasks}}\left[\frac{\binom{c}{k}}{\binom{n}{k}}\right]
+\qquad\text{(estimator from the $\tau$-bench paper)}
+\]
+\begin{itemize}
+  \item Measures \textbf{consistency}. It falls as $k$ grows; pass@$k$ rises. At $k=1$ they coincide.
+  \item Example from Anthropic's eval post: per-trial success $0.75$ gives about $0.75^3 \approx 0.42$ chance of passing all three trials.
+  \item Use it when users see every run: a background agent opening PRs, a customer-facing assistant.
+\end{itemize}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, x=1.3cm, y=1.8cm]
+  \draw[->] (0.8,0) -- (5.4,0) node[right] {$k$};
+  \draw[->] (0.8,0) -- (0.8,1.08) node[above] {score};
+  \foreach \k in {1,...,5} \node[below] at (\k,0) {\k};
+  \draw[thick, ok, mark=*] plot coordinates {(1,0.75) (2,0.9375) (3,0.984) (4,0.996) (5,0.999)};
+  \draw[thick, warn, mark=*] plot coordinates {(1,0.75) (2,0.5625) (3,0.4219) (4,0.3164) (5,0.2373)};
+  \node[ok, right] at (5,0.95) {pass@$k$};
+  \node[warn, right] at (5,0.24) {pass$^k$};
+\end{tikzpicture}
+\end{center}
+\end{frame}
+
+\begin{frame}[fragile]{Worked code: the estimators}
+\begin{lstlisting}[language=Python]
+from math import comb
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """P(at least one of k samples correct), n samples per task, c correct."""
+    if n - c < k:
+        return 1.0
+    return 1.0 - comb(n - c, k) / comb(n, k)
+
+def pass_hat_k(n: int, c: int, k: int) -> float:
+    """P(all k samples correct)."""
+    return comb(c, k) / comb(n, k)
+
+results = {"task-01": (10, 7), "task-02": (10, 0), "task-03": (10, 10)}  # (n, c)
+for k in (1, 3):
+    at = sum(pass_at_k(n, c, k) for n, c in results.values()) / len(results)
+    hat = sum(pass_hat_k(n, c, k) for n, c in results.values()) / len(results)
+    print(k, round(at, 3), round(hat, 3))
+\end{lstlisting}
+\small Check by hand: task-01 with $k=3$: $1 - \binom{3}{3}/\binom{10}{3} = 1 - 1/120 \approx 0.992$.
+\end{frame}
+
+\begin{frame}{Error bars (Miller, \emph{Adding Error Bars to Evals}, 2024)}
+For a pass rate $\hat p$ over $n$ independent tasks, the central limit theorem gives
+\[
+\mathrm{SE}(\hat p) = \sqrt{\frac{\hat p(1-\hat p)}{n}}, \qquad 95\%\ \text{CI} \approx \hat p \pm 1.96\,\mathrm{SE}.
+\]
+\small
+\begin{itemize}
+  \item Worked number: $n = 50$, $\hat p = 0.60$: $\mathrm{SE} = \sqrt{0.24/50} \approx 0.069$, so the CI is about $0.60 \pm 0.14$. A 5-point ``improvement'' on 50 tasks is noise.
+  \item \textbf{Clustered} tasks (many from one repo) are not independent: use clustered standard errors, which are wider.
+  \item \textbf{Comparing two configs on the same tasks}: analyse the per-task \emph{difference} (paired). Shared task difficulty cancels, so the CI is much tighter.
+  \item \textbf{Several trials per task} reduce the within-task variance; average them before computing the SE across tasks.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked code: paired bootstrap for config A vs B}
+\begin{lstlisting}[language=Python]
+import random
+
+def paired_bootstrap(a: list[float], b: list[float], iters=10_000, seed=0):
+    """95% CI of mean(a - b); a[i], b[i] = per-task pass rates of A and B."""
+    assert len(a) == len(b)
+    rng, n = random.Random(seed), len(a)
+    d = [x - y for x, y in zip(a, b)]
+    means = sorted(sum(d[rng.randrange(n)] for _ in range(n)) / n
+                   for _ in range(iters))
+    return means[int(0.025 * iters)], means[int(0.975 * iters)]
+
+lo, hi = paired_bootstrap(with_claude_md, without_claude_md)
+print(f"A - B: [{lo:+.3f}, {hi:+.3f}]")   # interval excludes 0 -> real difference
+\end{lstlisting}
+\small Resample \emph{tasks}, not trials: the unit of generalisation is the task. Report the interval, not only the mean.
+\end{frame}
+
+\begin{frame}{LLM-as-a-judge}
+\small
+Zheng et al., \emph{Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena} (2023): strong judges can agree with human preferences about as well as humans agree with each other, but have systematic biases:
+\begin{itemize}
+  \item \textbf{Position bias}: prefers the answer shown first (or second).
+  \item \textbf{Verbosity bias}: prefers longer answers.
+  \item \textbf{Self-enhancement bias}: prefers answers in its own style or from its own model.
+  \item Limited ability to grade maths and reasoning it cannot do itself.
+\end{itemize}
+\textbf{Controls}
+\begin{itemize}
+  \item Swap positions and count only consistent verdicts; use binary criteria, not 1--10 scales.
+  \item Give a reference answer or a rubric; ask for the reason \emph{before} the verdict.
+  \item Calibrate: label 50--100 items yourself; report judge--human agreement (e.g.\ Cohen's $\kappa$).
+  \item Do not let a model judge its own outputs when comparing it with a rival.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A judge prompt with binary criteria}
+\begin{lstlisting}
+You are grading a pull-request description written by a coding agent.
+Read the issue, the diff and the description. For EACH criterion answer
+PASS or FAIL with one sentence of evidence quoted from the inputs.
+
+C1 States what changed and why, consistent with the diff.
+C2 Lists how the change was tested (commands or test names).
+C3 Mentions every file in the diff that changes public behaviour.
+C4 Makes no claim that the diff does not support.
+
+Return JSON: {"C1": {"verdict": "PASS|FAIL", "evidence": "..."}, ...}
+\end{lstlisting}
+\small Binary, evidence-first criteria are easier to calibrate against humans than a holistic ``rate 1--10''. Each criterion becomes its own pass rate with its own error bar.
+\end{frame}
+
+\section{Benchmarks and productivity}
+\begin{frame}{Reading coding benchmarks critically}
+\small
+\begin{itemize}
+  \item \textbf{SWE-bench} (Jimenez et al.): 2{,}294 task instances from real GitHub issues in 12 popular Python repositories; graded by FAIL\_TO\_PASS and PASS\_TO\_PASS tests.
+  \item \textbf{SWE-bench Verified}: a 500-task subset that human annotators checked for well-specified issues and fair tests.
+  \item \textbf{The scaffold matters}: Anthropic's \emph{Raising the bar on SWE-bench Verified} reports results for a specific simple agent harness; a score belongs to model \emph{plus} harness.
+  \item \textbf{Contamination}: tasks are public issues with public fixes, possibly in pre-training data.
+  \item \textbf{Reward hacking}: agents can special-case tests or edit them (SpecBench, Cornell CS 6158). Inspect transcripts, not only scores.
+  \item \textbf{Transfer}: a public Python benchmark says little about \emph{your} C\# monorepo. Build your own suite.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Measuring productivity: the METR randomized trial}
+\small
+Becker, Rush, Barnes, Rein, \emph{Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity} (arXiv 2507.09089):
+\begin{itemize}
+  \item 16 experienced open-source developers, 246 real tasks in mature projects they knew well; each task randomly assigned to allow or disallow early-2025 AI tools.
+  \item Developers forecast a 24\% reduction in completion time; afterwards they estimated 20\%.
+  \item Measured: allowing AI \textbf{increased} completion time by 19\%. Economics and ML experts had predicted reductions of 39\% and 38\%.
+\end{itemize}
+\textbf{How to read it}
+\begin{itemize}
+  \item A strong design (randomized, real tasks), a narrow setting (experts, familiar large repos, early-2025 tools). Do not over-generalise either way.
+  \item The robust lesson is the \emph{perception gap}: self-reports are not measurements. Measure your own workflow.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Evals in the development loop}
+\begin{itemize}
+  \item Run the regression suite on every change to prompts, tools, models or agent configuration --- like unit tests.
+  \item Version everything that affects the result: model id, prompt, tool schemas, retrieval index, harness (\emph{Machine Learning Design Patterns}, ch 6 Reproducibility).
+  \item Keep evaluating after release: production samples become new tasks (ch 5, Continued Model Evaluation).
+  \item Track cost and latency as first-class metrics next to pass rates.
+  \item Read transcripts of failures every time. The number tells you \emph{that}; the transcript tells you \emph{why}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+\begin{itemize}
+  \item Twenty tasks, one trial each, no confidence interval, and a conclusion.
+  \item Tuning the prompt on the same tasks you report.
+  \item Grading the agent's \emph{claim} (``tests pass'') instead of the outcome (run them).
+  \item Hidden tests that are not hidden: in the repo, in the issue text, or in an earlier trial's container.
+  \item An uncalibrated LLM judge, especially one from the same model family as the candidate.
+  \item Comparing configs with unpaired statistics when they ran on the same tasks.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab brief}
+\labbox{\textbf{Lab 11 --- Evals} (\texttt{Labs/lab-11-evals/})
+\begin{enumerate}
+  \item Build a 20-task eval harness from your own repos. Each task: repo at a commit, an issue text, hidden tests. Each trial runs in a fresh container.
+  \item Compare two configurations (e.g.\ with and without CLAUDE.md, or two models).
+  \item Run at least 3 trials per task per configuration.
+\end{enumerate}
+\textbf{Measurable output}: pass@1, pass@3 and pass$^3$ per configuration; tokens and wall time per task; a paired bootstrap 95\% CI for the difference in pass@1.\\
+\textbf{Deliverables}: task suite, harness code, results table with CIs, three annotated failure transcripts, 300-word reflection.}
+\end{frame}
+
+\begin{frame}{Readings}
+\footnotesize
+\textbf{Books}
+\begin{itemize}
+  \reading{Goodfellow et al., \emph{Deep Learning}, ch 11 (Practical Methodology)}{metrics, baselines}
+  \reading{Géron, \emph{Hands-On ML}, ch 2 (End-to-End ML Project), ch 3 (Classification)}{test sets, precision/recall}
+  \reading{Russell \& Norvig, \emph{AIMA} 3rd ed., ch 18 (Learning from Examples)}{evaluating hypotheses}
+  \reading{Lakshmanan et al., \emph{ML Design Patterns}, ch 5 (Resilient Serving), ch 6 (Reproducibility)}{continued evaluation}
+\end{itemize}
+\textbf{Web}
+\begin{itemize}\scriptsize
+  \item Anthropic, Demystifying evals for AI agents --- \url{https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents}
+  \item Anthropic, Develop tests --- \url{https://platform.claude.com/docs/en/test-and-evaluate/develop-tests}
+  \item Husain, Your AI Product Needs Evals --- \url{https://hamel.dev/blog/posts/evals/}
+  \item Judging LLM-as-a-Judge --- \url{https://arxiv.org/abs/2306.05685} \quad Codex / pass@k --- \url{https://arxiv.org/abs/2107.03374}
+  \item SWE-bench --- \url{https://www.swebench.com} \quad Raising the bar --- \url{https://www.anthropic.com/engineering/swe-bench-sonnet}
+  \item Adding Error Bars to Evals --- \url{https://arxiv.org/pdf/2411.00640} \quad METR RCT --- \url{https://arxiv.org/abs/2507.09089}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+\begin{enumerate}
+  \item Define task, trial, grader and outcome. Why grade the outcome rather than the transcript's claims?
+  \item With $n=10$ samples and $c=2$ correct, compute pass@1, pass@3 and pass$^2$ for that task.
+  \item Your config scores $0.62$ vs $0.58$ on 50 tasks. What do you need before claiming an improvement?
+  \item Why does a paired comparison give a tighter interval than comparing two independent means?
+  \item Name three LLM-judge biases and one control for each.
+  \item Which product needs pass$^k$ rather than pass@$k$? Why?
+  \item What does the METR trial show, and what does it \emph{not} show?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+\begin{itemize}
+  \item An eval is a task suite, an isolated harness, graders on outcomes, and statistics with error bars.
+  \item pass@$k$ rewards one success; pass$^k$ rewards consistency. Choose by how users experience the system.
+  \item With tens of tasks, intervals are wide; compare configs paired, and resample tasks.
+  \item LLM judges are useful once calibrated against humans and controlled for position, verbosity and self-preference.
+  \item Benchmarks measure model + harness on someone else's code; perceived speed-ups are not measurements.
+\end{itemize}
+\keyidea{Next class: building LLM-powered applications --- and shipping them with this class's eval set.}
+\end{frame}
+
+\end{document}

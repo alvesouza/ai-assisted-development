@@ -1,0 +1,391 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 08 --- AI Code Review and Design Quality}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Where this sits}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (p) {Class 07\\Testing and verifying\\AI-written code};
+  \node[box, fill=accent!15, right=of p] (c) {\textbf{Class 08}\\AI code review and\\design quality};
+  \node[box, fill=gray!10, right=of c] (n) {Class 09\\Debugging, refactoring\\and legacy code};
+  \draw[-Stealth, thick] (p) -- (c);
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Class 07 made tests the agent's specification. Tests check \emph{behaviour}; review checks \emph{intent, design and risk}.
+  \item Model course: Stanford CS146S, Fall 2026 week 6 \emph{Agentic Code Review}; Fall 2025 week 7 \emph{Modern Software Support} (lecture ``AI code review'', assignment \emph{Code Review Reps}).
+  \item Teaching method from Brown CSCI 1970KF \emph{Agentic Studio}: you must be able to \emph{defend} every line an agent wrote for you.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Learning goals}
+By the end of this class you can:
+\begin{enumerate}
+  \item List what AI reviewers reliably catch and what they systematically miss.
+  \item Review an AI-generated diff with a checklist built for its typical failure modes.
+  \item Route pull requests by risk: which need a human, which an AI pass, which both.
+  \item Write custom review rules that are concrete and checkable.
+  \item Measure a reviewer's precision and recall with planted defects.
+  \item Protect design quality (duplication, coupling, modularity) under high-volume generation, and enforce it with fitness functions.
+\end{enumerate}
+\end{frame}
+
+% ---------------------------------------------------------------
+\section{Motivation}
+\begin{frame}{Why review is now the bottleneck}
+\begin{itemize}
+  \item An agent can produce a plausible 400-line diff in minutes. A careful human review of that diff still takes about as long as it did before.
+  \item So the constraint moves from \emph{writing} code to \emph{deciding whether code should be merged}.
+  \item Generated code compiles and often passes its own tests. The defects that remain are the ones tests do not see: wrong intent, wrong place, wrong abstraction, a new risk.
+  \item Quality erodes when an agent keeps extending its own code. SlopCodeBench (\url{https://scbench.ai}) measures exactly this: an ``erosion score'' tracking ``verbosity, dead branches, and redundant structure'' across checkpoints.
+  \item Review is also where team knowledge spreads. If nobody reads the code, nobody owns it.
+\end{itemize}
+\keyidea{Treat an agent like a fast, confident new colleague: its output is a proposal, and review is where the team accepts or rejects it.}
+\end{frame}
+
+\begin{frame}{What AI review catches and what it misses}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textcolor{ok}{\textbf{Usually catches (local, visible in the diff)}}
+\begin{itemize}
+  \item Null/None handling, off-by-one, wrong comparison
+  \item Unused variables, dead branches, typos in names
+  \item Known insecure patterns (string-built SQL, shell injection)
+  \item Missing error handling at an obvious call
+  \item Inconsistent style with nearby code
+  \item Missing test for an edge case in the changed function
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textcolor{warn}{\textbf{Often misses (global, needs context)}}
+\begin{itemize}
+  \item Whether the change should exist at all
+  \item Mismatch with the issue, spec or product intent
+  \item A helper that already exists elsewhere in the repo
+  \item Invariants spanning services, schemas, migrations
+  \item Architecture fit: wrong layer, new coupling
+  \item Behaviour under real load, data volume, concurrency
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2mm}
+Rule of thumb: the further a defect's evidence lies from the diff, the less an AI reviewer sees it. ``Beyond the Diff'' (Greptile) is about giving the reviewer repository context to narrow that gap.
+\end{frame}
+
+% ---------------------------------------------------------------
+\section{Mechanism}
+\begin{frame}{Typical smells of AI-generated diffs}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+  \item \textbf{Re-implementation}: a new \texttt{parse\_date} next to the existing one.
+  \item \textbf{Over-defensive code}: checks for impossible states, \texttt{try/except Exception: pass}.
+  \item \textbf{Speculative generality}: interfaces with one implementation, config for constants.
+  \item \textbf{Scope creep}: ``while I was there'' renames and reformatting.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{itemize}
+  \item \textbf{Tests that mirror the code}: assertions recomputed with the same logic.
+  \item \textbf{Weakened tests}: a failing assertion deleted or loosened.
+  \item \textbf{Hallucinated APIs or packages}: a method that does not exist, a dependency name nobody owns.
+  \item \textbf{Narrating comments}: ``\# loop over items'' instead of the constraint.
+\end{itemize}
+\end{column}
+\end{columns}
+\pitfall{``All tests pass'' is not evidence when the same agent wrote both the code and the tests. Read the test diff first.}
+\end{frame}
+
+\begin{frame}{A review checklist for AI diffs}
+\small
+\begin{enumerate}
+  \item \textbf{Intent.} Does the diff do what the issue/spec asks, and nothing else? Is there scope creep?
+  \item \textbf{Tests.} Were tests added, changed or deleted? Does each new test fail without the change? Any assertion loosened?
+  \item \textbf{Reuse.} Does it duplicate a helper, type or pattern that already exists (search the repo)?
+  \item \textbf{Dependencies.} Do new packages exist, are they the intended ones, pinned and licensed?
+  \item \textbf{Errors.} Broad catches, swallowed exceptions, retries without limits, missing timeouts?
+  \item \textbf{Security.} Untrusted input at a trust boundary: SQL, shell, paths, deserialization, secrets in code or logs?
+  \item \textbf{Design.} New coupling across layers, Law of Demeter violations, abstractions with one user?
+  \item \textbf{Ownership.} Can you explain every line, and would you accept it from a human?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 1 (Python): read this agent diff}
+\begin{lstlisting}[language=Python]
+# utils/dates.py already has: parse_iso(s: str) -> date
+from datetime import datetime
+
+def days_overdue(invoice: dict) -> int:
+    try:
+        due = datetime.strptime(invoice["due"], "%Y-%m-%d").date()  # new parser
+        today = datetime.now().date()                                # hidden clock
+        if due is None:                                              # impossible
+            return 0
+        return max((today - due).days, 0)
+    except Exception:                                                # swallows all
+        return 0
+
+def test_days_overdue():
+    assert days_overdue({"due": "2020-01-01"}) > 0                   # weak oracle
+\end{lstlisting}
+\small Before reading the next slide, list every problem you see.
+\end{frame}
+
+\begin{frame}{Worked example 1: the review comments}
+\small
+\begin{enumerate}
+  \item \textbf{Reuse}: \texttt{utils/dates.parse\_iso} already exists; two parsers will drift apart.
+  \item \textbf{Hidden dependency}: \texttt{datetime.now()} makes the function untestable at a fixed date. Pass \texttt{today} in.
+  \item \textbf{Impossible branch}: \texttt{strptime} never returns \texttt{None}. Dead code that suggests the author did not know.
+  \item \textbf{Swallowed errors}: a malformed date (a data bug) silently becomes ``not overdue''. Let it raise, or handle the specific \texttt{ValueError} and log it.
+  \item \textbf{Weak oracle}: \texttt{> 0} passes for almost any implementation. Assert exact values at boundaries: due today, due yesterday, due tomorrow.
+\end{enumerate}
+\vspace{1mm}
+None of these fail a test. Items 1, 4 and 5 are the kind an AI reviewer can miss, because the evidence (another file, the data contract, the test's strength) is outside the changed lines.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2 (C\#): passes tests, still a blocker}
+\begin{lstlisting}[language={[Sharp]C}]
+// Agent version: green tests, string-built SQL (injection)
+public Task<Order?> FindAsync(string customer) =>
+    _db.QuerySingleOrDefaultAsync<Order>(
+        $"SELECT * FROM Orders WHERE Customer = '{customer}'");
+
+// Reviewed version: parameterized, explicit columns
+public Task<Order?> FindAsync(string customer) =>
+    _db.QuerySingleOrDefaultAsync<Order>(
+        "SELECT Id, Customer, Total FROM Orders WHERE Customer = @customer",
+        new { customer });
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Tests with friendly inputs pass for both versions; only an input such as \texttt{x' OR '1'='1} separates them.
+  \item This is the class of defect AI reviewers and SAST tools \emph{do} catch well. Automate it, and spend human attention elsewhere.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Risk-based human oversight}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 9mm, font=\small,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=26mm},
+  arr/.style={-Stealth, thick}]
+  \node[box, fill=gray!10] (pr) {Pull request};
+  \node[box, fill=accent!15, right=of pr] (cls) {Classify risk\\(paths, size, type)};
+  \node[box, fill=ok!15, right=12mm of cls, yshift=12mm] (low) {Low: CI + AI review\\auto-merge allowed};
+  \node[box, fill=yellow!20, right=12mm of cls] (mid) {Medium: CI + AI review\\+ one human};
+  \node[box, fill=warn!15, right=12mm of cls, yshift=-12mm] (high) {High: specialist human\\+ threat model};
+  \draw[arr] (pr) -- (cls);
+  \draw[arr] (cls.east) -- (low.west);
+  \draw[arr] (cls.east) -- (mid.west);
+  \draw[arr] (cls.east) -- (high.west);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item High-risk signals: auth, payments, migrations, concurrency, crypto, infrastructure, public API changes, large diffs.
+  \item Low-risk: docs, tests-only, dependency patch bumps with green CI, generated clients.
+  \item Encode the routing in CODEOWNERS and branch protection, not in memory. (CS146S F26 W6 reading: ``Layered Code Review and Risk-Based Human Oversight''.)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Review architectures}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm,
+  box/.style={draw, rounded corners, align=center, minimum width=19mm, minimum height=7mm}]
+  \node[box, fill=gray!10] (d) {Diff + repo context};
+  \node[box, fill=accent!10, below left=6mm and -2mm of d] (s1) {Security};
+  \node[box, fill=accent!10, below=6mm of d] (s2) {Correctness};
+  \node[box, fill=accent!10, below right=6mm and -2mm of d] (s3) {Design};
+  \node[box, fill=ok!15, below=6mm of s2] (c) {Coordinator:\\dedupe, rank, cap};
+  \node[box, fill=gray!10, below=4mm of c] (o) {PR comments};
+  \foreach \s in {s1,s2,s3} {\draw[-Stealth] (d) -- (\s); \draw[-Stealth] (\s) -- (c);}
+  \draw[-Stealth] (c) -- (o);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Single pass}: one prompt over the diff. Cheap; shallow; noisy.
+  \item \textbf{Specialists + coordinator}: narrow prompts per concern, one agent merges and ranks (Cloudflare, ``Coordinating Specialist Review Agents at Scale'').
+  \item \textbf{Context-rich}: the reviewer can search the repository, history and docs before commenting (Greptile, ``Beyond the Diff'').
+  \item The coordinator's job is \emph{precision}: cap the number of comments; drop style nits a linter owns.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Custom review rules: concrete and checkable}
+\begin{lstlisting}
+## Review rules (read by the AI reviewer on every PR)
+R1  SQL is parameterized. Flag any string interpolation or
+    concatenation passed to Execute/Query/execute().
+R2  No new date/time parsing outside utils/dates.py.
+R3  Domain code (src/Shop.Domain) must not reference
+    Shop.Infrastructure. Flag new using/import lines.
+R4  Every new public function has a test that fails without it.
+R5  No `except Exception` / `catch (Exception)` without rethrow or
+    a log line that includes the exception.
+Format: one comment per finding: rule id, file:line, why, fix.
+Do not comment on formatting; the linter owns it.
+\end{lstlisting}
+\small Good rules name a \emph{location}, a \emph{pattern} and a \emph{fix}. ``Write clean code'' is not a rule; it generates noise.
+\end{frame}
+
+\begin{frame}{Measuring a reviewer: precision and recall}
+Plant $D$ known defects across PRs; run the reviewer; classify its comments.
+\[
+\text{recall} = \frac{TP}{TP + FN} = \frac{\text{planted defects flagged}}{D},
+\qquad
+\text{precision} = \frac{TP}{TP + FP} = \frac{\text{useful}}{\text{all comments}}
+\]
+\small
+\begin{itemize}
+  \item Example: 10 planted defects, 7 flagged; 25 comments, of which 9 are useful (the 7 hits plus 2 real unplanted issues): recall $=0.7$, precision $=9/25=0.36$.
+  \item Low precision is not harmless: people stop reading the bot, and recall in practice collapses.
+  \item Report recall \emph{by defect type} (logic, security, design). One reviewer can look strong on security and blind on design.
+  \item With $D=10$ the uncertainty is large (Class 11 covers error bars). Treat one run as a smoke test.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------
+\section{Design quality}
+\begin{frame}{Design quality under high-volume generation}
+\small
+\begin{itemize}
+  \item \textbf{DRY} (\emph{The Pragmatic Programmer}, \S7 The Evils of Duplication): duplication of \emph{knowledge}, not just text. Agents that cannot see a helper will re-create it.
+  \item \textbf{Orthogonality} (\S8): changing one thing should not ripple through unrelated modules. Watch diffs that touch many directories for a small feature.
+  \item \textbf{Decoupling and the Law of Demeter} (\S26): \texttt{order.Customer.Address.City.Name} chains couple you to four types.
+  \item \textbf{Designing for change} (Gamma et al., ch 1): ``program to an interface, not an implementation''; ``favor object composition over class inheritance''.
+  \item \textbf{Modularity} (\emph{Fundamentals of Software Architecture}, ch 3): cohesion and coupling are measurable; track them over time.
+\end{itemize}
+\keyidea{Agents optimise for the task in front of them. Design quality is a property of the whole codebase over time, so it has to be defended by people and by automated checks.}
+\end{frame}
+
+\begin{frame}[fragile]{Fitness functions: let CI defend the architecture}
+\emph{Fundamentals of Software Architecture}, ch 6 (Measuring and Governing Architecture Characteristics): an automated check that an architectural property still holds.
+\begin{lstlisting}[language={[Sharp]C}]
+// xUnit + NetArchTest: domain must not depend on infrastructure
+[Fact]
+public void Domain_does_not_depend_on_infrastructure()
+{
+    var result = Types.InAssembly(typeof(Order).Assembly)
+        .That().ResideInNamespace("Shop.Domain")
+        .ShouldNot().HaveDependencyOn("Shop.Infrastructure")
+        .GetResult();
+    Assert.True(result.IsSuccessful);
+}
+\end{lstlisting}
+\small Python equivalent: an \texttt{import-linter} ``layers'' contract run in CI. A rule enforced by a failing build beats a rule in a prompt.
+\end{frame}
+
+\begin{frame}{Review the agent's tests before its code}
+\small
+\begin{itemize}
+  \item Standing rule from Brown's \emph{Agentic Studio}: the agent's tests must pass review before its code does.
+  \item Checks on the test diff:
+  \begin{itemize}
+    \item Does each new test fail on the parent commit? (Run it.)
+    \item Are oracles exact (values, exceptions, side effects), or vague (\texttt{is not None}, \texttt{> 0})?
+    \item Were existing tests modified? Why? Did an expected value change?
+    \item Are boundaries covered: empty, one, many, invalid, limits?
+    \item Do mocks replace the very thing under test?
+  \end{itemize}
+  \item Mutation testing from Class 07 gives a number: surviving mutants in changed lines point at weak tests.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A review workflow that scales}
+\begin{enumerate}
+  \item \textbf{Small PRs}: one intent per PR; ask the agent to split large changes.
+  \item \textbf{Agent writes the PR description}: what, why, alternatives rejected, risks, how it was tested.
+  \item \textbf{Agent self-review pass} against the rules file before a human sees it.
+  \item \textbf{Automated gates}: linters, tests, SAST, fitness functions, AI reviewer.
+  \item \textbf{Human review by risk tier}: read tests first, then the diff, then the context around it.
+  \item \textbf{Defend it}: the author (you, not the agent) can explain every line in review.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+\begin{itemize}
+  \item \textbf{Automation bias}: a green AI review is read as approval. It is one signal, not a decision.
+  \item \textbf{LGTM on large diffs}: review quality drops with size; split instead of skimming.
+  \item \textbf{Reviewing only the changed lines}: duplication and coupling live outside them.
+  \item \textbf{Noisy bots}: dozens of style nits train the team to ignore every comment.
+  \item \textbf{Prompt rules instead of build rules}: if a property matters, make CI fail on it.
+  \item \textbf{Merging code nobody can explain}: the cost arrives at the first incident.
+\end{itemize}
+\pitfall{An AI reviewer reading untrusted PR text is itself an injection target (Class 10). Do not give it write or merge permissions.}
+\end{frame}
+
+% ---------------------------------------------------------------
+\begin{frame}{Lab brief}
+\labbox{\textbf{Lab 08 --- AI code review} (\texttt{Labs/lab-08-ai-code-review/})
+\begin{enumerate}
+  \item Do CS146S \emph{Code Review Reps} (week 7 of the Fall 2025 assignments repo).
+  \item Set up an AI reviewer on one of your repos with 5 custom rules (like the rules slide).
+  \item Plant 10 known defects (logic, security, design) across several PRs.
+  \item Review the PRs yourself first, then run the AI reviewer.
+\end{enumerate}
+\textbf{Measurable output}: recall and precision of the AI reviewer vs your own review, per defect type, on the 10 planted defects.\\
+\textbf{Deliverables}: rules file, defect list, results table, agent transcript, 300-word reflection written without AI help.}
+\end{frame}
+
+\begin{frame}{Readings}
+\footnotesize
+\textbf{Books}
+\begin{itemize}
+  \reading{Gamma et al., \emph{Design Patterns}, ch 1 (Introduction) and ch 2 (A Case Study)}{designing for change}
+  \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 2 \S7, \S8; ch 5 \S26}{DRY, orthogonality, Demeter}
+  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 3 (Modularity), ch 6}{fitness functions}
+\end{itemize}
+\textbf{Web}
+\begin{itemize}\scriptsize
+  \item How to review code effectively (GitHub staff engineer) --- \url{https://github.blog/developer-skills/github/how-to-review-code-effectively-a-github-staff-engineers-philosophy/}
+  \item Cloudflare, AI code review --- \url{https://blog.cloudflare.com/ai-code-review}
+  \item Greptile, How to build a code review agent --- \url{https://greptile.com/blog/how-to-build-a-code-review-agent}
+  \item Graphite, AI code review implementation best practices --- \url{https://graphite.dev/guides/ai-code-review-implementation-best-practices}
+  \item SlopCodeBench --- \url{https://scbench.ai}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+\begin{enumerate}
+  \item Name three defect types AI reviewers catch well and three they miss. Why the difference?
+  \item An agent's PR passes all tests it wrote. What two things do you check before trusting that?
+  \item Rewrite ``keep the code clean'' as two checkable review rules.
+  \item A bot makes 40 comments, 8 useful, and flags 6 of 10 planted defects. Compute precision and recall. Is it worth keeping?
+  \item Which PRs in your repo would you route to the high-risk tier, and how would you encode that?
+  \item What is a fitness function? Write one for a layering rule in your stack.
+  \item Why can a reviewer bot with merge rights be a security problem?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+\begin{itemize}
+  \item Generation is cheap; acceptance is the bottleneck. Review is where intent, design and risk are judged.
+  \item AI review is strong on local, pattern-like defects and weak on anything whose evidence lies outside the diff.
+  \item Use a checklist built for AI smells: intent, tests, reuse, dependencies, errors, security, design, ownership.
+  \item Route by risk; measure reviewers by precision and recall; keep the bot quiet and specific.
+  \item Defend design with fitness functions in CI, not with prompts alone.
+\end{itemize}
+\keyidea{Next class: when the code is old, untested and nobody understands it --- legacy code with agents.}
+\end{frame}
+
+\end{document}

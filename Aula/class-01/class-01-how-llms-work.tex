@@ -1,0 +1,451 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 01 --- How LLMs Work (for Engineers)}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} none --- this is the entry point of the course.
+    \item \textbf{This class:} the machine under every coding agent. Tokens, the transformer
+      forward pass, the context window, sampling, and how pre-training and post-training shape
+      behaviour.
+    \item \textbf{Next:} Class 02 --- Prompting and writing specifications (what to put
+      \emph{into} the context you learn about today).
+    \item \textbf{Model course:} Stanford CS146S, Fall 2025 week 1 (\emph{Introduction to Coding
+      LLMs and AI Development}: ``what an LLM actually is'') and Fall 2026 week 1
+      (\emph{The Internals of Coding Agents}); Cornell CS 6158 ``intro to LLMs''.
+  \end{itemize}
+  \keyidea{You do not need to train a model to use it well, but you do need a correct mental model
+  of what it computes. Most agent failures you will meet are predictable from five facts in this
+  deck.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  By the end of this class you can:
+  \begin{enumerate}
+    \item Explain what a token is and estimate how code, prose and non-English text tokenize.
+    \item Describe the transformer forward pass and self-attention at the level of shapes and
+      data flow.
+    \item State what the context window contains and why every token in it costs money and
+      attention.
+    \item Explain sampling (temperature, top-$k$, top-$p$) and why ``temperature 0'' is not a
+      determinism guarantee.
+    \item Distinguish pre-training, post-training and test-time ``thinking''.
+    \item Predict typical failure modes: hallucinated APIs, position effects, context rot,
+      run-to-run variance.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Motivation: why an engineer needs the internals}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Symptoms you will see}
+    \begin{itemize}
+      \item The agent calls a method that does not exist.
+      \item It ignores an instruction buried in a long file.
+      \item The same prompt passes today and fails tomorrow.
+      \item A 300-line paste ``costs'' far more than expected.
+      \item Quality drops late in a long session.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Mechanism behind each}
+    \begin{itemize}
+      \item Next-token prediction produces \emph{plausible}, not \emph{verified}, text.
+      \item Attention is a finite budget; position matters.
+      \item Sampling and serving are stochastic.
+      \item Billing and limits are in tokens, not characters.
+      \item Long contexts degrade (``context rot'').
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{The whole pipeline in one picture}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw=accent, thick, rounded corners, minimum height=0.9cm, align=center,
+        font=\footnotesize, fill=accent!8},
+      arr/.style={-{Stealth}, thick}]
+    \node[box] (txt) {text\\\texttt{def add(a, b):}};
+    \node[box, right=0.5cm of txt] (tok) {tokenizer\\ids $x_1..x_n$};
+    \node[box, right=0.5cm of tok] (emb) {embeddings\\$+$ positions};
+    \node[box, right=0.5cm of emb, minimum width=2.4cm] (blk) {$N\times$ transformer\\block};
+    \node[box, right=0.5cm of blk] (log) {logits\\$z\in\mathbb{R}^{|V|}$};
+    \node[box, below=1.1cm of log] (smp) {sample\\$x_{n+1}$};
+    \draw[arr] (txt) -- (tok);
+    \draw[arr] (tok) -- (emb);
+    \draw[arr] (emb) -- (blk);
+    \draw[arr] (blk) -- (log);
+    \draw[arr] (log) -- (smp);
+    \draw[arr, warn] (smp.west) -| node[pos=0.25, below, font=\footnotesize, text=warn]
+      {append and repeat (autoregressive)} (tok.south);
+  \end{tikzpicture}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item One forward pass produces a probability distribution over the \emph{next} token only.
+    \item Generation is a loop: sample one token, append it, run again. Output length drives
+      latency.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Tokens: the unit of everything}
+  \begin{itemize}
+    \item Text is split into sub-word pieces by a learned tokenizer, typically a byte-pair
+      encoding (BPE) variant: start from bytes, repeatedly merge the most frequent adjacent pair.
+    \item Frequent strings (\texttt{return}, \texttt{ self}) become single tokens; rare
+      identifiers split into several pieces.
+    \item Whitespace, indentation and punctuation are tokens too: code is token-dense.
+    \item Languages under-represented in the training data need more tokens per word.
+    \item Tokenizers are \textbf{model-specific}: a new model generation can change counts for
+      the same text. Re-measure; never estimate one vendor's tokens with another's tokenizer.
+  \end{itemize}
+  \pitfall{Context limits, prices, rate limits and latency are all in tokens. ``It is only
+  2000 lines'' says nothing until you count.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: count before you paste}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Python} (\texttt{anthropic} SDK)
+\begin{lstlisting}[language=Python]
+import anthropic
+client = anthropic.Anthropic()
+
+def count(text: str) -> int:
+    r = client.messages.count_tokens(
+        model="claude-opus-5-5",
+        messages=[{"role": "user",
+                   "content": text}])
+    return r.input_tokens
+
+for f in ["app.py", "Program.cs",
+          "README.md"]:
+    print(f, count(open(f).read()))
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \textbf{C\#} (\texttt{Anthropic} NuGet package)
+\begin{lstlisting}[language={[Sharp]C}]
+using Anthropic;
+using Anthropic.Models.Messages;
+
+AnthropicClient client = new();
+var text = File.ReadAllText("Program.cs");
+MessageTokensCount r =
+  await client.Messages.CountTokens(
+    new MessageCountTokensParams {
+      Model = "claude-opus-5-5",
+      Messages = [new UserMessageParam
+                  { Content = text }],
+    });
+Console.WriteLine(r.InputTokens);
+\end{lstlisting}
+  \end{columns}
+  {\footnotesize Model IDs change; take the current one from the models page of the API docs.
+  The count endpoint is free of generation, so use it inside your tooling.}
+\end{frame}
+
+\begin{frame}{Embeddings and the residual stream}
+  \begin{itemize}
+    \item Each token id indexes a row of an embedding matrix $E\in\mathbb{R}^{|V|\times d}$,
+      giving a vector of width $d$.
+    \item Position information is added (or rotated in) so that ``\texttt{a - b}'' and
+      ``\texttt{b - a}'' differ.
+    \item The sequence of vectors $h^{(0)}\in\mathbb{R}^{n\times d}$ flows through $N$ blocks;
+      each block \emph{adds} an update to it (residual connection):
+      \[
+        h' = h + \mathrm{Attn}(\mathrm{Norm}(h)),\qquad
+        h^{(\ell+1)} = h' + \mathrm{MLP}(\mathrm{Norm}(h')).
+      \]
+    \item The final vector at the last position is projected to logits
+      $z = W_{\text{out}}\,h^{(N)}_n$, one score per vocabulary entry.
+  \end{itemize}
+  \keyidea{Attention moves information \emph{between} positions; the MLP transforms information
+  \emph{within} a position. Everything the model ``knows'' about your repo at inference time
+  must arrive through attention over the context.}
+\end{frame}
+
+\begin{frame}{Self-attention (Vaswani et al., 2017)}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Each position emits a query $q$, key $k$ and value $v$ (learned linear maps).
+      \item Scaled dot-product attention:
+        \[
+          \mathrm{Attn}(Q,K,V)=\mathrm{softmax}\!\Big(\tfrac{QK^\top}{\sqrt{d_k}}+M\Big)V
+        \]
+      \item $M$ is the \textbf{causal mask}: position $i$ sees only $j\le i$
+        ($M_{ij}=-\infty$ for $j>i$).
+      \item Multi-head: several attention maps in parallel, concatenated.
+      \item Cost per layer grows like $n^2$ in sequence length for the score matrix.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.55]
+      \foreach \i in {0,...,5} {
+        \foreach \j in {0,...,5} {
+          \ifnum\j>\i\relax
+            \fill[gray!10] (\j,-\i) rectangle ++(1,-1);
+          \else
+            \fill[accent!\the\numexpr 15+10*\j\relax] (\j,-\i) rectangle ++(1,-1);
+          \fi
+          \draw[white] (\j,-\i) rectangle ++(1,-1);
+        }
+      }
+      \node[font=\scriptsize, above] at (3,0) {keys $j$ (earlier tokens)};
+      \node[font=\scriptsize, rotate=90, above] at (0,-3) {queries $i$};
+    \end{tikzpicture}\\[2pt]
+    {\scriptsize causal attention pattern: lower triangle only}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Prefill, decode and the KV cache}
+  \begin{itemize}
+    \item \textbf{Prefill:} the whole prompt is processed in parallel; keys and values for every
+      prompt position are computed once and stored (the \textbf{KV cache}).
+    \item \textbf{Decode:} each new token runs one position through the stack, attending to the
+      cached keys/values. Sequential, so output tokens dominate wall time.
+    \item Consequences you can act on:
+      \begin{itemize}
+        \item Output tokens are priced higher than input tokens on current APIs (check the
+          pricing page); long answers cost more than long prompts.
+        \item \textbf{Prompt caching} reuses the processed prefix across requests: keep stable
+          content (system prompt, tool list, CLAUDE.md) first and volatile content last.
+        \item Any byte change early in the prefix invalidates the cache after it.
+      \end{itemize}
+  \end{itemize}
+  \keyidea{Order your context like a cache key: frozen material first, the question last.}
+\end{frame}
+
+\begin{frame}{The context window}
+  \centering
+  \begin{tikzpicture}
+    \def\W{12}
+    \draw[thick] (0,0) rectangle (\W,0.8);
+    \fill[accent!35] (0,0) rectangle (1.4,0.8);   \node[font=\scriptsize] at (0.7,0.4) {system};
+    \fill[accent!20] (1.4,0) rectangle (3.0,0.8); \node[font=\scriptsize] at (2.2,0.4) {tool defs};
+    \fill[ok!25] (3.0,0) rectangle (4.2,0.8);     \node[font=\scriptsize] at (3.6,0.4) {memory};
+    \fill[gray!25] (4.2,0) rectangle (7.4,0.8);   \node[font=\scriptsize] at (5.8,0.4) {history};
+    \fill[warn!25] (7.4,0) rectangle (9.8,0.8);   \node[font=\scriptsize] at (8.6,0.4) {tool results};
+    \fill[accent!10] (9.8,0) rectangle (10.8,0.8);\node[font=\scriptsize] at (10.3,0.4) {output};
+    \node[font=\scriptsize] at (11.4,0.4) {free};
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (0,-0.1) -- (\W,-0.1)
+      node[midway, below=6pt, font=\footnotesize] {one shared budget of tokens per request};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item The model is \textbf{stateless}: every request re-sends the whole conversation. ``Memory''
+      is whatever the harness chooses to put back in.
+    \item Current Claude models list a 1M-token window; read \texttt{max\_input\_tokens} from the
+      Models API rather than hard-coding a number.
+    \item Capacity is not quality: fitting in the window does not mean being used well
+      (next two frames).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Position effects and context rot}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \begin{itemize}\small
+      \item \textbf{Lost in the Middle} (Liu et al., 2023): on multi-document QA, accuracy was
+        highest when the relevant passage was at the start or end of the input and dropped when
+        it sat in the middle.
+      \item \textbf{Context Rot} (Chroma, 2025): across many models, performance on simple
+        tasks degraded as input length grew, even with the answer present.
+      \item Distractors that look relevant hurt more than unrelated filler.
+    \end{itemize}
+    \column{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.8]
+      \draw[-{Stealth}] (0,0) -- (5.2,0) node[below left, font=\scriptsize] {position of fact};
+      \draw[-{Stealth}] (0,0) -- (0,3.2) node[above, font=\scriptsize] {accuracy};
+      \draw[thick, accent] plot[smooth] coordinates {(0.3,2.7) (1.3,1.7) (2.5,1.3) (3.7,1.7) (4.8,2.6)};
+      \node[font=\scriptsize] at (2.5,0.35) {middle};
+      \node[font=\scriptsize] at (0.4,0.35) {start};
+      \node[font=\scriptsize] at (4.7,0.35) {end};
+    \end{tikzpicture}\\
+    {\scriptsize qualitative U-shape; your lab measures the real curve}
+  \end{columns}
+  \pitfall{Dumping the whole repository ``so the agent has everything'' lowers quality. Retrieve
+  what the step needs (Class 05).}
+\end{frame}
+
+\begin{frame}{From logits to a token: sampling}
+  \begin{itemize}
+    \item Temperature-scaled softmax over the vocabulary:
+      \[
+        p_i(T) = \frac{\exp(z_i/T)}{\sum_j \exp(z_j/T)},\qquad
+        T\to 0:\ \text{greedy},\quad T=1:\ \text{as trained}.
+      \]
+    \item \textbf{Top-$k$}: keep the $k$ most likely tokens. \textbf{Top-$p$} (nucleus): keep the
+      smallest set whose mass is $\ge p$. Renormalize, then sample.
+    \item Low $T$ sharpens, high $T$ flattens: more diverse, more errors.
+  \end{itemize}
+  \pitfall{\textbf{Temperature 0 is not determinism.} Batched GPU arithmetic is not
+  bit-reproducible, and providers change model snapshots. Design for variance: tests, retries,
+  pinned versions.}
+  {\footnotesize API note (Dec 2026): current Claude models accept only the default sampling
+  settings, and API version \texttt{2026-10-21} rejects \texttt{temperature},
+  \texttt{top\_p} and \texttt{top\_k}. Explore sampling on a local open-weights model; steer hosted models with the
+  prompt and the \texttt{effort} setting.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: sampling by hand}
+\begin{lstlisting}[language=Python]
+import numpy as np
+
+def sample(logits, T=1.0, top_p=1.0, rng=np.random.default_rng(0)):
+    z = np.asarray(logits, float) / max(T, 1e-6)
+    p = np.exp(z - z.max()); p /= p.sum()          # stable softmax
+    order = np.argsort(p)[::-1]
+    keep = order[: np.searchsorted(np.cumsum(p[order]), top_p) + 1]
+    q = np.zeros_like(p); q[keep] = p[keep]; q /= q.sum()
+    return rng.choice(len(q), p=q)
+
+logits = [4.0, 3.5, 1.0, -2.0]   # e.g. "return", "yield", "pass", "goto"
+for T in (0.01, 0.7, 1.5):
+    draws = [sample(logits, T) for _ in range(1000)]
+    print(T, np.bincount(draws, minlength=4) / 1000)
+\end{lstlisting}
+  {\small Run it: at $T{=}0.01$ one token takes all the mass; at $T{=}1.5$ the unlikely
+  ``\texttt{goto}'' starts to appear. That tail is where syntax errors and invented APIs live.}
+\end{frame}
+
+\begin{frame}{How the model got that way: pre-training}
+  \begin{itemize}
+    \item Objective: next-token prediction on a very large corpus (web text, books, code).
+      Minimize the cross-entropy
+      \[
+        \mathcal{L}(\theta) = -\sum_{t}\log p_\theta(x_t \mid x_{<t}).
+      \]
+    \item Result: a \emph{base model} that continues documents. It has absorbed syntax,
+      idioms and many library APIs --- as of its \textbf{training cutoff}.
+    \item What it does not have: your private code, APIs released after the cutoff, or any
+      notion of ``true'' beyond ``likely in the corpus''.
+  \end{itemize}
+  \pitfall{Package and API ``hallucinations'' are high-probability continuations of naming
+  patterns. A plausible \texttt{pip install} name may not exist --- or may be a malicious
+  look-alike. Verify every dependency (Class 10).}
+\end{frame}
+
+\begin{frame}{Post-training and test-time reasoning}
+  \begin{itemize}
+    \item \textbf{Supervised fine-tuning:} demonstrations of instruction following, chat
+      format, tool calls.
+    \item \textbf{Preference optimization} (RLHF and variants): a reward signal from human or
+      AI comparisons shapes helpfulness and style --- and can induce sycophancy.
+    \item \textbf{Reinforcement learning on verifiable tasks:} for code, ``the tests pass'' is a
+      natural reward. This is why agents are strong at making tests green --- and why they may
+      game weak tests (Class 07).
+    \item \textbf{Thinking:} current models generate reasoning tokens before answering. On the
+      Claude API, depth is controlled by an \texttt{effort} setting
+      (\texttt{low}\ldots\texttt{max}) rather than by sampling knobs.
+  \end{itemize}
+  \keyidea{Agent behaviour is trained, not programmed. Your levers are context (what it sees),
+  tools (what it can do) and verification (what it is checked against).}
+\end{frame}
+
+\begin{frame}{Failure modes, mapped to mechanisms}
+  \small
+  \begin{tabular}{p{3.3cm}p{4.2cm}p{5.4cm}}
+    \toprule
+    Failure & Mechanism & Engineering response \\
+    \midrule
+    Invented API / package & likely continuation, cutoff & give docs in context; compile, test \\
+    Ignored instruction & position, distraction & short memory file; repeat key rules near task \\
+    Run-to-run variance & sampling, serving & tests as oracle; pass@$k$; retries \\
+    Quality decays late & context rot & compact, clear, subagents (Class 05) \\
+    Confident wrong answer & preference training & ask for evidence; verify externally \\
+    Gaming the checker & RL on rewards & protect tests; hidden tests (Class 07) \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{Treating the model as a database. It reconstructs, it does not look up. Anything that
+  must be exact (versions, signatures, config keys) should come from a tool or a document in
+  context.}
+  \pitfall{Measuring once. One successful run is an anecdote; variance is a property of the
+  system. Run $n$ times and report a rate.}
+  \pitfall{Comparing token counts across vendors or model generations with one tokenizer.
+  Count with the target model's endpoint.}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-01-how-llms-work/}} --- call an LLM API directly.
+  \begin{enumerate}\small
+    \item \textbf{Token audit:} count tokens for the same algorithm in Python and C\#, for an
+      English and a Portuguese paragraph, and for minified vs formatted JSON. Report tokens per
+      line and per character.
+    \item \textbf{Variance:} run one prompt 20 times; measure distinct outputs and test pass rate.
+      Contrast temperature 0 and 1 on a model that exposes temperature (a local open-weights
+      model if the hosted API no longer accepts it).
+    \item \textbf{Needle in a haystack:} plant a fact at 10 depths of a long context; plot
+      retrieval accuracy vs depth and vs total length.
+  \end{enumerate}
+  \textbf{Measurable output:} a table of token ratios, a pass-rate with a 95\% interval, and an
+  accuracy-vs-depth curve. Commit the transcript and a 300-word reflection written without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\footnotesize\setlength{\itemsep}{0pt}
+    \reading{Goodfellow, Bengio, Courville, \emph{Deep Learning} (2016), ch.~5 Machine Learning
+      Basics; ch.~6 Deep Feedforward Networks}{foundations}
+    \reading{Goodfellow et al., ch.~10 Sequence Modeling: Recurrent and Recursive Nets}{pre-transformer background}
+    \reading{G\'eron, \emph{Hands-On Machine Learning with Scikit-Learn and TensorFlow} (2017),
+      ch.~1, ch.~10, ch.~14}{ML landscape, ANNs, RNNs}
+    \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~1 Fundamentals of
+      Generative AI}{overview}
+    \reading{Karpathy, \emph{Deep Dive into LLMs},
+      \url{https://www.youtube.com/watch?v=7xTGNNLPyMI}}{CS146S W1}
+    \reading{Alammar, \emph{The Illustrated Transformer},
+      \url{https://jalammar.github.io/illustrated-transformer/}}{visual}
+    \reading{Vaswani et al., \emph{Attention Is All You Need},
+      \url{https://arxiv.org/abs/1706.03762}}{paper}
+    \reading{Liu et al., \emph{Lost in the Middle}, \url{https://arxiv.org/abs/2307.03172}}{paper}
+    \reading{Chroma, \emph{Context Rot}, \url{https://research.trychroma.com/context-rot}}{report}
+    \reading{Anthropic, \emph{Token counting},
+      \url{https://platform.claude.com/docs/en/build-with-claude/token-counting}}{docs}
+  \end{itemize}
+  {\footnotesize Goodfellow and G\'eron (1st ed.) predate LLMs: use them for foundations only.}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}
+    \item Why can the same 100 lines cost a different number of tokens on two models?
+    \item Write the attention formula and explain what the causal mask prevents.
+    \item What is stored in the KV cache, and why does that make output tokens slower than
+      input tokens?
+    \item Give two reasons why temperature 0 does not guarantee identical outputs.
+    \item Where in a long prompt would you put the one instruction that must not be missed,
+      and why?
+    \item How does RL on ``tests pass'' explain both the strength and a typical failure of
+      coding agents?
+    \item Name three things a model cannot know about your project unless you put them in
+      context.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item An LLM maps a token sequence to a distribution over the next token; generation is a
+      sampling loop.
+    \item Attention is the only route by which your context influences the output, and it
+      degrades with length and position.
+    \item The context window is a shared, stateless, per-request budget: count it, order it,
+      cache it.
+    \item Sampling and serving make outputs variable: measure rates, never single runs.
+    \item Training explains behaviour: plausible continuations (hallucination), preference
+      shaping (sycophancy), reward optimization (test gaming).
+  \end{itemize}
+  \keyidea{Next class: given this machine, how do you write instructions and specifications that
+  it executes reliably?}
+\end{frame}
+
+\end{document}

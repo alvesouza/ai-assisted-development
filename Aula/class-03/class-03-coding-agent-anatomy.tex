@@ -1,0 +1,393 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 03 --- Anatomy of a Coding Agent}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} Class 02 --- prompts and specs: what goes into the context.
+    \item \textbf{This class:} the program around the model. The agent loop, the core tool set,
+      the system prompt, the agent--computer interface, and the controls that stop it.
+    \item \textbf{Next:} Class 04 --- Tool use and the Model Context Protocol (designing and
+      serving tools properly).
+    \item \textbf{Model course:} Stanford CS146S Fall 2026 week 1 (``build Claude Code in 200
+      lines''; system prompts of coding agents) and Fall 2025 week 2 (\emph{The Anatomy of Coding
+      Agents}); Berkeley CS294/194-196 lectures on ReAct and on SWE-agent/OpenHands.
+  \end{itemize}
+  \keyidea{A coding agent is a \texttt{while} loop around a model call, plus a handful of tools,
+  plus guardrails. Everything else is refinement of those three parts.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  \begin{enumerate}
+    \item Draw the agent loop and name each message type that crosses it.
+    \item Justify the core tools (read, list/search, edit, bash) and the design of each.
+    \item Implement a minimal coding agent with a step limit and a confirm-before-bash gate.
+    \item Explain what a production system prompt contains.
+    \item Apply agent--computer interface (ACI) principles from SWE-agent.
+    \item Choose between a fixed workflow and an autonomous agent for a task.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Workflows vs agents}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Workflow}: LLM calls orchestrated by \emph{your} code along predefined paths.
+    \begin{itemize}\small
+      \item prompt chaining, routing, parallelization,
+      \item orchestrator--workers, evaluator--optimizer.
+      \item Predictable, cheap, testable.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Agent}: the \emph{model} decides the next step and the tool, in a loop, using
+    feedback from the environment.
+    \begin{itemize}\small
+      \item Open-ended tasks where steps cannot be fixed in advance.
+      \item Higher cost and latency; errors compound.
+      \item Needs sandboxing and stopping conditions.
+    \end{itemize}
+  \end{columns}
+  \vspace{0.3cm}
+  {\small Taxonomy from Anthropic, \emph{Building effective agents}: start with the simplest
+  thing that works and add autonomy only when it measurably helps.}
+  \pitfall{``Agentic'' is not a quality. A three-step lint--fix--test pipeline is a workflow and
+  should be written as one.}
+\end{frame}
+
+\begin{frame}{The agent loop}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.6cm,
+        minimum height=0.95cm, align=center, font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node[box] (ctx) {context\\\scriptsize system + tools + history};
+    \node[box, right=1.1cm of ctx] (llm) {model call\\\scriptsize \texttt{messages.create}};
+    \node[box, right=1.1cm of llm, fill=ok!12, draw=ok, minimum width=2.2cm] (dec) {\texttt{stop\_reason}?};
+    \node[box, below=1.2cm of dec, fill=warn!10, draw=warn] (gate) {guardrails\\\scriptsize permission, sandbox};
+    \node[box, below=1.2cm of llm] (exec) {execute tools\\\scriptsize read, edit, bash};
+    \node[box, below=1.2cm of ctx] (obs) {observations\\\scriptsize \texttt{tool\_result}s};
+    \node[right=1.3cm of dec, font=\footnotesize, align=center] (done) {final\\answer};
+    \draw[arr] (ctx) -- (llm);
+    \draw[arr] (llm) -- (dec);
+    \draw[arr] (dec) -- node[right, font=\scriptsize] {\texttt{tool\_use}} (gate);
+    \draw[arr] (gate) -- (exec);
+    \draw[arr] (exec) -- (obs);
+    \draw[arr] (obs) -- node[left, font=\scriptsize] {append} (ctx);
+    \draw[arr] (dec) -- node[above, font=\scriptsize] {\texttt{end\_turn}} (done);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item The model never touches your machine: it \emph{requests} tool calls; your harness
+      decides whether and how to run them.
+    \item The loop ends on \texttt{end\_turn}, a step or token budget, or a human stop.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{What crosses the loop: the message protocol}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    {\small Assistant turn (model output)}
+\begin{lstlisting}
+{"role": "assistant", "content": [
+  {"type": "text",
+   "text": "I'll look at the failing test."},
+  {"type": "tool_use", "id": "toolu_01A",
+   "name": "read_file",
+   "input": {"path": "tests/test_cart.py"}}
+]}
+// stop_reason: "tool_use"
+\end{lstlisting}
+    \column{0.5\textwidth}
+    {\small Next user turn (harness output)}
+\begin{lstlisting}
+{"role": "user", "content": [
+  {"type": "tool_result",
+   "tool_use_id": "toolu_01A",
+   "content": "1 import pytest\n2 ..."}
+]}
+// on failure: add "is_error": true
+// several tool_use blocks -> return
+// all results in ONE user message
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.2cm}
+  {\small Same shape on every provider that does function calling; names differ. The whole
+  transcript is re-sent each turn (Class 01: the model is stateless).}
+\end{frame}
+
+\begin{frame}{The core tool set}
+  \small
+  \begin{tabular}{p{2.2cm}p{5.3cm}p{5.5cm}}
+    \toprule
+    Tool & Why it exists & Design choices that matter \\
+    \midrule
+    read & see exact code before changing it & line numbers; ranges for big files \\
+    list / glob & discover structure cheaply & ignore \texttt{.git}, build output \\
+    grep & find symbols and call sites & bounded output; file:line format \\
+    edit & change code surgically & exact-match replace; must be unique \\
+    write & create new files & refuse to overwrite unread files \\
+    bash & run tests, builds, git, linters & timeout; truncate; confirm or sandbox \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Claude Code and the Claude Agent SDK ship this set (Read, Write, Edit, Glob, Grep,
+      Bash, plus web tools). The Claude API also defines schema-less \texttt{bash} and
+      \texttt{text\_editor} tools you implement client-side.
+    \item With bash alone an agent can do everything --- dedicated tools exist for safety,
+      token efficiency and better error messages.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example (1/3): tool definitions}
+\begin{lstlisting}[language=Python]
+def tool(name, description, **props):
+    return {"name": name, "description": description,
+            "input_schema": {"type": "object", "required": list(props),
+                             "properties": {k: {"type": "string", "description": v}
+                                            for k, v in props.items()}}}
+
+TOOLS = [
+  tool("list_files", "List files under a directory, relative to the repo root.",
+       path="directory, e.g. 'src'"),
+  tool("read_file", "Read a UTF-8 file. Returns lines prefixed with line numbers.",
+       path="file path relative to the repo root"),
+  tool("edit_file", "Replace old_str with new_str. old_str must occur exactly once; "
+       "include surrounding lines to make it unique. Empty old_str creates the file.",
+       path="file path", old_str="exact text to replace", new_str="replacement"),
+  tool("bash", "Run a shell command in the repo root (timeout 120 s). Returns exit "
+       "code, then the tail of stdout and stderr.", command="the command line"),
+]
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example (2/3): implementations and guardrails}
+\begin{lstlisting}[language=Python]
+ROOT = Path.cwd().resolve()
+
+def safe(p: str) -> Path:                      # no escaping the repo
+    q = (ROOT / p).resolve()
+    if not q.is_relative_to(ROOT): raise ValueError(f"{p} is outside the repo")
+    return q
+
+def edit_file(path, old_str, new_str):
+    f = safe(path)
+    if old_str == "": f.write_text(new_str); return "created"
+    text = f.read_text(); n = text.count(old_str)
+    if n != 1: return f"error: old_str found {n} times; add context to make it unique"
+    f.write_text(text.replace(old_str, new_str)); return "ok"
+
+def bash(command):                             # confirm-before-bash gate
+    if input(f"run `{command}`? [y/N] ").strip().lower() != "y": return "user declined"
+    r = subprocess.run(command, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    return f"exit {r.returncode}\n{r.stdout[-4000:]}\n{r.stderr[-2000:]}"
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example (3/3): the loop}
+\begin{lstlisting}[language=Python]
+IMPL = {"list_files": list_files, "read_file": read_file,
+        "edit_file": edit_file, "bash": bash}
+
+def run(task: str, max_steps: int = 30):
+    messages = [{"role": "user", "content": task}]
+    for _ in range(max_steps):
+        resp = client.messages.create(model=MODEL, max_tokens=16000,
+                                      system=SYSTEM, tools=TOOLS, messages=messages)
+        messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason != "tool_use":
+            return resp                        # end_turn, max_tokens, refusal, ...
+        results = []
+        for b in (b for b in resp.content if b.type == "tool_use"):
+            try:    out, err = IMPL[b.name](**b.input), False
+            except Exception as e: out, err = f"{type(e).__name__}: {e}", True
+            results.append({"type": "tool_result", "tool_use_id": b.id,
+                            "content": out, "is_error": err})
+        messages.append({"role": "user", "content": results})
+    raise RuntimeError("step limit reached")
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{The same gate in C\#: approval inside the tool}
+\begin{lstlisting}[language={[Sharp]C}]
+var bash = new BetaRunnableTool {
+    Name = "bash",
+    Definition = new BetaTool { Name = "bash",
+        Description = "Run a shell command in the repo root; returns exit code and output.",
+        InputSchema = new InputSchema {
+            Properties = new Dictionary<string, JsonElement> {
+                ["command"] = JsonSerializer.SerializeToElement(new { type = "string" }) },
+            Required = ["command"] } },
+    Run = (toolUse, _) => {
+        string cmd = toolUse.Input["command"].GetString()!;
+        Console.Write($"run `{cmd}`? [y/N] ");
+        if (Console.ReadLine()?.Trim() != "y")
+            return Task.FromResult<BetaToolResultBlockParamContent>("user declined");
+        return Task.FromResult<BetaToolResultBlockParamContent>(Shell.Run(cmd));
+    } };
+var runner = client.Beta.Messages.ToolRunner(parameters, [bash], maxIterations: 30);
+BetaMessage final = await runner.RunUntilDoneAsync();
+\end{lstlisting}
+  {\footnotesize Official \texttt{Anthropic} C\# SDK, beta tool runner: the SDK owns the loop,
+  so the approval must live inside \texttt{Run}. \texttt{Shell.Run} is your helper.}
+\end{frame}
+
+\begin{frame}{What a production system prompt contains}
+  \begin{itemize}
+    \item \textbf{Identity and scope:} what the agent is for; what it must refuse.
+    \item \textbf{Environment:} working directory, OS, date, git status, available tools.
+    \item \textbf{Tool policy:} prefer dedicated tools over bash; read before editing; batch
+      independent calls in parallel.
+    \item \textbf{Engineering norms:} follow existing conventions, run tests, keep diffs small,
+      do not add unrequested features.
+    \item \textbf{Communication:} be concise; report what was verified and what was not.
+    \item \textbf{Safety:} confirm destructive or irreversible actions; never commit secrets.
+    \item \textbf{Project memory:} contents of CLAUDE.md / AGENTS.md appended (Class 05).
+  \end{itemize}
+  {\small CS146S Fall 2026 week 1 dissects real system prompts. Read one end to end: you will see
+  that most lines encode a failure someone observed.}
+\end{frame}
+
+\begin{frame}{Agent--computer interfaces (SWE-agent, 2024)}
+  \begin{itemize}
+    \item SWE-agent showed that the \emph{interface} the agent uses changes results, with the
+      same model: interfaces should be designed for LMs the way UIs are designed for people.
+    \item ACI principles it reports:
+      \begin{itemize}\small
+        \item simple, compact commands with few options;
+        \item a file viewer that shows a window of lines with line numbers, not whole files;
+        \item edits checked by a linter, rejecting syntactically invalid changes with a clear
+          message;
+        \item concise, informative feedback --- including an explicit message when a command
+          produced no output.
+      \end{itemize}
+    \item Our \texttt{edit\_file} applies the same idea: a precise error (``found 3 times; add
+      context'') is a better teacher than a silent wrong edit.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{ReAct and the classical agent view}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{ReAct} (Yao et al., 2022)
+    \begin{itemize}\small
+      \item Interleave \emph{reasoning} traces with \emph{actions} and \emph{observations}.
+      \item Reasoning updates the plan; actions fetch facts that keep reasoning grounded.
+      \item Today's tool-calling loop is ReAct with the reasoning moved into the model's
+        thinking.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{AIMA view} (Russell \& Norvig)
+    \begin{itemize}\small
+      \item Ch.~2: agent = percepts $\to$ actions; specify the task by PEAS (performance,
+        environment, actuators, sensors).
+      \item Coding agent: P = tests and review, E = repo + shell, A = edit/bash, S = tool
+        results.
+      \item Ch.~11: planning \emph{and acting} --- execution monitoring and replanning when
+        observations contradict the plan.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Stopping, budgets and failure handling}
+  \begin{itemize}
+    \item \textbf{Step limit} and \textbf{token budget}: hard ceilings in the harness; log when
+      hit. (The Claude API also offers a beta \emph{task budget} the model can see.)
+    \item \textbf{Check \texttt{stop\_reason}} before reading content: \texttt{tool\_use},
+      \texttt{end\_turn}, \texttt{max\_tokens} (truncated), \texttt{refusal}.
+    \item \textbf{Tool errors are data:} return them as \texttt{tool\_result} with
+      \texttt{is\_error}, so the model can recover; do not crash the loop.
+    \item \textbf{Output truncation:} cap tool output (tail of logs, first $N$ matches) and say
+      it was truncated.
+    \item \textbf{Loop detection:} the same failing call three times is a signal to stop and
+      ask.
+  \end{itemize}
+  \pitfall{An agent without a step limit and a sandbox is a script that runs arbitrary commands
+  written by a stochastic process. Never run it on a machine with credentials you cannot lose.}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{Dropping a failed tool call instead of returning an error result: the model then
+  ``remembers'' a call with no answer and may hallucinate one.}
+  \pitfall{Splitting parallel tool results across several user messages: return all results of
+  one assistant turn in a single message.}
+  \pitfall{Unbounded tool output (a full test log, a 5\,MB file) flooding the context --- the
+  cause of many late-session failures (Class 05).}
+  \pitfall{Path checks by string prefix (\texttt{startswith}) instead of resolving the path:
+  \texttt{../} and symlinks escape.}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-03-coding-agent-anatomy/}} --- ``Build Claude Code in 200
+  lines'' (CS146S Fall 2025 week 2 / Fall 2026 week 1).
+  \begin{enumerate}\small
+    \item Write a minimal coding agent (Python; optional C\# port) with \texttt{list\_files},
+      \texttt{read\_file}, \texttt{edit\_file}, \texttt{bash}.
+    \item Add a step limit, output truncation, repo-root path checks and a confirm-before-bash
+      gate.
+    \item Run it on 5 small tasks (fix a failing test, add a CLI flag, rename a function across
+      files, add a docstring, write one test).
+  \end{enumerate}
+  \textbf{Measurable output:} tasks solved out of 5 (verified by tests), steps and input/output
+  tokens per task, and every bash command you declined and why. Commit transcripts and a
+  300-word reflection written without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\footnotesize\setlength{\itemsep}{0pt}
+    \reading{Russell \& Norvig, \emph{Artificial Intelligence: A Modern Approach}, 3rd ed.\
+      (2010), ch.~2 Intelligent Agents; ch.~3 Solving Problems by Searching}{core}
+    \reading{Russell \& Norvig, ch.~10 Classical Planning; ch.~11 Planning and Acting in the Real
+      World}{supporting}
+    \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~2 Principles of
+      Agentic Systems; ch.~3 Essential Components of Intelligent Agents; ch.~5 Enabling Tool Use and
+      Planning in Agents}{core}
+    \reading{Anthropic, \emph{Building effective agents},
+      \url{https://www.anthropic.com/engineering/building-effective-agents}}{essay}
+    \reading{OpenAI, \emph{A practical guide to building agents},
+      \url{https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf}}{guide}
+    \reading{Google/Kaggle, \emph{Agents} whitepaper, \url{https://www.kaggle.com/whitepaper-agents}}{guide}
+    \reading{Yao et al., \emph{ReAct}, \url{https://arxiv.org/abs/2210.03629}}{paper}
+    \reading{Yang et al., \emph{SWE-agent}, \url{https://arxiv.org/abs/2405.15793}}{paper}
+    \reading{Anthropic, \emph{Tool use overview},
+      \url{https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview}}{docs}
+    \reading{Anthropic, \emph{Claude Agent SDK overview},
+      \url{https://platform.claude.com/docs/en/agent-sdk/overview}}{docs}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}
+    \item Draw the agent loop and label where the harness, not the model, makes decisions.
+    \item Why must every \texttt{tool\_use} block get a \texttt{tool\_result}, even on failure?
+    \item Why is ``exact-match, must be unique'' a good contract for an edit tool?
+    \item What would you put in a coding agent's system prompt that is \emph{not} in CLAUDE.md?
+    \item Name two ACI lessons from SWE-agent and apply each to a tool of your own.
+    \item Give one task that should be a workflow and one that needs an agent; justify.
+    \item List three stopping conditions and what the harness should do at each.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Agent = loop (model $\to$ tool calls $\to$ results $\to$ model) + tools + guardrails.
+    \item Four tools --- read, list/search, edit, bash --- cover most coding work; their error
+      messages are part of the design.
+    \item The harness owns safety: path checks, confirmation, sandbox, budgets, truncation.
+    \item System prompts encode observed failures; ACI design changes results with the same
+      model.
+    \item Prefer workflows when the path is known; use agents when it is not.
+  \end{itemize}
+  \keyidea{Next class: tools as a product --- schemas, ergonomics, token cost, and serving them to
+  any agent through MCP.}
+\end{frame}
+
+\end{document}

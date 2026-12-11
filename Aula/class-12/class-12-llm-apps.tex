@@ -1,0 +1,353 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 12 --- Building LLM-Powered Applications}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (p) {Class 11\\Evaluating coding\\agents and LLM features};
+  \node[box, fill=accent!15, right=of p] (c) {\textbf{Class 12}\\Building LLM-powered\\applications};
+  \node[box, fill=gray!10, right=of c] (n) {Class 13\\Delivery, operations\\and measuring impact};
+  \draw[-Stealth, thick] (p) -- (c);
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item So far the LLM was a tool \emph{for} building software. Now it is a component \emph{inside} the software you ship.
+  \item CS146S covers this lightly; model lectures come from Berkeley CS294/194-196 \emph{Large Language Model Agents} (Fall 2024): LlamaIndex knowledge assistants, enterprise agents and RAG/grounding, compound AI systems and DSPy.
+  \item Classes 03--04 (agent loop, tools, MCP), 10 (injection) and 11 (evals) are prerequisites.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Learning goals}
+\begin{enumerate}
+  \item Decide between a single call, a workflow and an agent for a feature.
+  \item Get structured output the code can validate, and handle validation failures.
+  \item Implement a tool-calling loop with a step budget and error results.
+  \item Build retrieval-augmented generation: chunking, embeddings, hybrid search, reranking, citations.
+  \item Control cost and latency: prompt caching, streaming, budgets, timeouts.
+  \item Serve, version and observe an LLM feature so that it can be evaluated and evolved.
+\end{enumerate}
+\end{frame}
+
+\section{Architecture}
+\begin{frame}{Call, workflow or agent?}
+\small
+Anthropic, \emph{Building effective agents}: use the simplest thing that works.
+\begin{itemize}
+  \item \textbf{Single call} with good context: classification, extraction, rewriting.
+  \item \textbf{Workflows} (code decides the steps): prompt chaining, routing, parallelization, orchestrator--workers, evaluator--optimizer.
+  \item \textbf{Agents} (the model decides the steps): open-ended tasks where the path cannot be predicted.
+\end{itemize}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize]
+  \draw[thick, -Stealth] (0,0) -- (12,0);
+  \node[below] at (0.8,-0.1) {single call};
+  \node[below] at (6,-0.1) {workflow};
+  \node[below] at (11.2,-0.1) {agent};
+  \node[above, text=ok] at (2.2,0.1) {predictable, cheap, testable};
+  \node[above, text=warn] at (9.8,0.1) {flexible, costly, harder to evaluate};
+\end{tikzpicture}
+\end{center}
+\keyidea{Every step to the right buys flexibility with latency, cost and a larger eval surface. Move right only when an eval shows you need to.}
+\end{frame}
+
+\begin{frame}{Reference architecture of an LLM feature}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 7mm, font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=21mm}]
+  \node[box, fill=gray!10] (c) {Client};
+  \node[box, fill=accent!12, right=of c] (api) {Stateless API\\(validate input)};
+  \node[box, fill=accent!20, right=of api] (orc) {Orchestrator\\(prompt version)};
+  \node[box, fill=ok!15, above right=2mm and 8mm of orc] (ret) {Retriever\\(index v$n$)};
+  \node[box, fill=yellow!20, right=8mm of orc] (llm) {LLM API};
+  \node[box, fill=ok!15, below right=2mm and 8mm of orc] (tools) {Tools};
+  \node[box, fill=warn!12, right=of llm] (val) {Output\\validator};
+  \node[box, fill=gray!10, below=12mm of api] (log) {Logs and traces $\to$ eval set};
+  \draw[-Stealth] (c) -- (api);
+  \draw[-Stealth] (api) -- (orc);
+  \draw[-Stealth] (orc) -- (ret);
+  \draw[-Stealth] (orc) -- (llm);
+  \draw[-Stealth] (orc) -- (tools);
+  \draw[-Stealth] (llm) -- (val);
+  \draw[-Stealth, dashed] (orc) -- (log);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item \textbf{Stateless serving function} (\emph{ML Design Patterns}, ch 5, Design Pattern 16): the API holds no session state, so it scales and restarts freely.
+  \item Every request is tagged with prompt version, model id and index version, so any answer can be reproduced and evaluated later.
+\end{itemize}
+\end{frame}
+
+\section{Structured output and tools}
+\begin{frame}[fragile]{Structured output: force a schema, then validate anyway}
+\begin{lstlisting}[language=Python]
+import os, anthropic
+from pydantic import BaseModel, Field
+
+class Answer(BaseModel):
+    answer: str
+    citations: list[str] = Field(description="ids of chunks used")
+    confident: bool
+
+client = anthropic.Anthropic()          # key from ANTHROPIC_API_KEY
+resp = client.messages.create(
+    model=os.environ["MODEL"], max_tokens=1024,
+    tools=[{"name": "submit_answer", "description": "Return the final answer.",
+            "input_schema": Answer.model_json_schema()}],
+    tool_choice={"type": "tool", "name": "submit_answer"},
+    messages=[{"role": "user", "content": prompt}])
+block = next(b for b in resp.content if b.type == "tool_use")
+ans = Answer.model_validate(block.input)  # raises on schema violation
+\end{lstlisting}
+\small Forcing a tool call makes the model emit arguments that follow the schema. Validate anyway: retry once with the validation error in the prompt, then fail closed.
+\end{frame}
+
+\begin{frame}[fragile]{The tool-calling loop, with a budget}
+\begin{lstlisting}[language=Python]
+def run(messages, tools, handlers, max_steps=8):
+    for _ in range(max_steps):
+        resp = client.messages.create(model=MODEL, max_tokens=2048,
+                                      tools=tools, messages=messages)
+        messages.append({"role": "assistant", "content": resp.content})
+        if resp.stop_reason != "tool_use":
+            return resp
+        results = []
+        for b in (b for b in resp.content if b.type == "tool_use"):
+            try:
+                out, err = str(handlers[b.name](**b.input)), False
+            except Exception as e:           # report, let the model recover
+                out, err = f"error: {e}", True
+            results.append({"type": "tool_result", "tool_use_id": b.id,
+                            "content": out[:10_000], "is_error": err})
+        messages.append({"role": "user", "content": results})
+    raise RuntimeError("step budget exhausted")   # OWASP LLM10
+\end{lstlisting}
+\small Errors go back to the model as tool results; outputs are truncated; the loop has a hard step limit.
+\end{frame}
+
+\section{Retrieval}
+\begin{frame}{Retrieval-augmented generation (Lewis et al., 2020)}
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 5mm, font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum height=8mm, minimum width=17mm}]
+  \node[font=\footnotesize\bfseries, anchor=east] at (-0.3,0) {Ingest};
+  \node[box, fill=gray!10] (d) at (1,0) {Documents};
+  \node[box, fill=accent!12, right=of d] (ch) {Chunk\\+ metadata};
+  \node[box, fill=accent!12, right=of ch] (em) {Embed};
+  \node[box, fill=ok!15, right=of em] (ix) {Vector index\\+ BM25 index};
+  \node[font=\footnotesize\bfseries, anchor=east] at (-0.3,-1.6) {Query};
+  \node[box, fill=gray!10] (q) at (1,-1.6) {Question};
+  \node[box, fill=accent!12, right=of q] (qe) {Embed +\\keywords};
+  \node[box, fill=ok!15, right=of qe] (rt) {Hybrid\\top-$k$};
+  \node[box, fill=yellow!20, right=of rt] (rr) {Rerank};
+  \node[box, fill=accent!20, right=of rr] (g) {Generate\\with citations};
+  \foreach \x/\y in {d/ch,ch/em,em/ix,q/qe,qe/rt,rt/rr,rr/g} \draw[-Stealth] (\x) -- (\y);
+  \draw[-Stealth, dashed] (ix) -- (rt);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item RAG puts the relevant evidence in context at query time instead of hoping the model memorised it; citations let users and graders check answers.
+  \item Most RAG quality problems are \emph{retrieval} problems. Evaluate retrieval on its own (recall@$k$ of the gold chunk) before judging answers.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Chunking and embeddings}
+\small
+\begin{itemize}
+  \item \textbf{Chunk size} is a trade-off: small chunks retrieve precisely but lose context; large chunks keep context but dilute the embedding and cost tokens.
+  \item Split on structure (headings, functions, sections) rather than every $N$ characters; keep a little overlap; store title, path and position as metadata.
+  \item An \textbf{embedding} maps text to a dense vector so that similar meaning gives nearby vectors (\emph{ML Design Patterns}, ch 2, Design Pattern 2: Embeddings). Similarity is usually the cosine
+\end{itemize}
+\[
+\cos(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q}\cdot\mathbf{d}}{\lVert\mathbf{q}\rVert\,\lVert\mathbf{d}\rVert}.
+\]
+\begin{itemize}
+  \item An index is a \emph{derived data structure} built for a read pattern (Kleppmann, DDIA ch 3, Storage and Retrieval): rebuildable from the source documents at any time.
+\end{itemize}
+\pitfall{Query and documents must be embedded by the same model. Changing the embedding model means re-embedding the whole corpus.}
+\end{frame}
+
+\begin{frame}[fragile]{Hybrid search and reciprocal rank fusion}
+Dense vectors miss exact identifiers (\texttt{ERR\_4012}, function names); keyword search (BM25) misses paraphrases. Run both and fuse the rankings:
+\[
+\mathrm{RRF}(d) = \sum_{r \in \text{rankers}} \frac{1}{k + \mathrm{rank}_r(d)}, \qquad k = 60 \text{ (Cormack et al., 2009)}.
+\]
+\begin{lstlisting}[language=Python]
+from collections import defaultdict
+
+def rrf(rankings: list[list[str]], k: int = 60) -> list[str]:
+    score: dict[str, float] = defaultdict(float)
+    for ranking in rankings:
+        for rank, doc_id in enumerate(ranking, start=1):
+            score[doc_id] += 1.0 / (k + rank)
+    return sorted(score, key=score.get, reverse=True)
+
+top = rrf([bm25.search(q, 50), vectors.search(q, 50)])[:20]
+\end{lstlisting}
+\small RRF uses only ranks, so the two scorers' incompatible score scales do not matter.
+\end{frame}
+
+\begin{frame}{What the numbers say: contextual retrieval}
+\small
+Anthropic, \emph{Introducing Contextual Retrieval} (2024): prepend a short, model-written context to each chunk before embedding and BM25 indexing. Reported top-20 retrieval failure rates on their test sets:
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Configuration & failure rate & reduction \\
+\midrule
+Baseline embeddings & 5.7\% & --- \\
+Contextual embeddings & 3.7\% & 35\% \\
+Contextual embeddings + contextual BM25 & 2.9\% & 49\% \\
+\quad + reranking & 1.9\% & 67\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Use this as a hypothesis, not a result for your corpus: rerun the comparison on your own eval set (Class 11) with confidence intervals.
+\end{itemize}
+\footnotesize Source: \url{https://www.anthropic.com/news/contextual-retrieval}.
+\end{frame}
+
+\section{Serving}
+\begin{frame}[fragile]{Serving in C\#: a stateless, versioned endpoint}
+\begin{lstlisting}[language={[Sharp]C}]
+app.MapPost("/ask", async (AskRequest req, IAnswerService svc, CancellationToken ct) =>
+{
+    if (string.IsNullOrWhiteSpace(req.Question) || req.Question.Length > 2_000)
+        return Results.BadRequest("question must be 1-2000 characters");
+
+    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    cts.CancelAfter(TimeSpan.FromSeconds(30));          // hard latency budget
+    var answer = await svc.AskAsync(req.Question, cts.Token);
+    return Results.Ok(answer);
+});
+
+public record AskRequest(string Question);
+public record Answer(string Text, string[] Citations,
+                     string PromptVersion, string Model, string IndexVersion);
+\end{lstlisting}
+\small Input validated at the trust boundary; a timeout on every call; versions travel with the answer so logs and evals can group by them.
+\end{frame}
+
+\begin{frame}[fragile]{Cost and latency: caching, streaming, budgets}
+\small
+\begin{itemize}
+  \item \textbf{Prompt caching}: put the stable prefix first (tools, system prompt, reference documents), mark it cacheable, and put the variable part last.
+\end{itemize}
+\begin{lstlisting}[language=Python]
+system=[{"type": "text", "text": RULES_AND_DOCS,
+         "cache_control": {"type": "ephemeral"}}]   # stable prefix, cached
+\end{lstlisting}
+\begin{itemize}
+  \item \textbf{Streaming} cuts time-to-first-token for chat UIs; it does not cut total cost.
+  \item \textbf{Response caching} keyed by (prompt version, model, normalised input) for repeated questions.
+  \item \textbf{Budgets}: \texttt{max\_tokens}, step limits, per-user rate limits, timeouts --- OWASP LLM10 \emph{Unbounded Consumption}.
+  \item \textbf{Model routing}: a small model for classification and routing, a larger one only where an eval shows it pays.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Data evolution and reliability}
+\small
+\textbf{Encoding and evolution} (Kleppmann, DDIA ch 4)
+\begin{itemize}
+  \item Output schemas are APIs: add optional fields, never repurpose old ones; keep readers backward and forward compatible.
+  \item Prompts, schemas and indexes are versioned artefacts; a new embedding model means a new index version, built side by side and switched atomically.
+\end{itemize}
+\textbf{Reliability} (DDIA ch 1)
+\begin{itemize}
+  \item Expect faults: provider outages, rate limits (HTTP 429), timeouts, truncated output.
+  \item Retry with exponential backoff and jitter, only for idempotent calls; fall back to a smaller model or a ``cannot answer now'' response.
+  \item Degrade honestly: if retrieval finds nothing relevant, say so instead of letting the model improvise.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Observability: log what an eval needs}
+\begin{itemize}
+  \item Per request: prompt version, model id, index version, retrieved chunk ids and scores, input/output tokens, cache hits, latency, cost, validation result, user feedback.
+  \item Traces with spans for retrieval, each LLM call and each tool call; OpenTelemetry defines GenAI semantic conventions (\texttt{gen\_ai.*} attributes) for this.
+  \item Turn bad production cases into eval tasks (\emph{ML Design Patterns}, ch 5, Continued Model Evaluation).
+  \item Streams of events feed dashboards and offline analysis (DDIA ch 11, Stream Processing).
+\end{itemize}
+\pitfall{Logs of prompts contain user data. Apply the same retention, access control and redaction rules as for any personal data.}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+\begin{itemize}
+  \item Stuffing the whole corpus into a long context instead of retrieving: cost, latency and ``lost in the middle'' effects (Class 01).
+  \item Trusting the model's JSON without validating it.
+  \item Retrieved documents are untrusted input: an injected chunk can steer the answer (OWASP LLM08; Class 10).
+  \item No retrieval eval: tuning prompts when the right chunk was never retrieved.
+  \item Mixing embedding models, or re-chunking without re-indexing.
+  \item An agent where a two-step workflow would do.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab brief}
+\labbox{\textbf{Lab 12 --- LLM apps} (\texttt{Labs/lab-12-llm-apps/})
+\begin{enumerate}
+  \item Build a small ``ask the docs'' assistant over this course repository: chunking, embeddings, hybrid search, citations.
+  \item Answers follow a JSON schema (answer, citations, confidence) validated in code.
+  \item Ship it with an eval set built with the Class 11 method.
+  \item Log every request: prompt, retrieved chunks, tokens, latency.
+\end{enumerate}
+\textbf{Measurable output}: retrieval recall@5 of the gold chunk and answer pass rate on the eval set, each with a 95\% CI; median and p95 latency; cost per 100 questions.\\
+\textbf{Deliverables}: code, eval set, results table, request log sample, 300-word reflection.}
+\end{frame}
+
+\begin{frame}{Readings}
+\footnotesize
+\textbf{Books}
+\begin{itemize}
+  \reading{Kleppmann, \emph{Designing Data-Intensive Applications}, ch 1, 3, 4, 11}{reliability, indexes, evolution, streams}
+  \reading{Lakshmanan et al., \emph{ML Design Patterns}, ch 2 (DP 2 Embeddings), ch 5 (DP 16, DP 20), ch 6}{serving, reproducibility}
+  \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems}, ch 10 (Common Use Cases)}{conversational agents}
+  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 4--5}{architecture characteristics}
+\end{itemize}
+\textbf{Web}
+\begin{itemize}\scriptsize
+  \item Lewis et al., Retrieval-Augmented Generation --- \url{https://arxiv.org/abs/2005.11401}
+  \item Anthropic, Building effective agents --- \url{https://www.anthropic.com/engineering/building-effective-agents}
+  \item Claude tool use --- \url{https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview}
+  \item Claude Agent SDK --- \url{https://platform.claude.com/docs/en/agent-sdk/overview}
+  \item Anthropic, Contextual Retrieval --- \url{https://www.anthropic.com/news/contextual-retrieval}
+  \item Berkeley LLM Agents (Fall 2024) --- \url{https://rdi.berkeley.edu/llm-agents/f24}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+\begin{enumerate}
+  \item Give one feature each for which a single call, a workflow and an agent is the right choice.
+  \item Why validate output that a forced tool call already shaped to a schema?
+  \item What must the tool loop do when a tool raises? When the step budget runs out?
+  \item Explain why reciprocal rank fusion does not need score normalisation.
+  \item Your answers are wrong. How do you tell a retrieval failure from a generation failure?
+  \item What changes, and what must be rebuilt, when you switch embedding models?
+  \item List the fields you would log per request, and say which eval each one supports.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+\begin{itemize}
+  \item Prefer the simplest shape --- call, workflow, agent --- that passes your evals.
+  \item Force structure with schemas and validate it in code; loop over tools with budgets and error results.
+  \item RAG is mostly retrieval engineering: structure-aware chunks, hybrid search with RRF, reranking, citations.
+  \item Serve statelessly, version prompts, models and indexes, and log what the evals need.
+  \item Cost, latency and reliability are design constraints, not afterthoughts.
+\end{itemize}
+\keyidea{Next class: getting AI-written changes and LLM features to production safely --- and measuring the effect with DORA metrics.}
+\end{frame}
+
+\end{document}

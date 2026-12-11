@@ -1,0 +1,372 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 14 --- Architecture, the AI-Native Team and Capstone}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (p) {Class 13\\Delivery, operations\\and measuring impact};
+  \node[box, fill=accent!15, right=of p] (c) {\textbf{Class 14}\\Architecture, AI-native\\team and capstone};
+  \node[box, fill=gray!10, right=of c] (n) {Capstone\\project, OSS contribution,\\handbook chapter};
+  \draw[-Stealth, thick] (p) -- (c);
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Model course: Stanford CS146S Fall 2026 week 10 \emph{The AI-Native Team + The Future} (MCP portals; LLM gateways, model routing and cost; org-wide adoption; software taste and human judgement) and Fall 2025 week 10 \emph{What's Next for AI Software Engineering}.
+  \item Capstone modelled on CS146S grading (final project; open-source contribution) and on Brown's course-design language (a ``handbook chapter'').
+  \item Self-check list: the 13 topics of Brown CSCI 2953A \emph{Engineering Complex Systems with Generative AI}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Learning goals}
+\begin{enumerate}
+  \item Explain why architecture is trade-off analysis that an agent cannot do without your context.
+  \item Identify the few architecture characteristics that matter for a system, and choose a style.
+  \item Run a structured trade-off analysis and record the decision as an ADR.
+  \item Use ADRs, fitness functions and repository context to keep agents inside the architecture.
+  \item Describe what an AI-native team adds: gateways, routing, cost control, shared context.
+  \item Plan and deliver the capstone: project, open-source contribution, handbook chapter.
+\end{enumerate}
+\end{frame}
+
+\section{Architecture}
+\begin{frame}{What agents cannot decide for you}
+\begin{itemize}
+  \item \emph{Fundamentals of Software Architecture}, First Law: \textbf{everything in software architecture is a trade-off}. Second Law: \textbf{why is more important than how}.
+  \item A trade-off is only decidable with context: business drivers, team skills, budget, regulation, existing systems, time horizon. Most of that is not in the repository.
+  \item Agents will happily produce a confident ``best practice'' answer. \emph{Software Architecture: The Hard Parts} ch 1 is titled \emph{What Happens When There Are No ``Best Practices''?} --- architecture decisions are exactly that case.
+  \item An agent is useful as an analyst: list options, find precedents, argue the opposing side, draft the ADR. The decision and the accountability stay with you.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Architectural thinking and characteristics}
+\small
+\textbf{Architectural thinking} (FoSA ch 2): architecture vs design, technical breadth over depth, analysing trade-offs, understanding business drivers, balancing architecture and hands-on coding.
+\vspace{2mm}
+
+\textbf{Architecture characteristics} (FoSA ch 4--5): the ``-ilities'' the system must support.
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textit{Operational}\\ availability, performance, scalability, recoverability
+\end{column}
+\begin{column}{0.32\textwidth}
+\textit{Structural}\\ maintainability, extensibility, testability, deployability
+\end{column}
+\begin{column}{0.32\textwidth}
+\textit{Cross-cutting}\\ security, privacy, accessibility, legal
+\end{column}
+\end{columns}
+\vspace{2mm}
+\begin{itemize}
+  \item Pick the few that drive the design; supporting all of them is impossible. The goal is the \textbf{least worst} architecture, not the best.
+  \item New characteristics for AI-heavy systems: \emph{evaluability} (can we measure quality?), \emph{cost predictability} (tokens per request), \emph{agent-readiness} of the codebase (Class 05).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Choosing a style (FoSA ch 18)}
+\small
+\begin{tabular}{@{}p{0.2\textwidth}p{0.36\textwidth}p{0.36\textwidth}@{}}
+\toprule
+Style & Strong at & Costs \\
+\midrule
+Layered / modular monolith & simplicity, cost, one deployment & scaling parts independently; coupling creeps \\
+Microkernel & extensibility through plug-ins & core API must stay stable \\
+Service-based & pragmatic domain split, shared DB possible & coarse services, DB coupling \\
+Event-driven & responsiveness, decoupled reactions & error handling, observability, ordering \\
+Microservices & independent deploy and scale per service & operational complexity, distributed data \\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+\begin{itemize}
+  \item FoSA ch 18 decision criteria: the domain, the characteristics that matter, data architecture, organisational factors, team and process.
+  \item Agents work best inside clear module boundaries: a well-modularised monolith gives them small, coherent context.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Build your own trade-off analysis (\emph{The Hard Parts} ch 15)}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 7mm, font=\small,
+  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=30mm, minimum height=11mm}]
+  \node[st] (a) {1. Find entangled\\dimensions};
+  \node[st, right=of a] (b) {2. Analyze\\coupling points};
+  \node[st, right=of b] (c) {3. Assess\\trade-offs};
+  \foreach \x/\y in {a/b,b/c} \draw[-Stealth, thick] (\x) -- (\y);
+\end{tikzpicture}
+\end{center}
+\small
+Techniques from the same chapter:
+\begin{itemize}
+  \item Qualitative versus quantitative analysis --- most architecture comparisons are qualitative; say so.
+  \item MECE lists: options that are mutually exclusive and collectively exhaustive.
+  \item The ``out-of-context'' trap: a weighted score that ignores the one factor that dominates here.
+  \item Model relevant domain cases; prefer the bottom line over overwhelming evidence; avoid snake oil and evangelism.
+\end{itemize}
+\pitfall{An agent asked ``which is better?'' falls straight into the out-of-context trap. Give it your drivers and ask for the trade-offs, not the winner.}
+\end{frame}
+
+\begin{frame}{Worked trade-off: where does the LLM call live?}
+\small
+Feature: summarise a support ticket when it is opened. Options are MECE: synchronous in the request path, or asynchronous job after the ticket is saved.
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Dimension & Synchronous call & Async job + queue \\
+\midrule
+User-visible latency & adds LLM latency to every save & none (summary appears later) \\
+Failure isolation & provider outage blocks ticket creation & ticket saved; job retries \\
+Cost control & hard to batch or rate-limit & batch, throttle, prioritise \\
+Freshness & summary available immediately & seconds to minutes behind \\
+Complexity & lowest & queue, retries, idempotency keys \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Driver here: ``never lose a ticket'' dominates $\Rightarrow$ async job. A different driver (agent needs the summary to route the ticket instantly) could flip it.
+  \item This analysis, not the conclusion, is what goes into the ADR.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Architecture Decision Records (FoSA ch 19)}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Basic structure}
+\begin{itemize}
+  \item \textbf{Title}: short, numbered
+  \item \textbf{Status}: proposed, accepted, superseded
+  \item \textbf{Context}: forces and options
+  \item \textbf{Decision}: affirmative, with the \emph{why}
+  \item \textbf{Consequences}: good and bad
+  \item \textbf{Compliance}: how it will be checked
+  \item \textbf{Notes}: author, dates, history
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Decision anti-patterns}
+\begin{itemize}
+  \item \textbf{Covering Your Assets}: avoiding a decision for fear of being wrong.
+  \item \textbf{Groundhog Day}: the same decision re-discussed because nobody recorded why.
+  \item \textbf{Email-Driven Architecture}: decisions lost in threads.
+\end{itemize}
+\vspace{1mm}
+ADRs fix all three --- and are ideal agent context: short, stable, explaining \emph{why}.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Example ADR (with a compliance check an agent can run)}
+\begin{lstlisting}
+# ADR-007: Ticket summaries are generated asynchronously
+Status: Accepted (2026-12-11)
+Context: Ticket creation must not fail when the LLM provider is down.
+  Options: (a) synchronous call in POST /tickets, (b) job on a queue.
+  Drivers: availability of ticket creation > summary freshness.
+Decision: (b). POST /tickets enqueues SummariseTicket(ticketId) and
+  returns. The worker is idempotent on ticketId and retries with backoff.
+Consequences: + no LLM latency or outage on the write path;
+  + batching and rate limits possible; - summaries lag by seconds;
+  - queue, retries and dead-letter handling to operate.
+Compliance: fitness function fails the build if Tickets.Api references
+  the LLM client assembly; dashboard alert on queue age > 5 min.
+Notes: supersedes nothing; revisit if routing needs summaries inline.
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Keeping agents inside the architecture}
+\begin{itemize}
+  \item \textbf{Context}: link ADRs from CLAUDE.md/AGENTS.md (Class 05); the agent reads the \emph{why}, not just the code.
+  \item \textbf{Enforcement}: every ADR with a checkable rule gets a fitness function in CI (Class 08). Prompts guide; builds enforce.
+  \item \textbf{Proposals}: ask the agent to draft new ADRs with at least two options and an honest consequences list; review them like code.
+  \item \textbf{Red team your own decision}: ask the agent to argue for the option you rejected, given your drivers.
+  \item \textbf{Drift detection}: periodically ask an agent to list code that contradicts accepted ADRs; treat the list as review input, not truth.
+\end{itemize}
+\end{frame}
+
+\section{Team}
+\begin{frame}{The AI-native team}
+\small
+\begin{itemize}
+  \item \textbf{Platform pieces} (CS146S F26 W10): LLM gateways (one place for keys, logging, quotas), model routing by task and cost, MCP portals (approved, audited tool servers), shared skills and rules.
+  \item \textbf{Cost} is an engineering metric: tokens per merged PR, per feature, per team, next to DORA metrics (Class 13).
+  \item \textbf{FoSA ch 22, Making Teams Effective}: architect personalities --- control freak, armchair architect, effective architect --- and leveraging checklists (code completion, testing, release). Checklists are natural agent hooks.
+  \item \textbf{\emph{The Pragmatic Programmer}} \S41 Pragmatic Teams (no broken windows, boiled frogs, communicate, automate); \S46 Pride and Prejudice: sign your work --- including work an agent drafted.
+  \item \textbf{\emph{Accelerate}} ch 7--11: management, product development, sustainability, culture, leadership --- the system DORA 2025 says AI amplifies.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Software taste and human judgement}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textcolor{ok}{\textbf{Delegate freely}}
+\begin{itemize}\small
+  \item Boilerplate, glue code, migrations with a recipe
+  \item Test generation (after you audit it)
+  \item Codebase exploration and summaries
+  \item First drafts of docs, ADRs, PR descriptions
+  \item Triage of SAST findings and alerts
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textcolor{warn}{\textbf{Keep}}
+\begin{itemize}\small
+  \item Choosing the problem and saying no
+  \item Trade-offs that depend on context outside the repo
+  \item Accountability for what ships
+  \item Judging when ``passes tests'' is not ``correct''
+  \item Taste: simplicity, naming, the shape of an API
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2mm}
+\keyidea{The course's through-line: agents raise the value of specification, verification and judgement. Every unit added one of those skills.}
+\end{frame}
+
+\begin{frame}{The course in one loop}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize]
+  \def\R{2.3}
+  \foreach \a/\t/\c in {90/{Spec and context\\01, 02, 05}/accent!15,
+                         30/{Agent loop and tools\\03, 04, 06}/accent!25,
+                         -30/{Verify: tests, review\\07, 08, 09}/ok!15,
+                         -90/{Secure and evaluate\\10, 11}/warn!12,
+                         -150/{Ship and measure\\12, 13}/yellow!20,
+                         150/{Decide and own\\14}/gray!15} {
+    \node[draw, rounded corners, fill=\c, align=center, minimum width=30mm, minimum height=9mm] at (\a:\R*1.45 and \R*0.85) {\t};
+  }
+  \draw[-Stealth, thick, gray] (75:\R*0.75 and \R*0.32) arc (75:-255:\R*0.75 and \R*0.32);
+  \node[font=\small\bfseries, text=accent] at (0,0) {one feature};
+\end{tikzpicture}
+\end{center}
+\small Each capstone feature goes once around this loop; the numbers are the classes that taught each step.
+\end{frame}
+
+\section{Capstone}
+\begin{frame}{Capstone brief}
+\small
+Modelled on CS146S grading and Brown's teaching method. Three parts:
+\begin{enumerate}
+  \item \textbf{Build a non-trivial project end to end with agents}: spec, ADRs, tests, evals, CI gates and a security review. Python or C\#, or both.
+  \item \textbf{Get one merged open-source contribution} made with agent help. (CS146S Fall 2026 gives open-source contributions 30\% of the grade.)
+  \item \textbf{Write a ``handbook chapter''} (Brown CSCI 2953A's term) on the workflows and failure modes you saw, drawn from your transcripts and journals.
+\end{enumerate}
+\vspace{1mm}
+Standing rules, as in every lab: commit agent transcripts; write reflections without AI help; the agent's tests pass review before its code does; you can defend every line.
+\end{frame}
+
+\begin{frame}{Capstone deliverables and checks}
+\small
+\begin{tabular}{@{}p{0.27\textwidth}p{0.66\textwidth}@{}}
+\toprule
+Deliverable & Check (measurable) \\
+\midrule
+Spec + 3 or more ADRs & every ADR has a compliance line; at least one enforced by a fitness function \\
+Tests & suite green in CI; mutation score on core modules reported (Class 07) \\
+Eval suite & 20+ tasks or cases; pass rates with 95\% CIs; cost per run (Class 11) \\
+CI pipeline & tests, lint, SAST, evals as required checks; branch protection on (Class 13) \\
+Security review & threat model with the lethal-trifecta analysis; mitigations tested (Class 10) \\
+OSS contribution & link to the merged PR; transcript; what the maintainers changed \\
+Handbook chapter & 3{,}000--5{,}000 words; at least 5 failure modes with transcript evidence \\
+\bottomrule
+\end{tabular}
+\vspace{1mm}
+
+Suggested weights, adapted from CS146S Fall 2026 (project 50\%, open-source contributions 30\%, weekly assignments 15\%, participation 5\%): project 50\%, OSS contribution 30\%, handbook chapter 20\%.
+\end{frame}
+
+\begin{frame}{Capstone timeline (4 weeks, self-paced)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, x=3.4cm]
+  \draw[thick, -Stealth] (0,0) -- (4.2,0);
+  \foreach \i in {0,...,4} \draw (\i,0.1) -- (\i,-0.1);
+  \foreach \i/\t in {0.5/{Week 1\\proposal, spec,\\ADR-001..003,\\pick OSS issue},
+                     1.5/{Week 2\\walking skeleton,\\CI gates, first\\evals},
+                     2.5/{Week 3\\features, security\\review, OSS PR\\submitted},
+                     3.5/{Week 4\\eval report with CIs,\\handbook chapter,\\final defence}} {
+    \node[align=center, anchor=north] at (\i,-0.25) {\t};
+  }
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Start the OSS contribution in week 1: maintainers' review time is outside your control.
+  \item Final defence (Brown-style): walk a reviewer through one PR, line by line, and through one ADR's trade-offs.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+\begin{itemize}
+  \item Asking an agent ``which architecture is best'' without your drivers.
+  \item ADRs written after the fact to justify what the agent already built.
+  \item Rules in prompts with no fitness function behind them.
+  \item A capstone that is a demo: no evals, no CI gates, no threat model.
+  \item An OSS PR that is AI slop: unasked-for, unexplained, untested. Read the project's contribution guide; disclose AI use if the project asks.
+  \item A handbook chapter of impressions instead of transcript evidence.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lab brief}
+\labbox{\textbf{Lab 14 --- Architecture and capstone} (\texttt{Labs/lab-14-architecture-capstone/})
+\begin{enumerate}
+  \item Write a trade-off analysis (Hard Parts ch 15 method) for one real decision in your capstone, and record it as ADR-001 with a compliance line.
+  \item Implement the ADR's compliance check as a fitness function in CI.
+  \item Ask an agent to argue for the rejected option; record whether it changed your view and why.
+  \item Then run the capstone (previous slides).
+\end{enumerate}
+\textbf{Measurable output}: ADR merged; fitness function fails on a planted violation and passes on main; capstone checks table complete.\\
+\textbf{Deliverables}: ADRs, fitness function, capstone repository, OSS PR link, handbook chapter.}
+\end{frame}
+
+\begin{frame}{Readings}
+\footnotesize
+\textbf{Books}
+\begin{itemize}
+  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 2, 18, 19, 22}{thinking, style, ADRs, teams}
+  \reading{Ford et al., \emph{Software Architecture: The Hard Parts}, ch 1, ch 15}{no best practices; trade-off analysis}
+  \reading{Forsgren, Humble \& Kim, \emph{Accelerate}, ch 7--11}{management, product, culture}
+  \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 8 \S41, \S46}{teams, pride}
+  \reading{Russell \& Norvig, \emph{AIMA} 3rd ed., ch 26--27; Biswas \& Talukdar, ch 11}{AI: present and future}
+\end{itemize}
+\textbf{Web}
+\begin{itemize}\scriptsize
+  \item CS146S (Fall 2026 week 10 readings) --- \url{https://themodernsoftware.dev}
+  \item SlopCodeBench --- \url{https://scbench.ai}
+  \item DORA 2025 report --- \url{https://dora.dev/research/2025/dora-report/}
+  \item Brown CSCI 2953A topic list --- \url{https://cs.brown.edu/courses/csci2953a/}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+\begin{enumerate}
+  \item State the two laws of software architecture from FoSA and give an AI-related example of each.
+  \item What is the ``out-of-context'' trap, and why are agents prone to it?
+  \item Redo the sync-vs-async trade-off for a driver of ``summary must exist before routing''.
+  \item Name the ADR sections. Which one turns a decision into something CI can check?
+  \item Which three ADR anti-patterns does FoSA ch 19 name, and how does an ADR log prevent each?
+  \item List three platform pieces of an AI-native team and the problem each solves.
+  \item Which parts of your own work would you never delegate to an agent? Why?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+\begin{itemize}
+  \item Architecture is trade-off analysis under context the agent does not have; agents are analysts, you decide.
+  \item Pick the few characteristics that matter; aim for the least worst architecture.
+  \item Run the Hard Parts trade-off method; record decisions as ADRs with compliance checks; enforce them with fitness functions.
+  \item AI-native teams add gateways, routing, cost tracking and shared context --- on top of good delivery practice.
+  \item The capstone proves the whole loop: spec, build, verify, secure, evaluate, ship, measure, and defend.
+\end{itemize}
+\keyidea{Agents make code cheap. Specification, verification and judgement are what remain scarce --- that is what this course trained.}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,474 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../_preamble.tex}
+\title{Class 04 --- Tool Use and the Model Context Protocol}
+\subtitle{AI-Assisted Software Development}
+\author{Self-study course}
+\date{}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Where this sits}
+  \begin{itemize}
+    \item \textbf{Previous:} Class 03 --- the agent loop and four hand-written tools.
+    \item \textbf{This class:} tools as a designed product (names, schemas, outputs, errors,
+      token cost) and the Model Context Protocol (MCP) that lets any agent use them.
+    \item \textbf{Next:} Class 05 --- Context engineering and agent-ready repositories.
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 2 (``Building a custom MCP
+      server'') and its week-3 assignment \emph{Build a Custom MCP Server}; Fall 2026 week 2
+      (MCP fundamentals, tool design for agent ergonomics).
+  \end{itemize}
+  \keyidea{A tool is a prompt the model reads on every request plus a program whose output the
+  model reads after every call. Design both halves.}
+\end{frame}
+
+\begin{frame}{Learning goals}
+  \begin{enumerate}
+    \item Apply tool-design principles: consolidation, naming, response shape, errors, token
+      budget.
+    \item Explain MCP's architecture: host, client, server; data layer and transport layer.
+    \item Name the MCP primitives (tools, resources, prompts; sampling, roots, elicitation) and
+      who controls each.
+    \item Build an MCP server in Python and in C\#, and connect it to a coding agent.
+    \item Secure a remote server (OAuth 2.1 roles, no token passthrough) and a local one.
+    \item Decide between an MCP server, a CLI and a skill for a given capability.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Motivation: why a protocol}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.8, every node/.style={font=\scriptsize}]
+      \foreach \i/\n in {0/Agent A,1/Agent B,2/Agent C} \node[draw=accent, fill=accent!10, minimum width=1.4cm] (a\i) at (0,-\i*0.9) {\n};
+      \foreach \j/\n in {0/GitHub,1/Jira,2/DB,3/Docs} \node[draw=ok, fill=ok!10, minimum width=1.2cm] (t\j) at (3.6,-\j*0.7+0.1) {\n};
+      \foreach \i in {0,1,2} \foreach \j in {0,1,2,3} \draw[gray] (a\i.east) -- (t\j.west);
+      \node at (1.8,-2.6) {$N\times M$ custom integrations};
+    \end{tikzpicture}
+    \column{0.5\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.8, every node/.style={font=\scriptsize}]
+      \foreach \i/\n in {0/Agent A,1/Agent B,2/Agent C} \node[draw=accent, fill=accent!10, minimum width=1.4cm] (a\i) at (0,-\i*0.9) {\n};
+      \node[draw=warn, fill=warn!10, minimum height=2.2cm, minimum width=0.6cm] (m) at (1.8,-0.9) {\rotatebox{90}{MCP}};
+      \foreach \j/\n in {0/GitHub,1/Jira,2/DB,3/Docs} \node[draw=ok, fill=ok!10, minimum width=1.2cm] (t\j) at (3.6,-\j*0.7+0.1) {\n};
+      \foreach \i in {0,1,2} \draw[gray] (a\i.east) -- (m.west|-a\i);
+      \foreach \j in {0,1,2,3} \draw[gray] (m.east|-t\j) -- (t\j.west);
+      \node at (1.8,-2.6) {$N+M$ implementations};
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item MCP is an open protocol (JSON-RPC 2.0 messages) for exposing tools, data and prompts to
+      LLM applications. Claude Code, IDE agents and many other hosts speak it.
+    \item Write the GitHub integration once; every compliant agent can use it.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Tool design for agents}
+  \begin{itemize}\small
+    \item \textbf{Choose tools, do not mirror the API.} One \texttt{schedule\_meeting} beats
+      \texttt{list\_users} + \texttt{list\_events} + \texttt{create\_event}: fewer calls, fewer
+      tokens, fewer chances to go wrong.
+    \item \textbf{Namespace} related tools (\texttt{issues\_search}, \texttt{issues\_get}) so
+      the model can tell them apart among many servers.
+    \item \textbf{Return meaningful context:} names and short summaries over opaque UUIDs; offer
+      a concise vs detailed response format.
+    \item \textbf{Be token-efficient:} paginate, filter, truncate --- and say how to get more.
+    \item \textbf{Errors that teach:} ``\texttt{date} must be ISO-8601, e.g.\ 2026-12-11'' beats
+      a stack trace.
+    \item \textbf{Descriptions are prompts:} write them as for a new colleague; state
+      units, formats, limits and when \emph{not} to use the tool.
+    \item \textbf{Evaluate tools} with realistic multi-step tasks and read the transcripts.
+  \end{itemize}
+  {\footnotesize Source: Anthropic, \emph{Writing effective tools for agents} (2025).}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: an API wrapper vs an agent tool}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    {\small\textcolor{warn}{\textbf{Mirrors the REST API}}}
+\begin{lstlisting}
+get_issues(owner, repo, state,
+  labels, sort, direction, since,
+  per_page, page)
+-> 100 raw JSON objects,
+   ~60 fields each,
+   user ids, node ids, URLs
+\end{lstlisting}
+    {\footnotesize Nine knobs to guess; output dominated by fields the task never reads.}
+    \column{0.52\textwidth}
+    {\small\textcolor{ok}{\textbf{Designed for the agent}}}
+\begin{lstlisting}
+issues_search(query: str,
+  state: "open"|"closed" = "open",
+  limit: int = 10)
+-> "#412 | Client timeout on retry
+    | bug | updated 2026-11-30"
+   ...
+   "(10 of 37 shown; refine query
+     or raise limit)"
+\end{lstlisting}
+    {\footnotesize One line per hit, a follow-up hint, and \texttt{issues\_get(id)} for detail.}
+  \end{columns}
+  \vspace{0.2cm}
+  \keyidea{``APIs don't make good MCP tools'' (Reilly Wood): APIs are built for programs that
+  already know what they want; tools are for a reader that pays per token and must decide.}
+\end{frame}
+
+\begin{frame}{MCP architecture}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw=accent, thick, rounded corners, fill=accent!8, align=center,
+        font=\footnotesize, minimum height=0.75cm},
+      srv/.style={draw=ok, thick, rounded corners, fill=ok!10, align=center, font=\footnotesize,
+        minimum width=3.0cm, minimum height=0.75cm},
+      arr/.style={{Stealth}-{Stealth}, thick}]
+    \node[draw=accent, very thick, rounded corners, minimum width=5.0cm, minimum height=3.7cm,
+      label={[font=\footnotesize\bfseries, text=accent]above:Host (Claude Code, IDE, app)}] (host) at (0.6,0) {};
+    \node[box, minimum width=1.9cm, minimum height=2.9cm] (llm) at (-0.75,0) {LLM\\+\\agent\\loop};
+    \node[box, minimum width=1.5cm] (c1) at (1.75,1.1) {client 1};
+    \node[box, minimum width=1.5cm] (c2) at (1.75,0) {client 2};
+    \node[box, minimum width=1.5cm] (c3) at (1.75,-1.1) {client 3};
+    \foreach \c in {c1,c2,c3} \draw[-{Stealth}, gray] (llm.east|-\c) -- (\c.west);
+    \node[srv] (s1) at (8.2,1.1) {server: git\\\scriptsize local process};
+    \node[srv] (s2) at (8.2,0) {server: database\\\scriptsize local process};
+    \node[srv] (s3) at (8.2,-1.1) {server: issue tracker\\\scriptsize remote service};
+    \draw[arr] (c1.east) -- node[above, font=\scriptsize] {stdio} (s1.west);
+    \draw[arr] (c2.east) -- node[above, font=\scriptsize] {stdio} (s2.west);
+    \draw[arr, warn] (c3.east) -- node[above, font=\scriptsize] {Streamable HTTP + OAuth} (s3.west);
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item The host creates one \textbf{client} per server; each client holds a 1:1 stateful
+      connection.
+    \item \textbf{Data layer:} JSON-RPC 2.0 --- lifecycle, capability negotiation, primitives.
+      \textbf{Transport layer:} stdio or Streamable HTTP.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{MCP primitives and who controls them}
+  \footnotesize
+  \begin{tabular}{p{1.9cm}p{1.6cm}p{3.1cm}p{5.8cm}}
+    \toprule
+    Primitive & Offered by & Controlled by & Example \\
+    \midrule
+    Tools & server & the model & \texttt{issues\_search}, \texttt{run\_query} \\
+    Resources & server & the application & file contents, a schema, \texttt{issues://412} \\
+    Prompts & server & the user & a ``triage this issue'' template / slash command \\
+    \midrule
+    Sampling & client & server asks host's LLM & server needs a summary without its own API key \\
+    Roots & client & user / host & which directories the server may touch \\
+    Elicitation & client & server asks the user & ``which environment: staging or prod?'' \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Discovery is dynamic: \texttt{tools/list}, \texttt{resources/list},
+      \texttt{prompts/list}; servers can notify \texttt{list\_changed}.
+    \item Only \emph{tools} are invoked by the model on its own; resources and prompts are
+      surfaced by the host or user.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The wire: lifecycle and a tool call}
+\begin{lstlisting}
+--> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"...",
+     "capabilities":{"elicitation":{}},"clientInfo":{"name":"my-agent","version":"0.1"}}}
+<-- {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"...",
+     "capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"issues"}}}
+--> {"jsonrpc":"2.0","method":"notifications/initialized"}
+--> {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+<-- {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"issues_search",
+     "description":"Search issues by text...","inputSchema":{"type":"object",...}}]}}
+--> {"jsonrpc":"2.0","id":3,"method":"tools/call",
+     "params":{"name":"issues_search","arguments":{"query":"timeout","limit":5}}}
+<-- {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text",
+     "text":"#412 | Client timeout on retry | bug"}],"isError":false}}
+\end{lstlisting}
+  {\small Tool failures are \emph{results} with \texttt{isError: true} (the model sees them);
+  protocol failures are JSON-RPC \texttt{error} objects (the client sees them).}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: an MCP server in Python}
+\begin{lstlisting}[language=Python]
+from typing import Literal
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("issues")
+
+@mcp.tool()
+def issues_search(query: str, state: Literal["open", "closed"] = "open",
+                  limit: int = 10) -> str:
+    """Search issues by words in title or body. Returns one line per issue:
+    '#id | title | label | updated'. Use issues_get(id) for the full text."""
+    hits = store.search(query, state)
+    lines = [f"#{i.id} | {i.title} | {i.label} | updated {i.updated:%Y-%m-%d}"
+             for i in hits[:limit]]
+    more = f"\n({len(lines)} of {len(hits)} shown; refine query or raise limit)"
+    return "\n".join(lines) + (more if len(hits) > limit else "")
+
+if __name__ == "__main__":
+    mcp.run()          # stdio; mcp.run(transport="streamable-http") to serve over HTTP
+\end{lstlisting}
+  {\small Official Python SDK (\texttt{mcp} package). The schema is generated from the type hints;
+  the docstring becomes the description the model reads.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: the same server in C\#}
+\begin{lstlisting}[language={[Sharp]C}]
+using System.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using ModelContextProtocol.Server;
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddSingleton<IssueStore>();
+builder.Services.AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly();
+await builder.Build().RunAsync();
+
+[McpServerToolType]
+public static class IssueTools
+{
+    [McpServerTool, Description("Search issues by words in title or body. One line per issue.")]
+    public static string IssuesSearch(IssueStore store,
+        [Description("words to match")] string query, int limit = 10)
+        => store.SearchAsLines(query, limit);
+}
+\end{lstlisting}
+  {\footnotesize Official C\# SDK (\texttt{ModelContextProtocol} NuGet). Over stdio, log to stderr:
+  stdout carries only protocol messages.}
+\end{frame}
+
+\begin{frame}[fragile]{Running servers in Claude Code (1/3): add and scope}
+\begin{lstlisting}[language=bash]
+# local server over stdio: Claude Code starts the process, speaks JSON-RPC on stdin/stdout
+claude mcp add issues -e ISSUES_TOKEN=$ISSUES_TOKEN -- python server.py
+# remote server over Streamable HTTP (static header, or run OAuth later with /mcp)
+claude mcp add --transport http tracker https://tracker.example.com/mcp \
+    --header "Authorization: Bearer $TRACKER_TOKEN"
+# share with the team: --scope project writes .mcp.json at the repo root
+claude mcp add --scope project issues -- python tools/issues_server.py
+\end{lstlisting}
+  \footnotesize
+  \begin{tabular}{p{1.6cm}p{4.2cm}p{6.6cm}}
+    \toprule
+    Scope (\texttt{-s}) & Who / where & Use for \\
+    \midrule
+    \texttt{local} & default: you, this project & experiments, servers with personal credentials \\
+    \texttt{project} & everyone, \texttt{.mcp.json} (committed) & servers the repo needs; each user approves on first use \\
+    \texttt{user} & you, every project & personal tools (docs search, notes) \\
+    \bottomrule
+  \end{tabular}\\[3pt]
+  Secrets go in environment variables, never in \texttt{.mcp.json}. Flags as printed by
+  \texttt{claude mcp add -{}-help} (Dec 2026); re-check on your version.
+\end{frame}
+
+\begin{frame}[fragile]{Running servers in Claude Code (2/3): inspect and debug}
+\begin{lstlisting}[language=bash]
+claude mcp list                 # all configured servers, with a health check
+claude mcp get issues           # one server: command/URL, scope, status
+claude mcp remove issues        # -s <scope> to remove from a specific scope
+claude mcp reset-project-choices    # re-ask approval for .mcp.json servers
+# inside a session:  /mcp   -> status, tools, OAuth login for HTTP servers
+
+# develop the server without any model in the loop
+npx @modelcontextprotocol/inspector python server.py
+mcp dev server.py               # same, via the Python SDK CLI (pip install "mcp[cli]")
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Debug order: Inspector first (does \texttt{tools/list} show the tool? does a hand call
+      return what you expect?), then the agent.
+    \item Works in the Inspector, hangs in the agent? Look for \texttt{print} to stdout in a
+      stdio server.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Running servers in Claude Code (3/3): per-run configs}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}
+// ci-mcp.json
+{ "mcpServers": {
+    "db": { "command": "python",
+            "args": ["tools/db_server.py"],
+            "env": { "DB_URL": "${DB_URL}" } }
+} }
+\end{lstlisting}
+\begin{lstlisting}[language=bash]
+claude -p "Add the missing index; run tests" \
+  --mcp-config ci-mcp.json \
+  --strict-mcp-config \
+  --allowedTools "Read,Edit,mcp__db"
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \begin{itemize}\small
+      \item \texttt{-{}-mcp-config} loads servers from JSON files or strings for this run.
+      \item \texttt{-{}-strict-mcp-config} ignores every other MCP configuration (user, project,
+        local).
+      \item Use it for headless and CI runs, and to give each parallel agent or worktree its own
+        small toolset (Class 06).
+      \item \textbf{Pick few:} each connected server's tool definitions are standing context on
+        every turn. Connect what the task needs; disable the rest per project.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Transports and authorization}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{stdio}
+    \begin{itemize}\small
+      \item Host launches the server as a subprocess; messages on stdin/stdout.
+      \item Runs with the user's privileges: credentials come from the environment.
+      \item No network surface --- but full local access.
+    \end{itemize}
+    \textbf{Streamable HTTP}
+    \begin{itemize}\small
+      \item One HTTP endpoint; client POSTs messages, server may stream responses (SSE).
+      \item Session id header; validate \texttt{Origin}; bind to localhost when local.
+    \end{itemize}
+    \column{0.53\textwidth}
+    \textbf{Authorization (HTTP transports)}
+    \begin{itemize}\small
+      \item Based on OAuth 2.1. The MCP server is a \emph{resource server}; tokens come from an
+        authorization server it advertises (protected-resource metadata).
+      \item Clients request tokens for that specific server (resource indicators); servers must
+        reject tokens not issued for them.
+      \item \textbf{No token passthrough:} never forward the client's token to an upstream API;
+        use the server's own credentials for upstream calls.
+      \item Scope tools to least privilege; read-only by default.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{The context cost of tools}
+  \begin{itemize}
+    \item Every tool definition (name, description, schema) is sent on \emph{every} request.
+      Ten servers $\times$ fifteen tools is a large, fixed tax before the task starts.
+    \item Tool \emph{outputs} are often the biggest item in a long session (Class 05).
+    \item Measure: \texttt{count\_tokens} with and without the \texttt{tools} array; log the
+      token size of each tool result.
+    \item Reduce:
+      \begin{itemize}\small
+        \item fewer, consolidated tools; shorter but precise descriptions;
+        \item concise default responses, pagination, server-side filtering;
+        \item load tools on demand (tool search / deferred loading in the Claude API; enable
+          only the servers a project needs);
+        \item \textbf{code execution with MCP}: present tools as a code API the agent calls from a
+          sandbox, so intermediate data is filtered in code instead of passing through the
+          context (Anthropic engineering post).
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{MCP server, CLI or skill?}
+  \footnotesize
+  \begin{tabular}{p{2.0cm}p{5.3cm}p{5.3cm}}
+    \toprule
+    Option & Choose when & Cost / risk \\
+    \midrule
+    CLI via bash & a good CLI exists (\texttt{git}, \texttt{gh}, \texttt{dotnet}); the model
+      knows it from training & zero integration; output may be verbose; needs a shell \\
+    MCP server & auth, remote services, structured results, several hosts must share it &
+      definitions in every request; a server to run and secure \\
+    Skill & the gap is \emph{know-how} (a procedure, conventions, scripts), not access &
+      only name and description loaded up front; body on demand (Class 05) \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  {\small CS146S Fall 2026 weeks 3--4 debate this directly (``I Still Prefer MCP Over Skills'').
+  Rule of thumb: access $\Rightarrow$ MCP or CLI; procedure $\Rightarrow$ skill.}
+\end{frame}
+
+\begin{frame}{Design patterns: tools are adapters}
+  \begin{itemize}
+    \item \textbf{Adapter} (Gamma et al., ch.~4): convert an existing interface (REST, SDK) into
+      the one the client expects (a tool schema and a line-oriented result).
+    \item \textbf{Facade} (ch.~4): one simple entry point over a subsystem ---
+      \texttt{schedule\_meeting} over calendar, directory and rooms.
+    \item \textbf{Proxy} (ch.~4): control access to the real object --- auth, rate limits,
+      redaction, audit logs in the MCP server.
+    \item \textbf{Command} (ch.~5): a request as an object --- a \texttt{tool\_use} block is a
+      serialized command you can log, queue, approve, replay or undo.
+  \end{itemize}
+  \keyidea{Thirty-year-old vocabulary describes the new layer well. Name the pattern, and you
+  inherit its known trade-offs.}
+\end{frame}
+
+\begin{frame}{Pitfalls}
+  \pitfall{Printing to stdout in a stdio server: the client reads it as a protocol message and
+  the connection breaks. Log to stderr.}
+  \pitfall{Trusting servers you did not write. Tool descriptions and tool outputs are model input:
+  a malicious server can inject instructions (``tool poisoning''). Pin versions, review, least
+  privilege (Class 10).}
+  \pitfall{Returning raw API JSON. Shape the result for the reader that pays per token.}
+  \pitfall{Exposing destructive tools (\texttt{delete\_*}, \texttt{deploy}) without an approval
+  step in the host.}
+\end{frame}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-04-tool-use-mcp/}} --- CS146S \emph{Build a Custom MCP
+  Server} (\texttt{week3/assignment.md}).
+  \begin{enumerate}\small
+    \item Wrap a real API (e.g.\ a public issue tracker or weather service) as an MCP server in
+      Python or C\#, with authentication (environment credentials for stdio, OAuth for HTTP).
+    \item Write 10 realistic tasks; run them through a coding agent with your server attached.
+    \item Measure the tokens used by your tool definitions and by tool outputs per task.
+    \item Redesign the tools to cut that by 50\% without losing task success.
+  \end{enumerate}
+  \textbf{Measurable output:} tokens (definitions + outputs) before vs after, and task success
+  out of 10 before vs after. Commit transcripts and a 300-word reflection written without AI.}
+\end{frame}
+
+\begin{frame}{Readings}
+  \begin{itemize}\footnotesize\setlength{\itemsep}{0pt}
+    \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~5 Enabling Tool Use
+      and Planning in Agents (understanding tool use; integrating tool use and planning)}{core}
+    \reading{Gamma, Helm, Johnson, Vlissides, \emph{Design Patterns}, ch.~4 Structural Patterns
+      (Adapter, Facade, Proxy); ch.~5 Behavioral Patterns (Command)}{supporting}
+    \reading{MCP specification, \url{https://modelcontextprotocol.io/specification/latest}}{spec}
+    \reading{MCP introduction, \url{https://modelcontextprotocol.io/docs/getting-started/intro}}{docs}
+    \reading{MCP reference servers, \url{https://github.com/modelcontextprotocol/servers}}{code}
+    \reading{Anthropic, \emph{Writing effective tools for agents},
+      \url{https://www.anthropic.com/engineering/writing-tools-for-agents}}{essay}
+    \reading{Anthropic, \emph{Code execution with MCP},
+      \url{https://www.anthropic.com/engineering/code-execution-with-mcp}}{essay}
+    \reading{Wood, \emph{APIs don't make good MCP tools},
+      \url{https://www.reillywood.com/blog/apis-dont-make-good-mcp-tools/}}{essay}
+    \reading{Claude Code docs, \emph{MCP}, \url{https://code.claude.com/docs/en/mcp}}{docs}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+  \begin{enumerate}
+    \item Why do one consolidated tool and three fine-grained tools differ in reliability and
+      cost?
+    \item Who controls tools, resources and prompts in MCP? Why does that matter for safety?
+    \item What happens if a stdio server writes a debug line to stdout?
+    \item Explain ``no token passthrough'' and the attack it prevents.
+    \item How would you measure the context cost of an MCP server before adopting it?
+    \item Give one capability you would ship as a CLI, one as an MCP server, one as a skill.
+    \item Which Gang-of-Four pattern describes an MCP server that adds auth and audit logging?
+    \item Which scope do you use for a server the whole team needs, where does its config live,
+      and where does its token go?
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Design tools for the reader: few, consolidated, namespaced, concise, with errors that
+      teach.
+    \item MCP standardizes the connection: host $\to$ clients $\to$ servers over JSON-RPC;
+      stdio or Streamable HTTP.
+    \item Servers offer tools, resources and prompts; clients offer sampling, roots and
+      elicitation.
+    \item Remote servers use OAuth 2.1 as resource servers; never pass tokens through.
+    \item Every tool costs context on every request: measure it and load on demand.
+  \end{itemize}
+  \keyidea{Next class: the context window as an engineering resource --- memory files, skills,
+  hooks, compaction and subagents.}
+\end{frame}
+
+\end{document}
