@@ -1,0 +1,363 @@
+Class 04. Tool Use and the Model Context Protocol. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 04 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class four, "Tool Use and the Model Context Protocol", and the unit rules file for unit four. Code, command lines and JSON messages are never read aloud character by character. You will hear what each one does, in order, and the trap that breaks it. Tables become spoken lists.
+
+There are eight main parts. One, where this class sits, goals and motivation. Two, tool design for agents. Three, the MCP architecture and its primitives. Four, the wire protocol. Five, building a server in Python and in C sharp. Six, running servers in Claude Code. Seven, transports, authorization and the context cost of tools. Eight, choosing between an MCP server, a command-line tool and a skill, and the design-pattern view. Then the support parts: pitfalls, a key-rules sheet, implementation routines, reading route and lab, self-test, glossary, and the topic in five lines.
+
+Part one. Where this class sits, the goals, and the motivation.
+
+Class 03 built the agent loop and four hand-written tools. This class treats tools as a designed product, with names, schemas, outputs, errors and token cost, and introduces the Model Context Protocol, MCP, which lets any agent use them. Class 05 comes next: context engineering and agent-ready repositories.
+
+The model course is Stanford CS146S. Fall 2025, week two: "Building a custom MCP server", and its week three assignment, "Build a Custom MCP Server". Fall 2026, week two: a full introduction to MCP and tool calling, with tool design for agent ergonomics. And Fall 2026, weeks three and four: the skills versus MCP debate.
+
+The key idea: a tool is a prompt the model reads on every request, plus a program whose output the model reads after every call. Design both halves.
+
+The learning goals, merged. One, design a tool for an agent: consolidation, name, description, input schema, output shape, error messages, and its token cost. Two, explain MCP's architecture, host, client and server, with its data layer and transport layer. Three, name the MCP primitives, tools, resources and prompts on the server side, sampling, roots and elicitation on the client side, and say who controls each. Four, build an MCP server in Python and in C sharp that wraps a real API, and connect it to a coding agent. Five, secure a remote server, with OAuth 2.1 roles and no token passthrough, and a local one. Six, measure the context a toolset consumes, definitions plus typical outputs, and cut it without losing task success. Seven, decide between an MCP server, a command-line tool the agent calls through bash, and a skill.
+
+Tool calling, the basic mechanism, from the unit rules. The model receives tool definitions: a name, a description, and a JSON Schema for the input. It emits a structured call; the host executes it and returns a result. The model never runs anything itself; the host is the security boundary. And tool definitions are part of the prompt prefix, paid for on every turn.
+
+The motivation: why a protocol. The deck draws two pictures. On the left, three agents, A, B and C, each wired directly to four services: GitHub, Jira, a database, and docs. Every agent connects to every service, so there are N times M custom integrations, here three times four, twelve. On the right, the same agents and services, but every line goes through one MCP bar in the middle. Now there are N plus M implementations, three plus four, seven.
+
+MCP is an open protocol, built on JSON-RPC 2.0 messages, for exposing tools, data and prompts to LLM applications. Claude Code, IDE agents and many other hosts speak it. Write the GitHub integration once, and every compliant agent can use it.
+
+Recap of part one. A tool has two halves, the definition read every request and the output read every call. MCP turns N times M integrations into N plus M.
+
+Checklist for part one. You should be able to explain why a protocol reduces integration work, and say who executes a tool call and why that makes the host the security boundary.
+
+Part two. Tool design for agents.
+
+The principles come from Anthropic's 2025 essay "Writing effective tools for agents", and from Reilly Wood's essay "APIs don't make good MCP tools". Seven of them.
+
+One. Choose tools; do not mirror the API. One schedule meeting tool, taking attendees and the rest, beats three tools, list users, list events and create event. Fewer calls, fewer tokens, fewer chances to go wrong. An API is designed for programs that know what they want; an agent needs tools that match its tasks.
+
+Two. Namespace related tools, for example issues search and issues get, or github search issues, so the model can tell them apart among many servers and selection is unambiguous.
+
+Three. Return meaningful context: names and short human-readable summaries rather than opaque UUIDs only. Offer a response format parameter, concise or detailed, when both are needed.
+
+Four. Be token-efficient: paginate, filter and truncate with sensible defaults, and say in the output that results were truncated and how to get more.
+
+Five. Errors that teach. Compare "400 Bad Request" with this: "date must be ISO-8601, for example 2026-12-11; got 12 slash 11". The second lets the model recover; a stack trace does not.
+
+Six. Descriptions are prompts, or in the rules' words, onboarding docs. Write them as for a new colleague: what the tool does, when to use it, when not to use it, what the parameters mean, units, formats, limits, and examples.
+
+Seven. Evaluate tools with realistic multi-step tasks and read the transcripts. Iterate on descriptions like code; Unit 11 covers evaluation.
+
+Worked example: an API wrapper versus an agent tool.
+
+On the left, the version that mirrors the REST API: a get issues tool with nine parameters, owner, repo, state, labels, sort, direction, since, per page, and page. It returns 100 raw JSON objects of about 60 fields each, full of user ids, node ids and URLs. Nine knobs to guess, and an output dominated by fields the task never reads.
+
+On the right, the version designed for the agent: issues search, with three parameters. A query string; a state that is either open or closed, defaulting to open; and a limit defaulting to 10. It returns one line per hit, for example: issue 412, "Client timeout on retry", label bug, updated 2026-11-30. And at the end a hint: "10 of 37 shown; refine query or raise limit". A separate issues get tool, taking an id, gives the detail.
+
+The key idea, from Wood: APIs are built for programs that already know what they want; tools are for a reader that pays per token and must decide.
+
+Recap of part two. Few task-shaped tools, namespaced, with concise meaningful outputs, truncation with a hint, teaching errors, and descriptions written for a new colleague. Then evaluate on tasks.
+
+Checklist for part two. You should be able to explain why a one-to-one mapping of REST endpoints to tools is usually a bad toolset, and give a better shape. You should be able to say why one consolidated tool and three fine-grained tools differ in reliability and cost. You should be able to rewrite the error "invalid input" for a create issue tool taking a title and labels so an agent can recover.
+
+Part three. The MCP architecture and its primitives.
+
+The deck draws a large box labelled Host, meaning Claude Code, an IDE, or an application. Inside it sits the LLM with its agent loop, and next to it three clients, client one, two and three. Outside the host are three servers. Client one connects to a git server, a local process, over stdio. Client two connects to a database server, also a local process, over stdio. Client three connects to an issue tracker server, a remote service, over Streamable HTTP with OAuth, drawn in the warning colour.
+
+Two facts. The host creates one client per server, and each client holds a one-to-one, stateful connection. And there are two layers. The data layer is JSON-RPC 2.0, carrying the lifecycle, capability negotiation and the primitives. The transport layer is either stdio or Streamable HTTP.
+
+The lifecycle, from the rules: initialize, which includes capability negotiation; then operation; then shutdown.
+
+The primitives and who controls them. The deck's table has four columns: primitive, offered by, controlled by, and an example. Six rows, three on each side.
+
+Tools: offered by the server, controlled by the model. Examples: issues search, run query.
+
+Resources: offered by the server, controlled by the application. Data the application can attach as context, addressed by a URI. Examples: file contents, a schema, or an issues URI for issue 412.
+
+Prompts: offered by the server, controlled by the user. User-invoked templates, for example a "triage this issue" template exposed as a slash command.
+
+Now the client side.
+
+Sampling: offered by the client; the server asks the host's LLM. Example: a server that needs a summary but has no API key of its own.
+
+Roots: offered by the client, controlled by the user or host. They say which directories the server may touch.
+
+Elicitation: offered by the client; the server asks the user a question. Example: "which environment: staging or prod?"
+
+Two notes. Discovery is dynamic: there are tools list, resources list and prompts list methods, and servers can send a list-changed notification. And only tools are invoked by the model on its own; resources and prompts are surfaced by the host or the user. That matters for safety: the model can trigger tools, so tools are where approvals and least privilege must live.
+
+Recap of part three. Host, one client per server, servers. JSON-RPC over stdio or Streamable HTTP. Servers offer tools for the model, resources for the application, prompts for the user. Clients offer sampling, roots and elicitation.
+
+Checklist for part three. You should be able to name the three server primitives and say who decides when each is used, and the three client features and what each is for.
+
+Part four. The wire: lifecycle and a tool call.
+
+The deck shows a transcript of JSON-RPC messages. Here it is in order.
+
+Message one, client to server: method initialize, id 1. The parameters carry the protocol version, the client's capabilities, here elicitation, and client info: name my-agent, version 0.1.
+
+Message two, server to client: the result for id 1, with the protocol version, the server's capabilities, here tools with list-changed set to true, and server info with the name issues.
+
+Message three, client to server: a notification called initialized, with no id, because notifications get no reply.
+
+Message four, client to server: id 2, method tools list.
+
+Message five, server to client: the result for id 2, a list of tools. One entry: name issues search, a description beginning "Search issues by text", and an input schema of type object.
+
+Message six, client to server: id 3, method tools call, with the tool name issues search and arguments query "timeout" and limit 5.
+
+Message seven, server to client: the result for id 3, with content holding one text block, "issue 412, Client timeout on retry, bug", and is error false.
+
+The lesson under the transcript: tool failures are results with is error set to true, and the model sees them. Protocol failures are JSON-RPC error objects, and the client sees them.
+
+Recap of part four. Initialize, initialized, tools list, tools call. Tool failures go to the model; protocol failures go to the client.
+
+Checklist for part four. You should be able to list the four steps of a session up to the first tool call, and distinguish a tool failure from a protocol failure.
+
+Part five. Building a server, in Python and in C sharp.
+
+Python, with the official SDK, the mcp package and its MCPServer class, which version one of the package called FastMCP. The order of operations. Create an MCPServer named issues. Decorate a function as a tool: issues search, taking a query string, a state restricted by a Literal type to open or closed and defaulting to open, and a limit defaulting to 10, returning a string. Its docstring says: search issues by words in title or body; returns one line per issue, id, title, label, updated; use issues get with an id for the full text. The body searches a store, formats the first limit hits as one line each, with the update date as year, month and day, and, if there were more hits than the limit, appends a line saying how many of how many were shown and to refine the query or raise the limit. Finally, when run as a script, call run, which uses stdio by default; passing the streamable-http transport serves it over HTTP instead.
+
+The key point: the schema is generated from the type hints, and the docstring becomes the description the model reads.
+
+The unit rules give a second Python example, a weather server, showing every design principle at once. A weather forecast tool takes a city and a number of days, defaulting to 3. Its docstring says what it is for, gives the parameters with an example city, Lisbon, and a range of 1 to 7, and describes the return: one line per day with date, minimum and maximum in Celsius, and precipitation chance. The body first validates the range and, if out of range, returns an error that names the bad value and says to retry with a value in range. Then it calls the API with the city and days, a bearer token read from an environment variable, and a 10-second timeout. On a 404 it returns an error saying the city is unknown and to try the English name or add the country. Otherwise it raises on other HTTP errors and returns one formatted line per day. The trap the example avoids: returning raw JSON, or an error with no hint.
+
+C sharp, with the official SDK, the ModelContextProtocol NuGet package. The order. Create a host application builder. Register an issue store as a singleton service. Add the MCP server, with the stdio server transport, and with tools discovered from the assembly. Build and run. Then a static class marked as an MCP server tool type holds a static method, IssuesSearch, marked as an MCP server tool with the description "Search issues by words in title or body. One line per issue." It takes the store, injected, a query described as "words to match", and a limit defaulting to 10, and returns the store's search results as lines.
+
+The note: over stdio, log to standard error, because standard output carries only protocol messages.
+
+Recap of part five. In both SDKs, the type signature becomes the schema and the description attribute or docstring becomes the prompt. Validate inputs, return teaching errors, shape the output, and never print to standard output in a stdio server.
+
+Checklist for part five. You should be able to describe the Python server in five steps and the C sharp one in four, and say where the description comes from in each.
+
+Part six. Running servers in Claude Code.
+
+The commands are as printed by the claude mcp help output on the version installed in December 2026. Re-check the help on yours.
+
+Adding and scoping. Three commands, described.
+
+First, a local server over stdio. Run claude mcp add, give the server a name such as issues, pass an environment variable with the e flag, for example the issues token, then a double dash, then the command that starts the server, for example python server dot py. Claude Code starts the process and speaks JSON-RPC on its standard input and standard output.
+
+Second, a remote server over Streamable HTTP. Run claude mcp add with the transport flag set to http, a name such as tracker, and the server's URL. Either add a header flag with an Authorization bearer token, taken from an environment variable, or let the slash mcp command run the OAuth flow inside a session.
+
+Third, sharing with the team. Add the scope flag set to project, and the server is written to a dot mcp dot json file at the repository root.
+
+The scope table, three rows. Local: the default; you, in this project; use it for experiments and servers with personal credentials. Project: everyone, through the committed dot mcp dot json file; use it for servers the repository needs; each user approves the server on first use. User: you, in every project; use it for personal tools such as docs search or notes.
+
+The rule: secrets go in environment variables, never in dot mcp dot json.
+
+Inspecting and debugging. claude mcp list shows all configured servers, with a health check. claude mcp get, with a name, shows one server: its command or URL, scope and status. claude mcp remove, with a name, removes it, and takes a scope flag to remove from a specific scope. claude mcp reset-project-choices re-asks approval for the servers in dot mcp dot json. Inside a session, slash mcp shows status, tools, and the OAuth login for HTTP servers.
+
+To develop a server without any model in the loop, use the MCP Inspector, launched with npx on the model context protocol inspector package followed by the server command; or the mcp dev command from the Python SDK's command-line extra. The Inspector lists tools and lets you call them by hand before any model sees them.
+
+The debug order: Inspector first. Does tools list show the tool? Does a hand call return what you expect? Then the agent. And if it works in the Inspector but hangs in the agent, look for a print to standard output in a stdio server. That is the first thing to check.
+
+Per-run configurations. The deck shows a JSON file called ci-mcp dot json, with an mcp servers object holding one server, db, whose command is python, whose argument is the db server script in the tools folder, and whose environment passes the database URL through from an environment variable. Then a headless command: claude with the p flag and the prompt "Add the missing index; run tests", the mcp-config flag pointing to that file, the strict-mcp-config flag, and an allowed-tools flag listing Read, Edit and the db MCP server.
+
+What the flags do. mcp-config loads servers from JSON files or strings for this run. strict-mcp-config ignores every other MCP configuration, user, project and local. Use them for headless and CI runs, and to give each parallel agent or worktree session its own small toolset, which is Class 06.
+
+And the rule: pick few. Each connected server's tool definitions are standing context on every turn. Connect what the task needs, for example GitHub, a database, docs search, or browser automation for UI work, not every server you own. Disable the rest per project.
+
+Recap of part six. Add with a scope, keep secrets in the environment, inspect with list and get, debug in the Inspector first, and give headless runs a strict, small config.
+
+Checklist for part six. You should be able to say which scope to use for a server the whole team needs, where its config lives, and where its token goes. You should be able to say the first thing to check when a stdio server works in the Inspector but hangs in Claude Code.
+
+Part seven. Transports, authorization, and the context cost of tools.
+
+The stdio transport. The host launches the server as a subprocess, and messages travel on standard input and standard output. It runs with the user's privileges, and credentials come from the environment. There is no network surface, but there is full local access.
+
+The Streamable HTTP transport. One HTTP endpoint; the client POSTs messages, and the server may stream responses using server-sent events. There is a session id header. Validate the Origin header, and bind to localhost when running locally.
+
+Authorization, for HTTP transports, is based on OAuth 2.1. Four points. One, the MCP server is a resource server; tokens come from an authorization server that it advertises, through protected-resource metadata. Two, clients request tokens for that specific server, using resource indicators, and servers must reject tokens not issued for them. Three, no token passthrough: never forward the client's token to an upstream API; use the server's own credentials for upstream calls. The attack this prevents is a confused deputy: a token meant for your MCP server being replayed against another service, bypassing that service's own checks and audit. Four, scope tools to least privilege, read-only by default.
+
+The security preview from the rules, for Unit 10: an MCP server is code you run with your privileges; tool descriptions and tool outputs are untrusted text that can carry prompt injection; remote servers need authentication and least privilege; and pin the versions of third-party servers.
+
+The context cost of tools. Every tool definition, name, description and schema, is sent on every request. Ten servers times fifteen tools is a large, fixed tax before the task starts. Tool outputs are often the biggest item in a long session, as Class 05 shows.
+
+How to measure: call count tokens with and without the tools array, and log the token size of each tool result. The rules show it as a single call: count tokens with the model, the tools, and a one-word user message, and read the input tokens. Definitions are input tokens on every turn.
+
+How to reduce. Fewer, consolidated tools, with shorter but precise descriptions. Concise default responses, pagination and server-side filtering. Load tools on demand: tool search or deferred loading in the Claude API, and enable only the servers a project needs. And code execution with MCP.
+
+Code execution with MCP, from the Anthropic engineering post. Present tools as a code API on a filesystem that the agent discovers on demand and calls from code inside a sandbox. Definitions load only when needed, and large intermediate results are filtered in code and stay in the execution environment instead of passing through the context. This is progressive disclosure, Unit 05, applied to tools.
+
+Also from the rules: changing the tool list mid-conversation invalidates the prompt cache, as the context rules file says in its rule fifteen.
+
+Recap of part seven. stdio means local privileges and no network surface. HTTP means OAuth 2.1, audience-bound tokens, and no passthrough. Every tool costs context on every request: measure it, consolidate, and load on demand.
+
+Checklist for part seven. You should be able to name the two transports and the security difference between them. You should be able to explain no token passthrough and the attack it prevents. You should be able to say how you would measure the context cost of an MCP server before adopting it, and how presenting tools as code APIs reduces context use.
+
+Part eight. MCP server, command-line tool, or skill? And the design-pattern view.
+
+The deck's table has three columns: option, choose when, and cost or risk. Three rows.
+
+A command-line tool via bash. Choose it when a good one exists, such as git, gh or dotnet, and the model knows it from training. Cost: zero integration and zero standing context, and it is composable with pipes; but its output may be verbose, and it needs a shell and good help text.
+
+An MCP server. Choose it for authentication, remote services, structured results, or when several hosts must share it; and for exposing data that needs credentials the agent should not see. Cost: definitions in every request, and a server to run and secure.
+
+A skill. Choose it when the gap is know-how, a procedure, conventions, or scripts, not access. A skill is a folder with a SKILL dot md instruction file and scripts. Cost: only its name and description are loaded up front; the body loads on demand, which is Class 05.
+
+CS146S Fall 2026 weeks three and four debate this directly, reading both sides, including the essay "I Still Prefer MCP Over Skills". The rule of thumb: access means MCP or a command-line tool; procedure means a skill.
+
+The design-pattern view, from Gamma, Helm, Johnson and Vlissides, Design Patterns. Four patterns.
+
+Adapter, from chapter four, structural patterns: convert an existing interface, such as REST or an SDK, into the one the client expects, a tool schema and a line-oriented result.
+
+Facade, also chapter four: one simple entry point over a subsystem, such as schedule meeting over the calendar, the directory and the rooms.
+
+Proxy, also chapter four: control access to the real object, with authentication, rate limits, redaction and audit logs in the MCP server. An MCP server that adds auth and logging in front of an API is a Proxy.
+
+Command, from chapter five, behavioral patterns: a request as an object. A tool use block is a serialized command that you can log, queue, approve, replay or undo.
+
+The key idea: thirty-year-old vocabulary describes the new layer well. Name the pattern, and you inherit its known trade-offs.
+
+Recap of part eight. Access goes to MCP or a command-line tool; procedure goes to a skill. Tools are adapters and facades; servers are proxies; calls are commands.
+
+Checklist for part eight. You should be able to give one capability you would ship as a command-line tool, one as an MCP server and one as a skill, and say when you would ship a command-line tool plus a skill instead of a server. You should be able to name the pattern for an MCP server that adds auth and audit logging.
+
+Support part one. Pitfalls.
+
+The error is printing to standard output in a stdio server. The client reads it as a protocol message and the connection breaks. The correction: log to standard error.
+
+The error is trusting servers you did not write. Tool descriptions and tool outputs are model input, and a malicious server can inject instructions; this is called tool poisoning. The correction: pin versions, review, and use least privilege. Class 10 covers this.
+
+The error is returning raw API JSON, whole payloads when the agent needs three fields. The correction: shape the result for the reader that pays per token.
+
+The error is exposing destructive tools, such as delete tools or deploy, without an approval step in the host. The correction: require approval.
+
+The error is wrapping every REST endpoint as a tool: dozens of definitions, poor selection, high cost. The correction: few task-shaped tools.
+
+The error is errors that say "400 Bad Request" with no field name or example. The correction: name the field and give a valid example.
+
+The error is vague descriptions, such as "gets data", that make the model guess when to call the tool. The correction: write the description as onboarding docs.
+
+The error is changing the tool list mid-conversation, which invalidates the prompt cache. The correction: keep the list stable for the session.
+
+The error is shipping a remote server without auth, or with one all-powerful token. The correction: OAuth, audience-bound tokens, least privilege.
+
+The error is measuring success by "the tool works when I call it". The correction: measure whether the agent picks and uses it correctly on a task set.
+
+Support part two. Key-rules sheet, for recall.
+
+Pause after each heading.
+
+Integration count. Pause. Without a protocol, N times M; with MCP, N plus M.
+
+Server primitives and control. Pause. Tools, the model; resources, the application; prompts, the user.
+
+Client features. Pause. Sampling, roots, elicitation.
+
+The session. Pause. Initialize, initialized notification, tools list, tools call.
+
+Failure kinds. Pause. Tool failure, a result with is error, seen by the model; protocol failure, a JSON-RPC error, seen by the client.
+
+Scopes. Pause. Local, you in this project; project, the team through dot mcp dot json; user, you everywhere. Secrets in environment variables.
+
+Authorization. Pause. OAuth 2.1, server as resource server, tokens bound to the server, no passthrough, least privilege.
+
+Choice. Pause. Access, MCP or command-line tool; procedure, skill.
+
+Patterns. Pause. Adapter, Facade, Proxy, Command.
+
+Support part three. Implementation routines, described.
+
+Routine one, an MCPServer tool: type-hinted parameters with defaults and a Literal for enumerations, a docstring written as onboarding, input validation that returns a teaching error, a call to the backend with credentials from the environment and a timeout, specific handling of not-found, and a line-per-item result with a "shown N of M" hint. Trap: printing to standard output.
+
+Routine two, the C sharp server: host builder, register services, add the MCP server with stdio transport and assembly-scanned tools, run; tools are static methods with description attributes. Trap: console logging to standard output.
+
+Routine three, measuring standing cost: count tokens with the tools array and without it, and subtract; log the size of every tool result per task. Trap: estimating with another vendor's tokenizer.
+
+Routine four, a per-run config: a JSON file listing only the servers the run needs, loaded with mcp-config and strict-mcp-config, plus an allowed-tools list. Trap: forgetting strict mode, so every user and project server loads too.
+
+Routine five, debugging: Inspector first, then the agent.
+
+Support part four. Reading route and lab.
+
+Core: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter five, "Enabling Tool Use and Planning in Agents", the sections on understanding tool use and on integrating tool use and planning. Supporting: Gamma, Helm, Johnson and Vlissides, Design Patterns, chapter four, "Structural Patterns", for Adapter, Facade and Proxy, and chapter five, "Behavioral Patterns", for Command.
+
+Specifications, docs and essays: the MCP specification; the MCP introduction; the MCP reference servers repository; Anthropic, "Writing effective tools for agents"; Anthropic, "Code execution with MCP"; Wood, "APIs don't make good MCP tools"; and the Claude Code documentation page on MCP. The rules also list Cloudflare's guide to MCP server authentication, the MCP Registry preview post, and Cloudflare's "Enterprise MCP". Links are in the deck and the rules file.
+
+The lab is lab 04, tool-use-mcp, the CS146S assignment "Build a Custom MCP Server", from the week three assignment file. Four steps. One, wrap a real API, for example a public issue tracker or a weather service, as an MCP server in Python or C sharp, with authentication: environment credentials for stdio, OAuth for HTTP. Two, write ten realistic tasks, and run them through a coding agent with your server attached. Three, measure the tokens used by your tool definitions and by tool outputs, per task. Four, redesign the tools to cut that by 50 per cent without losing task success.
+
+The measurable output: tokens, definitions plus outputs, before versus after, and task success out of ten before versus after. Commit transcripts and a 300-word reflection written without AI.
+
+Support part five. Self-test.
+
+Question one. Why do one consolidated tool and three fine-grained tools differ in reliability and cost? Why is a one-to-one mapping of REST endpoints usually bad? Pause.
+
+Question two. Who controls tools, resources and prompts in MCP, and why does that matter for safety? Pause.
+
+Question three. What happens if a stdio server writes a debug line to standard output? Pause.
+
+Question four. Name the two standard transports and the security difference between them. Pause.
+
+Question five. Explain "no token passthrough" and the attack it prevents. Pause.
+
+Question six. How would you measure the context cost of an MCP server before adopting it? Pause.
+
+Question seven. How does presenting tools as code APIs reduce context use? Pause.
+
+Question eight. Give one capability you would ship as a command-line tool, one as an MCP server, and one as a skill. When would you ship a command-line tool plus a skill instead of a server? Pause.
+
+Question nine. Which Gang-of-Four pattern describes an MCP server that adds auth and audit logging in front of an API? Pause.
+
+Question ten. Rewrite the error "invalid input" for a create issue tool, with a title and labels, so an agent can recover. Pause.
+
+Question eleven. Which scope do you use for a server the whole team needs, where does its config live, and where does its token go? Pause.
+
+Question twelve. Your stdio server works in the Inspector but hangs in Claude Code. What is the first thing to check in its code? Pause.
+
+Support part six. Glossary.
+
+Tool definition: a name, a description and a JSON Schema for the input, sent on every request.
+
+Host: the application running the model and the agent loop, such as Claude Code or an IDE.
+
+Client: the connector the host creates for one server, holding one stateful connection.
+
+Server: a program exposing tools, resources and prompts over MCP.
+
+JSON-RPC 2.0: the request, response and notification message format MCP uses.
+
+Tool, as an MCP primitive: a model-invoked action.
+
+Resource: data the application can attach as context, addressed by a URI.
+
+Prompt, as an MCP primitive: a user-invoked template, often a slash command.
+
+Sampling: a server asking the host's model for a completion.
+
+Roots: the directories a server is allowed to touch.
+
+Elicitation: a server asking the user a question through the client.
+
+stdio transport: a local subprocess speaking on standard input and output, with the user's privileges.
+
+Streamable HTTP: a single HTTP endpoint for remote servers, optionally streaming responses.
+
+Resource server: the OAuth role of an MCP server that accepts tokens issued for it.
+
+Token passthrough: forwarding a client's token to an upstream API, which is forbidden.
+
+Tool poisoning: malicious instructions hidden in tool descriptions or outputs.
+
+MCP Inspector: a tool to list and call a server's tools by hand.
+
+Project scope: a server shared through the committed dot mcp dot json file.
+
+Strict MCP config: a flag that loads only the servers named for this run.
+
+Code execution with MCP: presenting tools as code the agent calls from a sandbox, so data stays out of the context.
+
+Skill: a folder of instructions and scripts loaded on demand.
+
+Adapter, Facade, Proxy, Command: the design patterns for a tool, a consolidated tool, a guarded server, and a call as data.
+
+Support part seven. The whole topic in five lines.
+
+One. Design tools for the reader: few, consolidated, namespaced, concise, with errors that teach.
+
+Two. MCP standardizes the connection: host to clients to servers over JSON-RPC, on stdio or Streamable HTTP.
+
+Three. Servers offer tools, resources and prompts; clients offer sampling, roots and elicitation.
+
+Four. Remote servers use OAuth 2.1 as resource servers; never pass tokens through.
+
+Five. Every tool costs context on every request: measure it, and load on demand.
+
+Next class: the context window as an engineering resource, with memory files, skills, hooks, compaction and subagents.

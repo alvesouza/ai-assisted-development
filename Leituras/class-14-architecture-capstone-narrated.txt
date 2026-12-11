@@ -1,0 +1,261 @@
+Class 14. Architecture, the AI-Native Team and Capstone. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 14, the last class of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class fourteen, titled "Architecture, the AI-Native Team and Capstone", and the unit rules file for unit fourteen. Every table is turned into a spoken list, and code and record templates are never read aloud: you will hear what they contain, in order, and the trap that breaks them.
+
+The script has six main parts and then seven support parts. The main parts are: one, where this class sits, the goals, and what agents cannot decide for you; two, architectural thinking, characteristics and choosing a style; three, the trade-off analysis method and the worked trade-off on where the LLM call lives; four, Architecture Decision Records and keeping agents inside the architecture; five, the AI-native team, software taste, and the course in one loop; and six, the capstone brief, deliverables, weights and timeline. The support parts are: pitfalls, a key rules sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+
+A scope note. Ousterhout's A Philosophy of Software Design is not on disk; the course program file lists it among the missing books. And a note on weights: the deck and the rules file adapt the CS146S grading differently for the self-study capstone. You will hear both versions in part six.
+
+Part one. Where this sits, the learning goals, and what agents cannot decide for you.
+
+Before this class comes Class 13, delivery, operations and measuring impact. After it comes the capstone: the project, the open-source contribution, and the handbook chapter. The model course is Stanford CS146S: Fall 2026 week ten, "The AI-Native Team plus The Future", covering MCP portals, LLM gateways, model routing and cost, org-wide adoption, and software taste and human judgement; and Fall 2025 week ten, "What's Next for AI Software Engineering". The capstone is modelled on CS146S grading, with a final project and an open-source contribution, and on Brown's course-design language, the "handbook chapter", from Brown CSCI 1970KF and 2953A. The self-check list is the 13 topics of Brown CSCI 2953A, "Engineering Complex Systems with Generative AI".
+
+The learning goals. One, explain why architecture is trade-off analysis that an agent cannot do without your context. Two, identify the few architecture characteristics that matter for a system, and choose a style. Three, run a structured trade-off analysis for your own context, instead of copying a "best practice", and record the decision as an ADR. Four, use ADRs, fitness functions and repository context to keep agents inside the architecture. Five, describe what an AI-native team adds, gateways, routing, cost control and shared context, and, from the rules file, what it does not change: ownership, judgment and accountability. Six, plan, build, deliver and defend the capstone end to end: project, open-source contribution, handbook chapter.
+
+What agents cannot decide for you. Fundamentals of Software Architecture states two laws. The First Law: everything in software architecture is a trade-off. The Second Law: why is more important than how. A trade-off is only decidable with context: business drivers, team skills, budget, regulation, existing systems, and the time horizon. Most of that is not in the repository.
+
+Agents will happily produce a confident "best practice" answer. Software Architecture: The Hard Parts, chapter one, is titled "What Happens When There Are No 'Best Practices'?", and architecture decisions are exactly that case: there are no best practices for unique problems, only least-worst combinations of trade-offs. An agent is useful as an analyst: list options, find precedents, argue the opposing side, and draft the ADR. The decision and the accountability stay with you. The rules file puts it this way: an agent can list options and draft code for each; it does not own the business drivers or the consequences.
+
+Recap of part one. Two laws: everything is a trade-off, and why beats how. The context that decides trade-offs is mostly outside the repository, so the agent analyses and you decide.
+
+Checklist for part one. You should be able to state both laws and give an AI-related example of each.
+
+Part two. Architectural thinking, characteristics, and choosing a style.
+
+Architectural thinking, from Fundamentals of Software Architecture, chapter two: architecture versus design, which is a spectrum; technical breadth over depth; analysing trade-offs; understanding business drivers; and balancing architecture with hands-on coding.
+
+Architecture characteristics, chapters four and five: the "-ilities" the system must support, in three groups. Operational: availability, performance, scalability, recoverability. Structural: maintainability, extensibility, testability, deployability. Cross-cutting: security, privacy, accessibility, legal.
+
+Pick the few that drive the design; supporting all of them is impossible. The goal is the least worst architecture, not the best. And three new characteristics for AI-heavy systems: evaluability, meaning can we measure quality; cost predictability, meaning tokens per request; and the agent-readiness of the codebase, from Class 05.
+
+Choosing a style, chapter eighteen. The deck's table has three columns, the style, what it is strong at, and what it costs. Five rows.
+
+Layered or modular monolith: strong at simplicity, cost, and one deployment. Costs: scaling parts independently, and coupling creeps.
+
+Microkernel: strong at extensibility through plug-ins. Cost: the core API must stay stable.
+
+Service-based: strong at a pragmatic domain split, with a shared database possible. Costs: coarse services and database coupling.
+
+Event-driven: strong at responsiveness and decoupled reactions. Costs: error handling, observability, and ordering.
+
+Microservices: strong at independent deployment and scaling per service. Costs: operational complexity and distributed data.
+
+The chapter's decision criteria: the domain, the characteristics that matter, the data architecture, organisational factors, and team and process. The rules file gives the order: decide monolith versus distributed first, then where data lives, then synchronous versus asynchronous communication. Two agent points. Agents bias toward whatever pattern is common in their training data, so state the drivers in the prompt or spec. And agents work best inside clear module boundaries: a well-modularised monolith gives them small, coherent context.
+
+Recap of part two. Think in trade-offs and business drivers. Pick a few characteristics, including evaluability, cost predictability and agent-readiness. Compare styles by strengths and costs, and decide monolith or distributed, data, then communication.
+
+Checklist for part two. You should be able to name the three groups of characteristics with examples, the three AI-specific ones, and the strength and cost of each of the five styles.
+
+Part three. Build your own trade-off analysis, and the worked trade-off.
+
+The Hard Parts, chapter fifteen, gives a three-step method: one, find entangled dimensions; two, analyse coupling points; three, assess trade-offs.
+
+Techniques from the same chapter. Qualitative versus quantitative analysis: most architecture comparisons are qualitative, so say so, rather than inventing numbers. MECE lists: options that are mutually exclusive and collectively exhaustive. The "out-of-context" trap: a weighted score that ignores the one factor that dominates here. Model relevant domain cases; prefer the bottom line over overwhelming evidence; and avoid snake oil and evangelism. The rules file adds: use an agent to generate scenarios and counter-arguments, and keep the decision with a human.
+
+The pitfall: an agent asked "which is better?" falls straight into the out-of-context trap. Give it your drivers and ask for the trade-offs, not the winner.
+
+Worked trade-off: where does the LLM call live? The feature: summarise a support ticket when it is opened. The options are MECE: a synchronous call in the request path, or an asynchronous job after the ticket is saved. The deck compares them on five dimensions.
+
+First, user-visible latency. Synchronous: it adds LLM latency to every save. Asynchronous: none; the summary appears later.
+
+Second, failure isolation. Synchronous: a provider outage blocks ticket creation. Asynchronous: the ticket is saved, and the job retries.
+
+Third, cost control. Synchronous: hard to batch or rate-limit. Asynchronous: you can batch, throttle and prioritise.
+
+Fourth, freshness. Synchronous: the summary is available immediately. Asynchronous: it is seconds to minutes behind.
+
+Fifth, complexity. Synchronous: the lowest. Asynchronous: a queue, retries, and idempotency keys.
+
+The driver here is "never lose a ticket", and it dominates, so the answer is the async job. A different driver, such as an agent that needs the summary to route the ticket instantly, could flip it. And this analysis, not the conclusion, is what goes into the ADR.
+
+Recap of part three. Entangled dimensions, coupling points, trade-offs. Stay qualitative, keep options MECE, avoid the out-of-context trap. In the ticket example, failure isolation decides for the async job under a "never lose a ticket" driver.
+
+Checklist for part three. You should be able to walk the three-step method for one decision. You should be able to define the out-of-context trap and say why agents are prone to it. You should be able to redo the trade-off for a driver of "summary must exist before routing".
+
+Part four. Architecture Decision Records, and keeping agents inside the architecture.
+
+Fundamentals of Software Architecture, chapter nineteen. The basic structure of an ADR has seven sections. Title: short and numbered. Status: proposed, accepted, or superseded. Context: the forces and the options. Decision: affirmative, with the why. Consequences: good and bad. Compliance: how it will be checked. Notes: author, dates and history. The rules file calls the first five the core, with Compliance and Notes as the book's additions.
+
+The decision anti-patterns, three of them. Covering Your Assets: avoiding a decision for fear of being wrong. Groundhog Day: the same decision re-discussed because nobody recorded why. Email-Driven Architecture: decisions lost in threads. ADRs fix all three, and they are ideal agent context: short, stable, and explaining why. Keep ADRs in the repository so agents can read them: an ADR in context stops an agent from "helpfully" re-introducing a rejected option.
+
+The deck's example ADR, number seven: "Ticket summaries are generated asynchronously". Status: accepted, on the eleventh of December 2026. Context: ticket creation must not fail when the LLM provider is down. The options were, a, a synchronous call in the POST tickets endpoint, and, b, a job on a queue. The drivers: availability of ticket creation outranks summary freshness. Decision: option b. The POST tickets endpoint enqueues a SummariseTicket job with the ticket id and returns. The worker is idempotent on the ticket id and retries with backoff. Consequences, two good and two bad. Good: no LLM latency or outage on the write path, and batching and rate limits become possible. Bad: summaries lag by seconds, and there is a queue, retries and dead-letter handling to operate. Compliance: a fitness function fails the build if the Tickets dot Api project references the LLM client assembly, and a dashboard alert fires on a queue age greater than five minutes. Notes: it supersedes nothing; revisit it if routing needs summaries inline. The compliance line is the section that turns the decision into something CI can check.
+
+The rules file's template lives in the docs adr folder, one numbered file per decision. Its example, number one: "Use a modular monolith for the first release". Status: accepted, the eleventh of December 2026. Context: two developers plus agents, one deployable, and a latency target from section three of the spec. Decision: one dot NET solution, modules per bounded context, in-process calls. Consequences: simple deploys, with module boundaries enforced by an architecture test. Compliance: an ArchUnitNET test in CI fails on cross-module references.
+
+Keeping agents inside the architecture, five practices. Context: link ADRs from CLAUDE dot md or AGENTS dot md, as in Class 05, so the agent reads the why, not just the code. Enforcement: every ADR with a checkable rule gets a fitness function in CI, as in Class 08; prompts guide, builds enforce. Proposals: ask the agent to draft new ADRs with at least two options and an honest consequences list, and review them like code. Red-team your own decision: ask the agent to argue for the option you rejected, given your drivers. And drift detection: periodically ask an agent to list code that contradicts accepted ADRs, and treat the list as review input, not truth.
+
+Recap of part four. Seven ADR sections, with Compliance as the checkable one. Three anti-patterns that ADRs cure. ADRs in the repository, linked from the memory file, enforced by fitness functions, red-teamed by agents.
+
+Checklist for part four. You should be able to name the ADR sections and the three anti-patterns, and say how an ADR log prevents each and how each shows up with agents.
+
+Part five. The AI-native team, software taste, and the course in one loop.
+
+The AI-native team, five points. Platform pieces, from CS146S Fall 2026 week ten: LLM gateways, one place for keys, logging, quotas, policy and cost limits; model routing by task and cost, sending each task to the cheapest model that passes its eval, as in this repository's route skill and model-routing rules; MCP portals, a vetted catalogue of approved, audited tool servers; and shared skills and rules, meaning rule packs, CLAUDE dot md, AGENTS dot md and skills, versioned and reviewed like code. Cost is an engineering metric: tokens per merged PR, per feature, per team, next to the DORA metrics of Class 13, tracked per outcome, not per seat. Fundamentals of Software Architecture, chapter twenty-two, Making Teams Effective: the architect personalities, the control freak, the armchair architect and the effective architect; elastic leadership; and leveraging checklists, for code completion, unit and functional testing, and release. Checklists are natural agent hooks. The Pragmatic Programmer, section forty-one, Pragmatic Teams: no broken windows, boiled frogs, communicate, automate; and section forty-six, Pride and Prejudice: sign your work, including work an agent drafted, which with agents means owning every line you merge. And Accelerate, chapters seven to eleven: management, product development, sustainability, culture and leadership; lean management, small batches, customer feedback, sustainable work, generative culture and transformational leadership predict delivery and organizational performance. That is the system DORA 2025 says AI amplifies.
+
+The rules file's routing routine, in order. It takes a task kind, a results table mapping each configuration to its pass rate and cost per task, measured on that task kind's eval, and a floor of 0.9. Keep the configurations whose pass rate is at least the floor. If any remain, return the one with the lowest cost per task; otherwise return "escalate to human". The trap: routing without an eval, because then there is no pass rate to filter on.
+
+Software taste and human judgement. The deck has two columns. Delegate freely: boilerplate, glue code, and migrations with a recipe; test generation, after you audit it; codebase exploration and summaries; first drafts of docs, ADRs and PR descriptions; and triage of SAST findings and alerts. Keep: choosing the problem and saying no; trade-offs that depend on context outside the repository; accountability for what ships; judging when "passes tests" is not "correct"; and taste: simplicity, naming, the shape of an API. The rules file defines taste as knowing what to leave out, what is simple enough, and when generated code is "slop", as in Unit 08. SlopCodeBench examines how code quality degrades as agents extend their own code over many iterations, and whether AI spend turns into faster shipping is an empirical question, from Unit 13. Russell and Norvig, chapters twenty-six and twenty-seven, frame the longer view: what intelligent agents can and cannot be trusted with, and who is responsible.
+
+The key idea: the course's through-line is that agents raise the value of specification, verification and judgement. Every unit added one of those skills.
+
+The course in one loop. The deck draws six boxes around a circle with "one feature" at the centre. Spec and context: classes 01, 02 and 05. Agent loop and tools: classes 03, 04 and 06. Verify, with tests and review: classes 07, 08 and 09. Secure and evaluate: classes 10 and 11. Ship and measure: classes 12 and 13. Decide and own: class 14. Each capstone feature goes once around this loop.
+
+Recap of part five. Gateways, routing, portals and shared context, with cost per outcome. Delegate the drafting; keep the problem choice, the context trade-offs, accountability and taste. The loop runs spec, agent, verify, secure, ship, decide.
+
+Checklist for part five. You should be able to list three platform pieces of an AI-native team and the problem each solves, and say what must still be measured to route models.
+
+Part six. The capstone.
+
+The brief, in three parts. One, build a non-trivial project end to end with agents: a spec, ADRs, tests, evals, CI gates and a security review, in Python, C sharp, or both. Two, get one merged open-source contribution made with agent help; CS146S Fall 2026 gives open-source contributions 30 per cent of the grade. Three, write a "handbook chapter", Brown CSCI 2953A's term, on the workflows and failure modes you saw, drawn from your transcripts and journals. The standing rules, as in every lab: commit agent transcripts; write reflections without AI help; the agent's tests pass review before its code does; and you can defend every line.
+
+The rules file details the parts. The project: a written spec, from Unit 02; at least three ADRs; tests audited for weak assertions, with the mutation score reported, from Unit 07; an eval suite with error bars for any LLM feature, from Unit 11; CI gates for agent PRs, from Unit 13; and a threat model and SAST in CI, from Unit 10. The open-source contribution: one merged PR to a project you do not own, made with agent help, following the project's contribution rules and disclosing AI use where the project asks for it. Keep the transcript. The handbook chapter draws on your transcripts and the 300-word reflections written without AI help. The defence: present the project as in a code review, Brown CSCI 1970KF style, explaining any line the reviewer points at without the agent.
+
+Capstone deliverables and checks. The deck's table pairs each deliverable with a measurable check. Seven rows.
+
+Spec plus three or more ADRs: every ADR has a compliance line, and at least one is enforced by a fitness function.
+
+Tests: the suite is green in CI, and the mutation score on core modules is reported, as in Class 07.
+
+Eval suite: 20 or more tasks or cases, pass rates with 95 per cent confidence intervals, and cost per run, as in Class 11.
+
+CI pipeline: tests, lint, SAST and evals as required checks, with branch protection on, as in Class 13.
+
+Security review: a threat model with the lethal-trifecta analysis, and mitigations tested, as in Class 10.
+
+Open-source contribution: a link to the merged PR, the transcript, and what the maintainers changed.
+
+Handbook chapter: 3,000 to 5,000 words, with at least five failure modes backed by transcript evidence.
+
+The weights. CS146S Fall 2026 weights the final project 50 per cent, open-source contributions 30 per cent, weekly assignments 15 per cent, and participation 5 per cent. The deck's suggested adaptation: project 50 per cent, open-source contribution 30 per cent, handbook chapter 20 per cent. The rules file's adaptation: labs 01 to 13 stand in for the weekly assignments at 15 per cent, with the handbook chapter folded into them, and "participation" becomes the transcripts and journal kept through the course, at 5 per cent. Grade yourself with the rubrics in the assessment-style rules file, or ask a reviewer agent to grade and then audit it.
+
+The timeline: four weeks, self-paced. Week one: the proposal, the spec, ADRs one to three, and picking the open-source issue. Week two: a walking skeleton, CI gates, and the first evals. Week three: features, the security review, and the open-source PR submitted. Week four: the eval report with confidence intervals, the handbook chapter, and the final defence. Start the open-source contribution in week one, because maintainers' review time is outside your control. The final defence, Brown style: walk a reviewer through one PR, line by line, and through one ADR's trade-offs.
+
+Recap of part six. Project, open-source contribution, handbook chapter. Seven measurable checks. Fifty, thirty, and the rest split as each source says. Four weeks, starting the contribution first, ending with a line-by-line defence.
+
+Checklist for part six. You should be able to list the seven deliverables with their checks, both weight schemes, and the four weeks of the timeline.
+
+Support part one. Pitfalls.
+
+The error is asking an agent "which architecture is best" without your drivers, or letting it choose the architecture by default because its first draft runs. The correction: give the drivers and ask for trade-offs.
+
+The error is ADRs written after the fact to justify what the agent already built. The correction: write the ADR at decision time.
+
+The error is quantifying trade-offs with invented scores that look precise. The correction: say the comparison is qualitative.
+
+The error is rules in prompts with no fitness function behind them. The correction: enforce in the build.
+
+The error is adopting a gateway or routing without evals to tell which model passes which task. The correction: measure first.
+
+The error is a capstone that is a demo, with no evals, no CI gates and no threat model, or scope too large to test, evaluate and secure in time. The correction: scope it to what you can verify.
+
+The error is an open-source PR that is AI slop: unasked-for, unexplained, untested. The correction: read the project's contribution guide, and disclose AI use if the project asks.
+
+The error is counting a contribution that was closed, or never reviewed, as done. The correction: only a merged PR counts.
+
+The error is a handbook chapter of impressions. The correction: transcript evidence.
+
+Support part two. Key rules sheet.
+
+The two laws. Pause. Everything in software architecture is a trade-off; why is more important than how.
+
+The trade-off method. Pause. Find entangled dimensions, analyse coupling points, assess trade-offs.
+
+The ADR sections. Pause. Title, Status, Context, Decision, Consequences, Compliance, Notes.
+
+The anti-patterns. Pause. Covering Your Assets, Groundhog Day, Email-Driven Architecture.
+
+The routing rule. Pause. The cheapest configuration whose pass rate clears the floor, else escalate to a human.
+
+The capstone weights. Pause. Project 50, open source 30; the remainder 20 for the handbook in the deck, or 15 for labs and 5 for transcripts in the rules file.
+
+Support part three. Implementation routines, described.
+
+Routine one, the trade-off table: list MECE options, list dimensions, fill each cell qualitatively, name the dominant driver, and record the analysis in the ADR. Trap: a weighted score that hides the dominant factor.
+
+Routine two, an ADR with compliance: write the seven sections, and make the compliance line a fitness function that fails the build. Trap: a compliance line nothing runs.
+
+Routine three, the fitness function from the lab: implement the ADR's check in CI, plant a violation to confirm it fails, and confirm it passes on main. Trap: a check that never fails.
+
+Routine four, model routing: filter configurations by the pass-rate floor on the task's eval, pick the cheapest, else escalate. Trap: no eval.
+
+Support part four. Reading route and lab.
+
+Books. Richards and Ford, Fundamentals of Software Architecture, chapter two, Architectural Thinking; chapter eighteen, Choosing the Appropriate Architecture Style; chapter nineteen, Architecture Decisions; and chapter twenty-two, Making Teams Effective. Ford, Richards, Sadalage and Dehghani, Software Architecture: The Hard Parts, chapter one, "What Happens When There Are No 'Best Practices'?", and chapter fifteen, Build Your Own Trade-Off Analysis. Forsgren, Humble and Kim, Accelerate, chapters seven to eleven: Management Practices for Software; Product Development; Making Work Sustainable; Employee Satisfaction, Identity, and Engagement; and Leaders and Managers. Hunt and Thomas, The Pragmatic Programmer, first edition, chapter eight, section forty-one, Pragmatic Teams, and section forty-six, Pride and Prejudice. Russell and Norvig, Artificial Intelligence: A Modern Approach, third edition, chapter twenty-six, Philosophical Foundations, and chapter twenty-seven, AI: The Present and Future. Biswas and Talukdar, Building Agentic AI Systems, chapter eleven, Conclusion and Future Outlook.
+
+Web. The CS146S site with its Fall 2026 week ten readings; SlopCodeBench; "Does AI Spending Translate to Faster Shipping?"; the DORA 2025 report; and the Brown CSCI 2953A topic list.
+
+The lab is lab 14, architecture-capstone. Four tasks. One, write a trade-off analysis, with the Hard Parts chapter fifteen method, for one real decision in your capstone, and record it as ADR number one with a compliance line. Two, implement the ADR's compliance check as a fitness function in CI. Three, ask an agent to argue for the rejected option, and record whether it changed your view and why. Four, then run the capstone. The measurable output: the ADR merged; the fitness function fails on a planted violation and passes on main; and the capstone checks table complete. Deliverables: ADRs, the fitness function, the capstone repository, the open-source PR link, and the handbook chapter.
+
+Support part five. Self-test.
+
+Question one. State the two laws of software architecture from Fundamentals of Software Architecture and give an AI-related example of each. Pause.
+
+Question two. What is the "out-of-context" trap, and why are agents prone to it? Pause.
+
+Question three. Redo the sync-versus-async trade-off for a driver of "summary must exist before routing". Pause.
+
+Question four. Walk through the Hard Parts chapter fifteen trade-off method for one decision in your project. Pause.
+
+Question five. Name the ADR sections. Which one turns a decision into something CI can check? Why does an ADR help an agent? Pause.
+
+Question six. Which three ADR anti-patterns does chapter nineteen name, how does an ADR log prevent each, and how does each show up with agents? Pause.
+
+Question seven. List three platform pieces of an AI-native team and the problem each solves. What would an LLM gateway give your team, and what must still be measured to route models? Pause.
+
+Question eight. How would you show that AI spend improved delivery rather than activity? Pause.
+
+Question nine. What does "sign your work", from Pragmatic Programmer section forty-six, require when most lines were generated? Pause.
+
+Question ten. Which decisions in your capstone did you make, and which did the agent make without asking? Which parts of your own work would you never delegate to an agent, and why? Pause.
+
+Support part six. Glossary.
+
+Trade-off: a choice where gaining one characteristic costs another.
+
+Architecture characteristic: an "-ility" the system must support, operational, structural or cross-cutting.
+
+Least worst architecture: the best available balance of trade-offs, not a perfect design.
+
+Evaluability: whether the quality of an AI-heavy system can be measured.
+
+Agent-readiness: how well a codebase supports agents working in it.
+
+Modular monolith: one deployable split into well-bounded modules.
+
+Entangled dimensions: the concerns that cannot be decided independently.
+
+MECE: mutually exclusive and collectively exhaustive.
+
+Out-of-context trap: a weighted comparison that ignores the factor that dominates in your context.
+
+Architecture Decision Record: a short record of a decision with its context, why, consequences and compliance check.
+
+Compliance line: the ADR section stating how the decision will be checked, ideally by a fitness function.
+
+Groundhog Day: re-deciding a question because the reason was never recorded.
+
+LLM gateway: one place for keys, logging, quotas and cost limits.
+
+Model routing: sending each task to the cheapest model that passes its eval.
+
+MCP portal: a vetted catalogue of approved tool servers.
+
+Software taste: knowing what to leave out and what is simple enough.
+
+Handbook chapter: a write-up of observed workflows and failure modes, backed by transcripts.
+
+Support part seven. The whole topic in five lines.
+
+One. Architecture is trade-off analysis under context the agent does not have; agents are analysts, you decide.
+
+Two. Pick the few characteristics that matter; aim for the least worst architecture.
+
+Three. Run the Hard Parts trade-off method; record decisions as ADRs with compliance checks; enforce them with fitness functions.
+
+Four. AI-native teams add gateways, routing, cost tracking and shared context, on top of good delivery practice.
+
+Five. The capstone proves the whole loop: spec, build, verify, secure, evaluate, ship, measure, and defend.
+
+And the line the course ends on: agents make code cheap. Specification, verification and judgement are what remain scarce, and that is what this course trained.

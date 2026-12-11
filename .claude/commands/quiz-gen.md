@@ -17,6 +17,9 @@ Always ask about, at minimum:
 2. **Degree of math complexity / difficulty** — easy / medium / hard (see calibration in Step 4). This is the axis of how INTERTWINED topics are and how COMPLEX the math is.
 3. **Math-intensive ratio** — confirm the 30–45% split; for non-math topics, whether to include math-intensive questions at all (see Step 3). Do **not** ask whether to use numbers: math questions are always symbolic (see "Symbolic, not numerical" in Step 4).
 4. **Generation mode** — file-content / file-subject / topic-focused (see Step 1).
+5. **Foundations** — a dedicated *foundations quiz* or an *opening foundations block* (see
+   "Foundations first" in Step 4). Recommend the dedicated quiz when the quizzes directory has no
+   earlier quiz on this topic; otherwise recommend the opening block.
 
 Only after the user confirms (or overrides) these do you proceed to Step 1. The one exception: if the user explicitly says "use defaults" / "don't ask", honor that for this run. The default posture is always to ask.
 
@@ -68,6 +71,45 @@ Write questions in the MD format below. Follow these rules:
 - **Write quizzes in English** — question stems, options, explanations and the `quiz:` title. This overrides any project-level language default (e.g. a CLAUDE.md setting Portuguese for generated content); quizzes are the exception.
 - Keep technical terms in the form the course uses them; in a finance course they are usually already English (*stochastic discount factor*, *mean–variance frontier*, *security market line*).
 - Use another language only if the user asks for it explicitly for that quiz.
+
+**Foundations first (the first quizzes of every topic):**
+
+Applications come after the student can say what the model assumes and what "solved" means in
+it. So the **first quiz on a topic is a foundations quiz** (at least 70% of its questions), and
+**every later quiz opens with a foundations block** (`## foundations`, the first section, at least
+20% of the questions, never fewer than 2). Foundations questions test five things:
+
+1. **The solution concept, and why it is the right one.** Competitive equilibrium, Nash, subgame
+   perfection, Bayesian Nash, perfect Bayesian, rational-expectations pricing, no-arbitrage — what
+   each requires, and what goes wrong if the weaker one is used (a Nash equilibrium sustained by
+   a non-credible threat; a price that ignores what the action reveals).
+2. **The efficiency benchmark.** Pareto efficiency and its conditions, first-best vs second-best,
+   the welfare theorems and when they fail, whether the equilibrium found is efficient and who
+   bears the inefficiency.
+3. **The equilibrium conditions the solution must satisfy.** First-order conditions, market
+   clearing, competitive investors breaking even (zero expected profit), participation (IR) and
+   incentive-compatibility (IC) constraints, limited liability, belief consistency and sequential
+   rationality, no-arbitrage.
+4. **The assumptions that make the model solvable, and what each one buys.** Who knows what and
+   when (information structure, timing of moves), common knowledge, rationality, risk neutrality,
+   commitment, verifiability/contractibility, competitive vs monopolistic supply of capital. Ask
+   what changes when one is relaxed.
+5. **How agents price or value claims inside the model.** Canonical case: outside investors buy
+   new equity in a firm that may take a project. They price the shares neither at the firm's
+   current (no-project) value nor at the value "as if the project were sure": competitive,
+   rational investors anticipate the decision the firm will take and break even given their
+   beliefs, so they pay the expected value of the claim *conditional on the firm's equilibrium
+   decision* — and, under asymmetric information, conditional on what the decision to issue
+   reveals (the pooling discount behind under-investment). Distractors are exactly those wrong
+   pricing rules: current value, value with the project for certain, value using insiders'
+   private information, value ignoring dilution.
+
+Each foundations explanation names the assumption or condition at work and says what breaks if it
+is dropped. Outside economics and finance the same block tests the course's equivalent ground
+rules — the guarantees and assumptions of the model in use (the C abstract machine, a memory
+model's ordering guarantees, an algorithm's preconditions, an agent's tool contract) — before
+any application. Foundations questions count toward the conceptual share and may be symbolic
+(e.g. "which constraint binds", "what is the investors' break-even condition").
 
 **Distribution:**
 - 30-45% math-intensive (derivations, comparative statics, proofs) — if applicable

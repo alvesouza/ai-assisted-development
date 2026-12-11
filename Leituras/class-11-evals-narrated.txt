@@ -1,0 +1,275 @@
+Class 11. Evaluating Coding Agents and LLM Features. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 11 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class eleven, titled "Evaluating Coding Agents and LLM Features", and the unit rules file for unit eleven. Every formula is spoken in words, every table is turned into a spoken list, and code is never read aloud: you will hear what it does, in order, and the trap that breaks it.
+
+The script has six main parts and then seven support parts. The main parts are: one, where this class sits, the goals, and why "it seems better" is not an answer; two, the vocabulary and the anatomy of an eval harness; three, designing the task set and choosing graders; four, pass at k and pass to the k, with the estimators; five, error bars, the paired bootstrap, and LLM-as-a-judge; and six, reading benchmarks, the METR productivity trial, and evals in the development loop. The support parts are: pitfalls, a spoken formula sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+
+A note on notation. "pass at k" means at least one success in k tries. "pass to the k", written as pass with a superscript k, means all k tries succeed. Keep the two apart; they move in opposite directions.
+
+A scope note. Chip Huyen's AI Engineering is the best single book for this unit, but it is not on disk; the course program file lists it among the missing books.
+
+Part one. Where this sits, the learning goals, and the motivation.
+
+Before this class comes Class 10, security of AI code and agentic systems. After it comes Class 12, building LLM-powered applications. Stanford CS146S has no real evaluation methodology unit; this class fills that gap. The model lectures: Cornell CS 6158, Fall 2026, with its paper week "Evaluation of LLMs", covering emergent abilities, SWE-smith, SWE-EVO and ProgramBench, and SpecBench on reward hacking; Berkeley CS294 and 194-196, Agentic AI, Fall 2025, on agent evaluation, with SWE-bench Verified and "Adding Error Bars to Evals"; and, from Berkeley Fall 2024, Ben Mann on measuring agent capabilities. Class 07 used tests to verify one change. Here we use test suites to compare whole configurations: models, prompts, CLAUDE dot md files, tools.
+
+The learning goals. One, use the vocabulary of agent evals: task, trial, grader, transcript, outcome, harness. Two, build a task suite from real failures, with hidden tests and isolated environments. Three, compute pass at k with the unbiased estimator, and pass to the k, and say which one a product needs; the rules file adds cost per solved task and latency. Four, put error bars on an eval result and compare two configurations with a paired test. Five, use LLM-as-judge with its known biases controlled and its agreement with humans measured. Six, read benchmarks, SWE-bench and SWE-bench Verified, and productivity studies such as METR critically, looking for contamination, task validity and scaffold effects, and separate measured productivity from perceived productivity.
+
+Why "it seems better" is not an answer. Four points. LLM output is stochastic: the same prompt passes on Monday and fails on Tuesday. Changes are everywhere: model versions, system prompts, tools, CLAUDE dot md, retrieval settings, and each can help one task and break another. Impressions are biased: in METR's 2025 randomized trial, developers believed AI had sped them up by 20 per cent, while measured completion time went up by 19 per cent. And an eval turns "seems better" into a number with an uncertainty, on tasks you care about, that you can rerun on every change.
+
+The rules file adds the method. Without an eval, every prompt, model or CLAUDE dot md change is judged by impressions on a few examples. Husain's loop: look at real traces, write failure-mode tests, unit-test-like assertions first, add model-graded evals, and iterate. Goodfellow chapter eleven says the same for machine learning: decide the metric and target first, establish a baseline, then instrument and debug.
+
+The key idea: evals are to LLM features what tests are to code: a regression net plus a specification of what "good" means.
+
+Recap of part one. Outputs are stochastic, changes are constant, and impressions mislead, so measure with a rerunnable number and an uncertainty.
+
+Checklist for part one. You should be able to quote the METR perception gap, 20 per cent believed speed-up against a 19 per cent measured slow-down, and state Husain's loop.
+
+Part two. Vocabulary, and the anatomy of an eval harness.
+
+The vocabulary comes from Anthropic's "Demystifying evals for AI agents". The deck has a two-column table; here are its seven rows.
+
+Task: one test, with defined inputs and success criteria. The rules file says a prompt plus a starting state.
+
+Trial: one attempt at a task. Run several, because outputs vary.
+
+Grader: logic that scores some aspect of a trial; a task can have several. It checks the outcome, and optionally the transcript.
+
+Transcript: the full record of a trial: outputs, tool calls, reasoning, and intermediate results, kept for diagnosis.
+
+Outcome: the final state of the environment. Did the file, the row or the pull request actually change, not did the agent say it did.
+
+Eval harness: runs tasks end to end. It provides tools, runs concurrently, records, grades and aggregates.
+
+Agent harness: the scaffold that turns a model into an agent. You always evaluate the model and the harness together.
+
+The rules file adds two rules: grade outcomes, not the exact path, and reset state between trials.
+
+The anatomy of a harness for coding agents. The deck draws a pipeline. A task suite, each task being an issue plus a repository at a given commit plus hidden tests, feeds a fresh container per trial. The container runs the agent harness, meaning the model plus its tools plus its configuration. That produces an outcome and a transcript, which go to the graders: code, model and human. The graders feed an aggregate of pass rates, confidence intervals, tokens, time and cost.
+
+Three rules come with it. Isolation: a clean environment per trial, so one run cannot leak state into the next. Hidden tests, copied in only after the agent stops: if the agent can see the grading tests, it can, and sometimes will, special-case them. And record cost and wall time alongside correctness: a configuration that is two points better at three times the tokens may be worse.
+
+Recap of part two. Task, trial, grader, transcript, outcome, eval harness, agent harness. Fresh container per trial, hidden tests added after the agent stops, and cost recorded beside correctness.
+
+Checklist for part two. You should be able to define task, trial, grader and outcome, and explain why you grade the outcome rather than the transcript's claims.
+
+Part three. Designing the task set, and graders.
+
+Designing the task set, six points. Start from real failures: Hamel Husain's "Your AI Product Needs Evals" says look at your data, do error analysis, then write tests for the failure modes you found. That post has three levels: one, unit tests or assertions; two, human and model evaluation; three, A B testing in production. Separate capability sets from regression sets: hard tasks you hope to pass someday, versus tasks that must never break. Cover languages, repository sizes, and task types: bug fix, feature, refactor, test-writing. Make success criteria unambiguous: if two experts would disagree on pass or fail, fix the task. And hold out a test split you never tune prompts against, as in Géron chapter two on test sets and Goodfellow chapter eleven on baselines and metrics.
+
+Graders: code, model, human. The deck's table has strengths and weaknesses for each.
+
+Code-based graders. Strengths: fast, cheap, objective, reproducible, easy to debug. Weaknesses: brittle to valid variations, little nuance, poor for subjective tasks. The rules file lists them: hidden unit tests, type checks, lint, exact or regex match. Prefer them whenever the outcome can be checked by a program.
+
+Model-based graders. Strengths: flexible, scalable, and able to handle open-ended output. Weaknesses: non-deterministic, more costly, and they must be calibrated against humans.
+
+Human graders. Strengths: the gold standard, and expert judgement. Weaknesses: slow, expensive, hard to scale. Use them to calibrate the others.
+
+These trade-offs are as listed in Anthropic's "Demystifying evals". For coding agents, prefer code graders on outcomes: hidden tests, type checks, lint, a diff-size limit. Use model graders for what code cannot check, such as readability, adherence to a style guide, or the quality of a PR description, and calibrate them on a human-labelled sample.
+
+Recap of part three. Build tasks from real failures, split capability from regression, cover the space, make pass and fail unambiguous, hold out a test split. Grade with code where you can, with calibrated models where you must, with humans to calibrate.
+
+Checklist for part three. You should be able to name Husain's three levels and give one strength and one weakness for each grader type.
+
+Part four. pass at k and pass to the k.
+
+pass at k: at least one success in k tries. From Chen and colleagues, 2021, the Codex and HumanEval paper, with 164 hand-written problems. Generate n samples per task, with n at least k, count the c correct ones, and use the unbiased estimator.
+
+Dictated: pass at k equals the expectation over tasks of, one minus the ratio of two binomial coefficients: n minus c choose k, divided by n choose k.
+
+The intuition: n minus c choose k, over n choose k, is the probability that a random subset of k samples contains no correct one. One minus that is the probability that at least one of the k passes.
+
+Do not estimate it as one minus, one minus p hat, to the power k, where p hat is c over n, and especially not from a single sample per task: that is biased and noisy. Use pass at k when one success is enough: a developer reads k candidates and keeps the good one. The rules file adds: pass at one measures reliability; pass at k measures capability with retries.
+
+pass to the k: all k tries succeed. Dictated: pass to the k equals the expectation over tasks of, c choose k, divided by n choose k. This is the estimator from the tau-bench paper. It measures consistency. It falls as k grows, while pass at k rises, and at k equal to one they coincide. The example from Anthropic's eval post: a per-trial success of 0.75 gives about 0.75 cubed, roughly 0.42, chance of passing all three trials. Use it when users see every run: a background agent opening PRs, or a customer-facing assistant.
+
+The deck plots both against k from one to five, for a per-trial success of 0.75. pass at k rises: 0.75, 0.9375, 0.984, 0.996, 0.999. pass to the k falls: 0.75, 0.5625, 0.4219, 0.3164, 0.2373.
+
+Worked code: the estimators. The pass at k function takes n, c and k. If n minus c is less than k, every subset of size k must contain a correct sample, so it returns one; otherwise it returns one minus the ratio of the two binomial coefficients. The pass hat k function returns c choose k over n choose k. A results table holds three tasks, each with ten samples: task one with seven correct, task two with none, and task three with all ten. For k equal to one and to three, the code averages each estimator over the tasks and prints them rounded. The check by hand: task one with k equal to three gives one minus, three choose three over ten choose three, which is one minus one over 120, about 0.992. The trap: replacing these exact estimators with the one-minus-power shortcut computed from a single sample per task. The rules file adds two assertions as a self-check: ten samples with zero correct and k of three gives zero, and ten samples with ten correct and k of one gives one.
+
+Recap of part four. pass at k is one minus the chance that all k samples drawn are wrong; pass to the k is the chance that all k are right. One rises with k, the other falls. Use the unbiased estimators, never the one-minus-power shortcut.
+
+Checklist for part four. You should be able to dictate both estimators and compute pass at three for seven correct out of ten. You should be able to say which product needs pass to the k, and why.
+
+Part five. Error bars, the paired bootstrap, and LLM-as-a-judge.
+
+Error bars, from Miller, "Adding Error Bars to Evals", 2024. For a pass rate p hat over n independent tasks, the central limit theorem gives the standard error. Dictated: the standard error of p hat equals the square root of, p hat times one minus p hat, divided by n. And the 95 per cent confidence interval is approximately p hat plus or minus 1.96 standard errors. The rules file states the general form: for a mean score s bar over n tasks, the standard error is the square root of sigma hat squared over n, and the interval is s bar plus or minus 1.96 standard errors.
+
+The worked number. n equal to 50 and p hat equal to 0.60: the standard error is the square root of 0.24 over 50, about 0.069, so the interval is about 0.60 plus or minus 0.14. A five-point "improvement" on 50 tasks is noise.
+
+Three refinements. Clustered tasks, many from one repository, are not independent: use clustered standard errors, which are wider. Comparing two configurations on the same tasks: analyse the per-task difference, which is a paired comparison. Shared task difficulty cancels, so the interval is much tighter. The rules file writes the difference for task i as the score of A on task i minus the score of B on task i, and notes its variance is smaller than the unpaired one when scores correlate. And several trials per task reduce the within-task variance; average them before computing the standard error across tasks. Also plan the sample size before running: small suites cannot detect small gains.
+
+With few tasks, use the bootstrap: resample tasks with replacement, recompute the statistic, and take the 2.5th and 97.5th percentiles.
+
+Worked code: the paired bootstrap for configuration A against B. The function takes two lists of per-task pass rates, a number of iterations, ten thousand by default, and a seed. It asserts the lists have the same length. It builds the list of per-task differences. Then, ten thousand times, it draws n task indices at random with replacement, averages the differences at those indices, and stores the mean. It sorts the means and returns the values at the 2.5 per cent and 97.5 per cent positions. In the example it compares per-task pass rates with CLAUDE dot md against without, and prints the interval for A minus B. If the interval excludes zero, the difference is real. The rules file has the same routine in numpy: a seeded generator draws a matrix of random indices, one row per repetition, takes the mean of each row, and returns the mean difference together with the 2.5th and 97.5th percentiles. The trap: resample tasks, not trials, because the unit of generalisation is the task. Report the interval, not only the mean.
+
+LLM-as-a-judge. Zheng and colleagues, "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena", 2023: strong judges can agree with human preferences about as well as humans agree with each other, but they have systematic biases. Position bias: preferring the answer shown first, or second, by its slot. Verbosity bias: preferring longer answers. Self-enhancement bias: preferring answers in its own style or from its own model. And a limited ability to grade maths and reasoning it cannot do itself.
+
+The controls. Swap positions and count only consistent verdicts. Use binary criteria, not one-to-ten scales. Give a reference answer or a rubric with explicit criteria, grade one dimension at a time, and ask for the reason before the verdict. Calibrate: label 50 to 100 items yourself, and report judge-human agreement, for example Cohen's kappa. And do not let a model judge its own outputs when comparing it with a rival.
+
+The rules file's position-swapped judge, in order. Ask the judge to compare answer x in slot a and answer y in slot b; it returns a, b or tie. Ask again with the slots swapped. Map the second verdict back, turning a into b and b into a. If the two verdicts agree, return it; otherwise return tie, because disagreement counts as no preference.
+
+A judge prompt with binary criteria. The deck's prompt tells the judge it is grading a pull-request description written by a coding agent. It must read the issue, the diff and the description, and for each criterion answer PASS or FAIL with one sentence of evidence quoted from the inputs. Four criteria. C1: states what changed and why, consistent with the diff. C2: lists how the change was tested, with commands or test names. C3: mentions every file in the diff that changes public behaviour. C4: makes no claim that the diff does not support. It returns JSON with a verdict and evidence for each criterion. Binary, evidence-first criteria are easier to calibrate against humans than a holistic "rate one to ten". Each criterion becomes its own pass rate with its own error bar.
+
+Recap of part five. Standard error is the square root of p times one minus p over n; with 50 tasks the interval is about plus or minus 0.14. Cluster when tasks share a source, pair when configurations share tasks, bootstrap tasks when few. Judges have position, verbosity and self-enhancement bias; swap, use binary rubrics, and calibrate against humans.
+
+Checklist for part five. You should be able to compute the interval for 0.60 on 50 tasks. You should be able to explain why pairing tightens the interval. You should be able to name three judge biases and a control for each.
+
+Part six. Benchmarks, productivity, and evals in the development loop.
+
+Reading coding benchmarks critically, six points. SWE-bench, by Jimenez and colleagues: 2,294 task instances from real GitHub issues in 12 popular Python repositories, graded by fail-to-pass and pass-to-pass tests. SWE-bench Verified: a 500-task subset that human annotators checked for well-specified issues and fair tests, removing under-specified issues and unfair tests. The scaffold matters: Anthropic's "Raising the bar on SWE-bench Verified" reports results for a specific simple agent harness, so a score belongs to the model plus the harness, including tools, prompts and retries. Contamination: tasks are public issues with public fixes, possibly in pre-training data; prefer tasks created after the model's cutoff or from your own private repositories. Reward hacking: agents can special-case tests or edit them, as in SpecBench, from Cornell CS 6158; inspect transcripts, not only scores. And transfer: a public Python benchmark says little about your C sharp monorepo. Build your own suite. The rules file adds overfitting to the benchmark as a further risk.
+
+Measuring productivity: the METR randomized trial. Becker, Rush, Barnes and Rein, "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity", arXiv 2507.09089. Sixteen experienced open-source developers worked on 246 real tasks in mature projects they knew well, and each task was randomly assigned to allow or disallow early-2025 AI tools. Developers forecast a 24 per cent reduction in completion time; afterwards they estimated 20 per cent. Measured: allowing AI increased completion time by 19 per cent. Economics experts and machine learning experts had predicted reductions of 39 per cent and 38 per cent.
+
+How to read it. A strong design, randomized on real tasks, in a narrow setting: experts, familiar large repositories, early-2025 tools. Do not over-generalise either way. The robust lesson is the perception gap: self-reports are not measurements. Measure your own workflow, time and outcomes, not survey impressions; results depend on task type, repository familiarity and tool maturity.
+
+Evals in the development loop, five practices. Run the regression suite on every change to prompts, tools, models or agent configuration, like unit tests; offline evals gate changes in CI, as in Unit 13. Version everything that affects the result: model id, prompt, tool schemas, retrieval index, harness, seeds where available, and the environment image, as in Machine Learning Design Patterns chapter six, Reproducibility. Keep evaluating after release: production samples become new tasks, and online monitoring catches drift, as in chapter five, Continued Model Evaluation. Track cost and latency as first-class metrics next to pass rates. And read transcripts of failures every time: the number tells you that; the transcript tells you why.
+
+The rules file adds this repository as eval material. The token report script in the tools folder measures the standing token cost of CLAUDE dot md, the rule packs and the skills. Pairing it with a task suite gives the cost-versus-success trade-off of a context configuration, for example running the profile script over profiles with and without a rule pack.
+
+Recap of part six. A benchmark score belongs to a model plus a harness, on public and possibly contaminated tasks, in someone else's code. METR shows a perception gap. Evals run on every change, with everything versioned, and keep running after release.
+
+Checklist for part six. You should be able to give the SWE-bench and Verified sizes and say what Verified fixes and what can still contaminate it. You should be able to say what the METR trial shows and what it does not, and why it randomized per issue rather than surveying developers.
+
+Support part one. Pitfalls.
+
+The error is twenty tasks, one trial each, no confidence interval, and a conclusion. The correction: several trials, an interval, and enough tasks.
+
+The error is tuning the prompt on the same tasks you report, or twenty hand-picked examples with no held-out set. The correction: a held-out split.
+
+The error is grading the agent's claim, "tests pass", instead of the outcome. The correction: run them.
+
+The error is hidden tests that are not hidden: in the repository, in the issue text, or in an earlier trial's container. The correction: copy them in after the agent stops, in a fresh container.
+
+The error is an uncalibrated LLM judge, especially one from the same model family as the candidate. The correction: check it against human labels.
+
+The error is comparing configurations unpaired, or on different task sets. The correction: pair them on the same tasks.
+
+The error is ignoring cost and latency. The correction: a configuration that solves one more task at triple the tokens may lose.
+
+The error is citing a public benchmark score as evidence for your codebase. The correction: build your own suite.
+
+Support part two. Spoken formula sheet.
+
+Pause after each name, say the formula, then listen.
+
+Formula one, pass at k. Pause. The expectation over tasks of one minus, n minus c choose k, over n choose k.
+
+Formula two, pass to the k. Pause. The expectation over tasks of c choose k, over n choose k.
+
+Formula three, the biased shortcut to avoid. Pause. One minus, one minus c over n, to the power k.
+
+Formula four, standard error of a pass rate. Pause. The square root of p hat times one minus p hat, over n.
+
+Formula five, the 95 per cent interval. Pause. p hat plus or minus 1.96 standard errors.
+
+Formula six, the paired difference. Pause. d i equals the score of A on task i minus the score of B on task i.
+
+Formula seven, the bootstrap interval. Pause. The 2.5th and 97.5th percentiles of means recomputed on tasks resampled with replacement.
+
+The worked numbers. Pause. 0.75 cubed is about 0.42; one minus one over 120 is about 0.992; 0.60 on 50 tasks gives a standard error of about 0.069 and an interval of plus or minus 0.14.
+
+Support part three. Implementation routines, described.
+
+Routine one, the estimators: guard the case where n minus c is below k, then one minus the binomial ratio; and c choose k over n choose k. Trap: estimating from one sample per task.
+
+Routine two, the paired bootstrap: per-task differences, resample tasks with replacement many times, sort the means, read the 2.5 and 97.5 per cent positions. Trap: resampling trials instead of tasks.
+
+Routine three, the position-swapped judge: judge both orders, map the second verdict back, keep it only if both agree, else tie. Trap: trusting a single ordering.
+
+Routine four, the harness: for each task and trial, start a fresh container at the commit, run the agent, copy in hidden tests after it stops, grade the outcome, and record tokens and wall time. Trap: reused containers leak state.
+
+Support part four. Reading route and lab.
+
+Books. Goodfellow, Bengio and Courville, Deep Learning, chapter eleven, Practical Methodology, on performance metrics, default baselines and debugging strategies. Géron, Hands-On Machine Learning, first edition, 2017, chapter two, End-to-End Machine Learning Project, and chapter three, Classification, on test sets and precision and recall. Russell and Norvig, Artificial Intelligence: A Modern Approach, third edition, chapter eighteen, Learning from Examples, on evaluating and choosing hypotheses. Lakshmanan, Robinson and Munn, Machine Learning Design Patterns, chapter five, Design Patterns for Resilient Serving, and chapter six, Reproducibility Design Patterns.
+
+Web. Anthropic, "Demystifying evals for AI agents", and "Develop tests". Husain, "Your AI Product Needs Evals". Zheng and colleagues, "Judging LLM-as-a-Judge". Chen and colleagues, the Codex paper with pass at k. SWE-bench, and "Raising the bar on SWE-bench Verified". Miller, "Adding Error Bars to Evals". And the METR trial.
+
+The lab is lab 11, evals. Three tasks. One, build a 20-task eval harness from your own repositories; each task has a repository at a commit, an issue text, and hidden tests, and each trial runs in a fresh container. Two, compare two configurations, for example with and without CLAUDE dot md, or two models. Three, run at least three trials per task per configuration. The measurable output: pass at one, pass at three and pass to the three per configuration; tokens and wall time per task; and a paired bootstrap 95 per cent interval for the difference in pass at one. Deliverables: the task suite, the harness code, a results table with intervals, three annotated failure transcripts, and a 300-word reflection.
+
+Support part five. Self-test.
+
+Question one. Define task, trial, grader and outcome. Why grade the outcome rather than the transcript's claims? Pause.
+
+Question two. With n equal to ten samples and c equal to two correct, compute pass at one, pass at three, and pass to the two for that task. Pause.
+
+Question three. Your configuration scores 0.62 against 0.58 on 50 tasks. What do you need before claiming an improvement? Pause.
+
+Question four. You have 20 tasks and configuration A beats B by one task. What would you compute before claiming A is better? Pause.
+
+Question five. Why does a paired comparison give a tighter interval than comparing two independent means? Pause.
+
+Question six. Name the three LLM-judge biases from Zheng and colleagues and one control for each. Pause.
+
+Question seven. Which product needs pass to the k rather than pass at k? Why? And when do you report pass at one, pass at k and pass to the k, and what decision does each support? Pause.
+
+Question eight. Why is one minus, one minus c over n, to the power k, a biased estimator of pass at k? Pause.
+
+Question nine. What makes SWE-bench Verified different from SWE-bench, and what can still contaminate it? Pause.
+
+Question ten. How would you detect reward hacking in an agent's solutions? Pause.
+
+Question eleven. What does the METR trial show, and what does it not show? Why did it randomize per issue rather than survey developers? Pause.
+
+Support part six. Glossary.
+
+Task: one test with defined inputs, a starting state and success criteria.
+
+Trial: one attempt at a task.
+
+Grader: logic that scores an aspect of a trial.
+
+Transcript: the full record of a trial.
+
+Outcome: the final state of the environment.
+
+Eval harness: the system that runs, records, grades and aggregates tasks.
+
+Agent harness: the scaffold that turns a model into an agent.
+
+Hidden tests: grading tests copied in only after the agent stops.
+
+Capability set: hard tasks you hope to pass someday.
+
+Regression set: tasks that must never break.
+
+pass at k: the probability that at least one of k samples passes.
+
+pass to the k: the probability that all k samples pass.
+
+Standard error: the standard deviation of an estimate across samples of tasks.
+
+Clustered standard errors: wider errors that account for tasks sharing a source.
+
+Paired comparison: analysing per-task differences between two configurations on the same tasks.
+
+Bootstrap: resampling tasks with replacement to get an interval.
+
+Position bias: a judge preferring an answer by its slot.
+
+Verbosity bias: a judge preferring longer answers.
+
+Self-enhancement bias: a judge preferring its own model's output.
+
+Cohen's kappa: a measure of agreement between two raters beyond chance.
+
+Contamination: benchmark tasks or fixes present in training data.
+
+Reward hacking: an agent satisfying the grader without solving the task.
+
+Perception gap: the difference between believed and measured productivity.
+
+Support part seven. The whole topic in five lines.
+
+One. An eval is a task suite, an isolated harness, graders on outcomes, and statistics with error bars.
+
+Two. pass at k rewards one success; pass to the k rewards consistency. Choose by how users experience the system.
+
+Three. With tens of tasks, intervals are wide; compare configurations paired, and resample tasks.
+
+Four. LLM judges are useful once calibrated against humans and controlled for position, verbosity and self-preference.
+
+Five. Benchmarks measure model plus harness on someone else's code; perceived speed-ups are not measurements.
+
+And the question that leads to the next class: how do you build an LLM-powered application, and ship it with this class's eval set?

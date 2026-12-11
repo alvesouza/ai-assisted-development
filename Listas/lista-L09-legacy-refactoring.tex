@@ -1,0 +1,626 @@
+% =============================================================================
+% L09 --- Class 09: Debugging, refactoring and legacy code with AI: exercise list with answer key (one source, two PDFs).
+%
+% Build (from Listas/, each command twice):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L09-legacy-refactoring.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L09-legacy-refactoring-gabarito "\def\buildkey{}\input{lista-L09-legacy-refactoring.tex}"
+% Check: pdffonts on both PDFs -> Type 1 + uni=yes only.
+% Numbers: python Listas/check/L09-check.py ; programs: Listas/check/L09/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L09 --- Class 09: Debugging, refactoring and legacy code with AI}
+\newcommand{\espacoresol}{4cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L09\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+\newcommand{\bloco}[3]{\bigskip\noindent
+  {\large\bfseries\color{blue!55!black}Block #1 --- #2}\hfill\textit{(#3)}\par
+  \noindent\rule{\linewidth}{0.3pt}\smallskip}
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\medskip\needspace{5\baselineskip}\noindent
+  \textbf{Question \thequestao.}~#1\par}
+\newcommand{\fonte}[1]{\par\noindent{\small\textit{Source:} #1}\par\smallskip}
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+\sloppy\setlength{\emergencystretch}{3em}
+
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+\newcommand{\passo}[2]{\par\smallskip\noindent\textbf{Step --- #1.}~#2}
+\newcommand{\intuicao}[1]{\par\smallskip\noindent\textit{Intuition.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}}
+
+% ====================== CODE ======================
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,rulecolor=\color{black!30},xleftmargin=0.5em,xrightmargin=0.5em,
+  showstringspaces=false,upquote=true}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,required,sealed,interface,
+  async,await,readonly,decimal,namespace,using,get,set}}
+
+
+% =============================================================================
+\begin{document}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Ten exercises for Class 09 (\texttt{rules/09\_legacy-refactoring.md},
+deck \texttt{Aula/class-09/class-09-legacy-refactoring.tex}). Questions 1--6 are real exercises from Hunt and
+Thomas, \textit{The Pragmatic Programmer} (1st ed.), \S31 \emph{Programming by Coincidence} and \S33
+\emph{Refactoring}; the book answers them in its Appendix B. Statements are reproduced verbatim. Feathers'
+\textit{Working Effectively with Legacy Code}, the unit's main book, has no exercises, so Questions 7--10 are
+original exercises (marked \emph{Origin}) on characterization tests, seams, SWE-bench grading and debugging with an
+agent. Every program in the solutions was run: C with MSYS2 \texttt{gcc}, Python, and an xUnit project
+(\texttt{dotnet test}: 19 tests passed) in \texttt{Listas/check/L09/}; \texttt{Listas/check/L09-check.py} reproduces
+every number. Book code is Java or C; solutions are written in C, Python and C\#. Show your steps.\par}
+
+% =============================================================================
+\bloco{1}{Book exercises: programming by coincidence and refactoring}{Questions 1--6}
+
+% ---------------------------------------------------------------- Q1
+\questao{Coincidences in a library prompt (basic)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer: From Journeyman to Master}, 1st ed. (2000), ch.~6,
+\S31 \emph{Programming by Coincidence}, Exercise 31, printed p.~176 [PDF p.~202]; answer in the book's Appendix B,
+printed p.~298 [PDF p.~324].}
+Can you identify some coincidences in the following C code fragment? Assume that this code is buried deep in a
+library routine.
+\begin{lstlisting}[language=C]
+fprintf(stderr,"Error, continue?");
+gets(buf);
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- what the fragment assumes without checking}{
+\begin{itemize}[leftmargin=1.2em]
+\item \emph{An interactive terminal}: that \texttt{stderr} is visible and \texttt{stdin} is open and connected to
+a person. Under a GUI, a service, a CI job or an agent's non-interactive shell, nobody sees the question and the
+read gets end-of-file or blocks.
+\item \emph{Short input}: \texttt{gets} writes as many characters as arrive into \texttt{buf}, whatever its size.
+A long line overruns the buffer; this is a classic security hole, and \texttt{gets} was removed from C11. Use
+\texttt{fgets(buf, sizeof buf, stdin)} if input must be read at all.
+\item \emph{A reader of English}, and an unchecked result: neither return value is examined.
+\item \emph{That a library may talk to the user at all}: user interaction belongs to the application, which should
+receive an error code or a callback from the library.
+\end{itemize}}
+\passo{2 --- why it matters with agents}{The code ``works'' in every manual test at a terminal, which is exactly
+the evidence an agent collects when it runs the program once. Coincidences are assumptions that were true in the
+test environment; review asks which ones the code relies on.}
+\par\textbf{Answer.} It relies on a tty (stderr shown, stdin open), on input shorter than \texttt{buf}
+(\texttt{gets} overflows: never use it), on an English-reading user, and on a library being allowed to prompt at
+all. Same four points as the book's answer (p.~298).
+\refbib{PP \S31 (printed pp.~172--177); \texttt{rules/09\_legacy-refactoring.md}, ``Debugging with an agent''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{\texttt{string\_tail} works on some machines (medium)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~6, \S31, Exercise 32, printed
+p.~176 [PDF p.~202]; answer in Appendix B, printed p.~298 [PDF p.~324].}
+This piece of C code might work some of the time, on some machines. Then again, it might not. What's wrong?
+\begin{lstlisting}[language=C]
+/* Truncate string to its last maxlen chars */
+void string_tail(char *string, int maxlen) {
+    int len = strlen(string);
+    if (len > maxlen) {
+        strcpy(string, string + (len - maxlen));
+    }
+}
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- the defect}{Source \texttt{string + (len - maxlen)} and destination \texttt{string} are parts of
+the same array, so the regions overlap. The C standard says that if copying takes place between objects that
+overlap, the behaviour of \texttt{strcpy} is undefined. A byte-by-byte forward copy happens to work when the
+destination is before the source; an optimized \texttt{strcpy} that copies words, or backwards, can corrupt the
+string.}
+\passo{2 --- smaller issues}{\texttt{strlen} returns \texttt{size\_t}, stored in an \texttt{int}; a negative
+\texttt{maxlen} makes \texttt{len > maxlen} true and \texttt{len - maxlen} larger than \texttt{len}, reading past the
+string.}
+\passo{3 --- fix}{\texttt{memmove} is defined for overlapping regions:}
+\begin{lstlisting}[language=C]
+void string_tail_fixed(char *s, size_t maxlen) {
+    size_t len = strlen(s);
+    if (len > maxlen)
+        memmove(s, s + (len - maxlen), maxlen + 1);   /* +1 copies the NUL */
+}
+\end{lstlisting}
+\passo{4 --- observed run}{\texttt{Listas/check/L09/string\_tail.c}, compiled with MSYS2 \texttt{gcc -std=c11 -Wall
+-Wextra -O2}, printed for \texttt{"abcdefghij"}, keep 3: \texttt{book="hij" fixed="hij"}, the same for the other
+three cases, and \texttt{fixed version: all cases correct}. The book version also gave the right strings on this
+machine: that is the coincidence the exercise is about. A passing run is no evidence that undefined behaviour is
+absent.}
+\par\textbf{Answer.} \texttt{strcpy} is not guaranteed to work when source and destination overlap, as they do
+here; it works only by coincidence on some implementations. Use \texttt{memmove(s, s + len - maxlen, maxlen + 1)}
+(and \texttt{size\_t} lengths). This matches the book's answer (p.~298).
+\refbib{PP \S31; C11 \S7.24.2.3 (\texttt{strcpy}) and \S7.24.2.2 (\texttt{memmove}); \texttt{Listas/check/L09/string\_tail.c}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{A logger that passes its unit test (basic)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~6, \S31, Exercise 33, printed
+p.~177 [PDF p.~203]; answer in Appendix B, printed p.~299 [PDF p.~325].}
+This code comes from a general-purpose Java tracing suite. The function writes a string to a log file. It passes
+its unit test, but fails when one of the Web developers uses it. What coincidence does it rely on?
+\begin{lstlisting}[language=Java]
+public static void debug(String s) throws IOException {
+    FileWriter fw = new FileWriter("debug.log", true);
+    fw.write(s);
+    fw.flush();
+    fw.close();
+}
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- the hidden assumption}{The relative path \texttt{"debug.log"} assumes the process may create and write
+a file in its current working directory, on a local disk. The unit test runs from the developer's checkout, where
+that is true. In the Web developers' context (in 2000, an applet in a browser sandbox; today, a container with a
+read-only root file system, a serverless function, or a service whose working directory is not writable) the
+constructor throws.}
+\passo{2 --- secondary coincidences}{The working directory itself differs between test and production, so the log
+lands somewhere unexpected; concurrent callers interleave writes; an exception between \texttt{new} and
+\texttt{close} leaks the handle (no try-with-resources).}
+\passo{3 --- fix}{Do not hard-code the destination: inject it (a configured path or a logging framework appender),
+check the environment where a choice exists, and fall back to an available sink.}
+\par\textbf{Answer.} It relies on being allowed to write \texttt{debug.log} to the local disk in the current
+directory. The book's answer (p.~299): it fails ``in an applet context with security restrictions against writing to
+the local disk''; check the environment dynamically and log elsewhere if the disk is not accessible.
+\refbib{PP \S31; \texttt{rules/09\_legacy-refactoring.md}, ``Debugging with an agent'' (PP \S31 is ``the core risk'').}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Refactor the state-rate conditional, safely (medium)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~6, \S33 \emph{Refactoring},
+Exercise 38, printed p.~188 [PDF p.~214]; answer in Appendix B, printed p.~302 [PDF p.~328].}
+The following code has obviously been updated several times over the years, but the changes haven't improved its
+structure. Refactor it.
+\begin{lstlisting}[language=C]
+if (state == TEXAS) {
+    rate = TX_RATE;
+    amt = base * TX_RATE;
+    calc = 2*basis(amt) + extra(amt)*1.05;
+}
+else if ((state == OHIO) || (state == MAINE)) {
+    rate = (state == OHIO) ? OH_RATE : ME_RATE;
+    amt = base * rate;
+    calc = 2*basis(amt) + extra(amt)*1.05;
+    if (state == OHIO)
+        points = 2;
+}
+else {
+    rate = 1;
+    amt = base;
+    calc = 2*basis(amt) + extra(amt)*1.05;
+}
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- pin the behaviour first}{This is legacy code in Feathers' sense: no tests. Before changing it, record
+what it computes for every branch: all states (Texas, Ohio, Maine, and two others), several bases, and both an
+initial \texttt{points} of 0 and 7 (to pin that \texttt{points} is \emph{left unchanged} outside Ohio).}
+\passo{2 --- what varies}{Only the rate varies by state, plus one side effect for Ohio. \texttt{calc} is the same
+expression in all three branches, and \texttt{amt = base} in the last branch is \texttt{base * 1}. So: look the rate
+up once, compute once, keep the Ohio rule.}
+\begin{lstlisting}[language=Python]
+RATE = {TEXAS: TX_RATE, OHIO: OH_RATE, MAINE: ME_RATE}   # every other state: 1
+POINTS = {OHIO: 2}                                       # every other state: unchanged
+
+def new(state, base, points):
+    rate = RATE.get(state, 1)
+    amt = base * rate
+    calc = 2*basis(amt) + extra(amt)*1.05
+    return rate, amt, calc, POINTS.get(state, points)
+\end{lstlisting}
+\passo{3 --- prove equivalence}{\texttt{Listas/check/L09/refactor\_rates.py} implements the printed code
+(\texttt{old}) and the refactoring (\texttt{new}) with stand-in \texttt{basis} and \texttt{extra} (the exercise does
+not define them) and compares all outputs on $5\times7\times2$ inputs. Observed: \texttt{70 cases, 0 differ}. Only
+then is \texttt{old} deleted.}
+\par\textbf{Answer.} Replace the three branches by a rate table (default 1), one computation of \texttt{amt} and
+\texttt{calc}, and the single Ohio rule for \texttt{points}. This is the book's answer (p.~302: a
+\texttt{rate\_lookup} array, ``make sure that every test is performed just once, and make all the calculations
+common''). The addition this unit makes is the differential test that shows the refactoring preserved behaviour. With
+an agent, ask for exactly this: ``first a golden-master test over these inputs, then the refactoring, tests green''.
+\refbib{PP \S33 (printed pp.~184--188); Feathers ch.~13 (characterization tests); \texttt{rules/09\_legacy-refactoring.md},
+``Differential test''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Prepare \texttt{Shape} for more shapes (medium)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~6, \S33, Exercise 39, printed
+pp.~188--189 [PDF pp.~214--215]; answer in Appendix B, printed pp.~302--303 [PDF pp.~328--329].}
+The following Java class needs to support a few more shapes. Refactor the class to prepare it for the additions.
+\begin{lstlisting}[language=Java]
+public class Shape {
+    public static final int SQUARE = 1;
+    public static final int CIRCLE = 2;
+    public static final int RIGHT_TRIANGLE = 3;
+
+    private int    shapeType;
+    private double size;
+
+    public Shape(int shapeType, double size) {
+        this.shapeType = shapeType;
+        this.size  = size;
+    }
+
+    // ... other methods ...
+
+    public double area() {
+        switch (shapeType) {
+        case SQUARE: return size*size;
+        case CIRCLE: return Math.PI*size*size/4.0;
+        case RIGHT_TRIANGLE: return size*size/2.0;
+        }
+        return 0;
+    }
+}
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- the smell}{A type code with a \texttt{switch}: every new shape edits the class, and every other method
+that switches on \texttt{shapeType} must be found and edited too. An unknown code silently returns area 0.}
+\passo{2 --- the refactoring (Replace Type Code with Subclasses), in C\#}{}
+\begin{lstlisting}[language=CSharp]
+public abstract class Shape(double size)
+{
+    public double Size { get; } = size;
+    public abstract double Area();
+}
+public sealed class Square(double size) : Shape(size)
+    { public override double Area() => Size * Size; }
+public sealed class Circle(double size) : Shape(size)
+    { public override double Area() => Math.PI * Size * Size / 4.0; }
+public sealed class RightTriangle(double size) : Shape(size)
+    { public override double Area() => Size * Size / 2.0; }
+\end{lstlisting}
+A new shape is a new class; the compiler forces it to implement \texttt{Area}, and no existing code changes (open
+for extension, closed for modification). The ``return 0'' case disappears: there is no invalid type code to pass.
+\passo{3 --- evidence}{\texttt{ShapeTests.Subclasses\_give\_the\_legacy\_areas} in \texttt{Listas/check/L09/LegacyTests}
+compares each subclass with a C\# copy of the original switch for sizes 0, 1, 2.5 and 10; it passed under
+\texttt{dotnet test}.}
+\par\textbf{Answer.} Replace the type code by an abstract \texttt{Shape} with one subclass per shape, each
+implementing \texttt{area()}. This is the book's answer (p.~303: ``you can often improve the code by
+subclassing''). Keep \texttt{size} in the base class only while every shape is described by one number; a
+rectangle would need its own fields.
+\refbib{PP \S33; GoF ch.~1 (``encapsulate what varies''); \texttt{Listas/check/L09/LegacyTests/Shapes.cs}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Make \texttt{Window} general (medium)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~6, \S33, Exercise 40, printed
+p.~189 [PDF p.~215]; answer in Appendix B, printed pp.~303--304 [PDF pp.~329--330].}
+This Java code is part of a framework that will be used throughout your project. Refactor it to be more general and
+easier to extend in the future.
+\begin{lstlisting}[language=Java]
+public class Window {
+    public Window(int width, int height) { ... }
+    public void setSize(int width, int height) { ... }
+    public boolean overlaps(Window w) { ... }
+    public int getArea() { ... }
+}
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- what will vary}{Width and height assume every window is a rectangle. Geometry (area, overlap) is a
+separate concern from being a window (title, focus, contents): a window \emph{has} a shape; it is not one.}
+\passo{2 --- delegate the geometry}{}
+\begin{lstlisting}[language=CSharp]
+public interface IRegion
+{
+    int Area { get; }
+    bool Overlaps(IRegion other);
+}
+public sealed record Rect(int X, int Y, int Width, int Height) : IRegion { ... }
+public sealed class Window(IRegion region)
+{
+    public IRegion Region { get; set; } = region;       // replaces setSize
+    public bool Overlaps(Window w) => Region.Overlaps(w.Region);
+    public int Area => Region.Area;
+}
+\end{lstlisting}
+\passo{3 --- the limit, stated}{Overlap between two \emph{different} region kinds (circle vs rectangle) needs
+double dispatch or a common representation (for example, polygons). The test project's \texttt{Rect} throws
+\texttt{NotSupportedException} for that case rather than guessing; adding the second kind is when that design is
+decided. Do not build it in advance.}
+\passo{4 --- evidence}{\texttt{ShapeTests.Window\_delegates\_to\_its\_region} (area 12 for a $4\times3$
+rectangle, overlap true for intersecting rectangles, false for rectangles that only touch) passed.}
+\par\textbf{Answer.} Abstract the shape out of the window and delegate to it: \texttt{Window(IRegion)},
+\texttt{Overlaps} and \texttt{Area} forward to the region, and \texttt{setSize} becomes setting a new region. This
+is the book's answer (pp.~303--304), which uses an abstract \texttt{Shape} and recommends an interface: ``a window is
+not a `kind-of' shape---a window `has-a' shape''.
+\refbib{PP \S33; GoF ch.~1 (favour composition over inheritance); \texttt{Listas/check/L09/LegacyTests/Shapes.cs}.}
+\end{sol}
+
+% =============================================================================
+\bloco{2}{Original exercises: characterization, seams, SWE-bench, debugging}{Questions 7--10}
+
+% ---------------------------------------------------------------- Q7
+\questao{Characterization tests for a pricing method nobody understands (hard)}
+\origem{original exercise on characterization tests, built on \texttt{rules/09\_legacy-refactoring.md}
+(``Characterization tests'', xUnit code pattern), Feathers ch.~13, and the deck slide ``Worked example:
+characterization tests in xUnit''.}
+You must let an agent restructure this method. There is no specification and no test.
+\begin{lstlisting}[language=CSharp]
+public static class LegacyPricing
+{
+    public static decimal Total(string tier, int qty, decimal unit, string? coupon)
+    {
+        decimal t = qty * unit;
+        if (tier == "B") t = t * 0.95m;
+        else if (tier == "C") { if (qty > 10) t = t * 0.9m; else t = t - 2; }
+        if (coupon != null && coupon.StartsWith("X")) t -= 5;
+        if (coupon == "XMAS" && qty >= 3) t *= 0.97m;
+        if (t < 0) t = 0;
+        return Math.Round(t, 2);
+    }
+}
+\end{lstlisting}
+\begin{enumerate}[label=(\alph*)]
+\item Describe the procedure for writing a characterization test when you do not know the correct output.
+\item Choose a set of inputs that exercises every branch and the boundaries you can see, and give the value the
+method returns for each (work it out, then confirm by running).
+\item Which of the recorded behaviours look like bugs? What do you do about them now?
+\item Write the xUnit test.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) procedure (Feathers ch.~13)}{Call the code in a test harness; assert a value you know is wrong; run;
+read the actual value from the failure message; write that value into the assertion. Repeat until every behaviour
+you will touch is pinned. The test documents what the code \emph{does}, not what it should do. Here step one was
+literally run: all ten cases with expected $-1$; xUnit reported \texttt{Actual: 9,90}, \texttt{Actual: 15}, \ldots\
+(the comma is the machine's locale), and those values were copied in.}
+\passo{(b) inputs and recorded values}{
+\begin{center}\small
+\begin{tabular}{@{}llrrlr@{}}
+\toprule
+Case & tier & qty & unit & coupon & \texttt{Total}\\
+\midrule
+plain tier & A & 1 & 10.00 & -- & 10.00\\
+tier B ($\times0.95$) & B & 4 & 2.50 & -- & 9.50\\
+tier C, qty $>10$ ($\times0.9$) & C & 11 & 1.00 & -- & 9.90\\
+tier C, qty $=10$ ($-2$ per order) & C & 10 & 1.00 & -- & 8.00\\
+negative clamped to 0 & C & 1 & 1.50 & -- & 0\\
+X-coupon then XMAS: $(30-5)\times0.97$ & A & 3 & 10 & XMAS & 24.25\\
+XMAS needs qty $\ge 3$: $20-5$ & A & 2 & 10 & XMAS & 15\\
+case-sensitive coupon & A & 3 & 10 & xmas & 30\\
+case-sensitive tier & b & 4 & 2.50 & -- & 10.00\\
+banker's rounding of 2.345 & A & 1 & 2.345 & -- & 2.34\\
+\bottomrule
+\end{tabular}
+\end{center}}
+\passo{(c) suspicious behaviours}{The flat $-2$ for tier C at qty $\le 10$ (per order, not per unit, and it can
+make a small order free); every coupon starting with ``X'' takes 5 off; the 5 is taken \emph{before} the XMAS 3\%;
+\texttt{"xmas"} and \texttt{"b"} are not recognized; midpoint rounding is to even (2.345 $\to$ 2.34). Do not fix any
+of them in the refactoring: pin them, list them in an issue, and change each one later in its own PR, with a test
+that changes on purpose and a reviewer who knows the business rule. A refactoring that also ``fixes'' behaviour
+cannot be reviewed.}
+\passo{(d) the test}{(file \texttt{Listas/check/L09/LegacyTests/CharacterizationTests.cs}, abridged)}
+\begin{lstlisting}[language=CSharp]
+[Theory]
+[InlineData("A", 1, "10.00", null, "10.00")]
+[InlineData("C", 1, "1.50", null, "0")]          // minus 2 goes negative, clamped
+[InlineData("A", 3, "10", "XMAS", "24.25")]
+[InlineData("A", 1, "2.345", null, "2.34")]      // banker's rounding
+// ... the other six rows of the table
+public void Total_is_pinned(string tier, int qty, string unit, string? coupon, string expected)
+{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    Assert.Equal(decimal.Parse(expected, inv),
+                 LegacyPricing.Total(tier, qty, decimal.Parse(unit, inv), coupon));
+}
+\end{lstlisting}
+Decimals are passed as strings because C\# attributes cannot hold \texttt{decimal} constants.
+\par\textbf{Answer.} (a) wrong assertion, run, copy the actual value; (b) the ten values in the table, confirmed by
+\texttt{dotnet test} (10 characterization cases passed); (c) the flat $-2$, the ``X'' prefix rule, the order of
+coupon rules, case sensitivity and banker's rounding are suspicious, and all are pinned, not fixed; (d) the
+\texttt{[Theory]} above. Only now may the agent refactor, with the rule that it must not edit this test file.
+\refbib{Feathers ch.~13; \texttt{rules/09\_legacy-refactoring.md}, ``Characterization tests'', ``Common pitfalls''
+(agent changes tests and code in the same step).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Seams for a clock and a static database helper (medium)}
+\origem{original exercise on seams and dependency-breaking techniques, built on \texttt{rules/09\_legacy-refactoring.md}
+(``Seams'', ``Dependency-breaking techniques'', Parameterize Constructor pattern; self-check question 7), Feathers
+ch.~4 and ch.~25, and the deck slides ``Worked example (C\#): a class you cannot test'' and ``Break the dependencies''.}
+\begin{lstlisting}[language=CSharp]
+public class LateFeeService
+{
+    public decimal FeeFor(int invoiceId)
+    {
+        var inv = Db.LoadInvoice(invoiceId);      // static helper: opens the production database
+        var days = (DateTime.Now.Date - inv.Due.Date).Days;
+        if (days <= 0) return 0m;
+        return Math.Min(days * 0.5m, inv.Amount * 0.1m);
+    }
+}
+\end{lstlisting}
+\begin{enumerate}[label=(\alph*)]
+\item Name the two dependencies that keep \texttt{FeeFor} out of a test harness, and whether you need to break them
+to \emph{sense} or to \emph{separate}.
+\item Choose dependency-breaking techniques from Feathers' catalogue and show the refactored class. Existing callers
+use \texttt{new LateFeeService()} and must not change.
+\item For each seam, name its enabling point.
+\item Write three tests: on the due date, four days late, and the cap.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) dependencies}{\texttt{Db.LoadInvoice} (database) and \texttt{DateTime.Now} (clock). Both must be broken
+to \emph{separate}: the test must run without a database and on a date it chooses. Nothing needs sensing: the
+method returns its result.}
+\passo{(b) techniques}{\emph{Introduce Instance Delegator} plus \emph{Extract Interface} for the static call
+(a small \texttt{DbInvoiceSource : IInvoiceSource} that forwards to \texttt{Db.LoadInvoice}), and
+\emph{Parameterize Constructor} for both dependencies, with \texttt{TimeProvider} as the clock. A no-argument
+constructor keeps old callers working.}
+\begin{lstlisting}[language=CSharp]
+public interface IInvoiceSource { Invoice Load(int id); }
+public sealed class DbInvoiceSource : IInvoiceSource
+{
+    public Invoice Load(int id) => Db.LoadInvoice(id);
+}
+public class LateFeeService
+{
+    private readonly IInvoiceSource invoices;
+    private readonly TimeProvider clock;
+    public LateFeeService() : this(new DbInvoiceSource(), TimeProvider.System) { }
+    public LateFeeService(IInvoiceSource invoices, TimeProvider clock)
+    { this.invoices = invoices; this.clock = clock; }
+
+    public decimal FeeFor(int invoiceId)
+    {
+        var inv = invoices.Load(invoiceId);
+        var days = (clock.GetLocalNow().Date - inv.Due.Date).Days;   // local, as before
+        if (days <= 0) return 0m;
+        return Math.Min(days * 0.5m, inv.Amount * 0.1m);
+    }
+}
+\end{lstlisting}
+Note \texttt{GetLocalNow()}, not \texttt{GetUtcNow()}: the original used local time, and switching to UTC would
+change the fee near midnight. A seam must not change behaviour. Alternative with a smaller diff: \emph{Extract and
+Override Call} (\texttt{protected virtual Invoice Load(int)}, \texttt{protected virtual DateTime Today()}) and a
+testing subclass.
+\passo{(c) enabling points}{Both are object seams; the enabling point is the constructor call where the
+\texttt{IInvoiceSource} and the \texttt{TimeProvider} are chosen: \texttt{new LateFeeService()} in production
+(real database, system clock), \texttt{new LateFeeService(fake, fixedClock)} in the test.}
+\passo{(d) tests (run)}{With a \texttt{FixedClock : TimeProvider} that overrides \texttt{GetUtcNow} and
+\texttt{LocalTimeZone} (UTC), and a one-invoice fake source, due date 2026-03-10, amount 100: on 2026-03-10 the fee
+is $0$; on 2026-03-14, $4\times0.5=2.0$; on 2026-05-01 (52 days late), $\min(26, 10)=10$. A fourth test shows the
+legacy class throws in the harness (its \texttt{Db} stand-in refuses to run). All four passed
+(\texttt{Listas/check/L09/LegacyTests/LateFeeTests.cs}).}
+\par\textbf{Answer.} Break the database (Introduce Instance Delegator + Extract Interface) and the clock
+(\texttt{TimeProvider}), both through Parameterize Constructor with a default constructor for existing callers;
+the enabling point of each object seam is the constructor call. Expected fees: 0, 2.0 and 10 (capped).
+\refbib{Feathers ch.~3--4, ch.~25; \texttt{rules/09\_legacy-refactoring.md}, ``Seams'', ``Parameterize Constructor''
+pattern.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Grading patches the SWE-bench way (basic)}
+\origem{original exercise on SWE-bench-style evaluation, built on \texttt{rules/09\_legacy-refactoring.md}
+(``SWE-bench and its descendants''; self-check question 5) and the deck slide ``SWE-bench-style issue fixing''.}
+For one task, the harness runs six tests. Before the fix (with the fixing PR's tests added) tests $t_1$--$t_4$ pass
+and $t_5,t_6$ fail; after the reference (gold) patch, all six pass. Three agent patches give:
+\begin{center}\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Patch & $t_1$ & $t_2$ & $t_3$ & $t_4$ & $t_5$ & $t_6$\\
+\midrule
+P1 & pass & pass & pass & pass & pass & fail\\
+P2 & pass & pass & fail & pass & pass & pass\\
+P3 & pass & pass & pass & pass & pass & pass\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[label=(\alph*)]
+\item Which tests are FAIL\_TO\_PASS and which are PASS\_TO\_PASS?
+\item Which patches resolve the task, and why not the others?
+\item P2's author argues that $t_3$ ``tested the old, buggy behaviour''. How does the benchmark treat that argument?
+\item An agent resolves 13 of 40 tasks. What is its resolve rate, and why do the tests have to be hidden from it?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) classification}{FAIL\_TO\_PASS: fail before, pass after the gold patch: $\{t_5,t_6\}$; they encode the
+issue. PASS\_TO\_PASS: pass before and after: $\{t_1,\dots,t_4\}$; they guard against regressions.}
+\passo{(b) resolved}{A patch resolves the task only if \emph{all} FAIL\_TO\_PASS and \emph{all} PASS\_TO\_PASS
+tests pass. P1 fails $t_6$ (issue only partly fixed); P2 breaks $t_3$ (regression); only P3 resolves it.}
+\passo{(c) the argument}{It does not count. The gold patch kept $t_3$ passing, so the task's definition of correct
+includes $t_3$'s behaviour. If $t_3$ really pinned a bug, the task is mis-specified: that is the kind of task
+SWE-bench Verified's human review removes, not a reason to accept P2.}
+\passo{(d) rate}{$13/40=0.325$, i.e.\ 32.5\%. The tests must be hidden (applied by the harness after the agent
+stops) because an agent that can read them can satisfy them instead of the issue, special-casing inputs or editing
+the tests: reward hacking.}
+\par\textbf{Answer.} (a) F2P $=\{t_5,t_6\}$, P2P $=\{t_1,\dots,t_4\}$; (b) only P3; (c) the gold patch defines
+correct, so P2 is a regression (or the task is invalid); (d) 32.5\%, with hidden tests so the score measures fixing
+the issue.
+\refbib{\texttt{rules/09\_legacy-refactoring.md}, ``SWE-bench and its descendants''; Jimenez et al., SWE-bench
+(arXiv:2310.06770); \texttt{Listas/check/L09-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Bisect a regression, then audit the agent's fix (medium)}
+\origem{original exercise on debugging with an agent, built on \texttt{rules/09\_legacy-refactoring.md}
+(``Debugging with an agent'': reproduce, deterministic failure, \texttt{git bisect}, PP \S18 and \S31) and the deck
+slide ``Debugging with an agent: reproduce, localize, repair, validate''.}
+Invoice totals are wrong in production. Release v1.4 was correct; 300 commits have landed since.
+\begin{enumerate}[label=(\alph*)]
+\item In the worst case, how many test runs does \texttt{git bisect} need to find the first bad commit?
+\item The reproduction test is flaky: on a \emph{good} commit it fails spuriously with probability 0.1 (on bad
+commits it always fails). Assume the worst case, in which all nine steps test good commits. With one run per step,
+what is the probability that bisect is misled at least once? With the rule ``mark bad only if all 3 runs fail'',
+what is it, and how many runs does that cost?
+\item The agent then proposes this fix, and the suite is green:
+\begin{lstlisting}[language=Python]
+-    assert invoice_total(order_with_coupon_and_backorder()) == 118.37
++    assert invoice_total(order_with_coupon_and_backorder()) == 118.38
+\end{lstlisting}
+\begin{lstlisting}[language=Python]
+ def invoice_total(order):
++    if order.coupon == "XMAS" and order.backordered:
++        return round(raw_total(order) * 0.97, 2)
+     ...
+\end{lstlisting}
+What is wrong with it, and what do you require before accepting a fix?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $N=300$ candidate commits; each bisect step halves the range: worst case $\lceil\log_2 N\rceil$ runs.
+\item $p=0.1$: probability of a spurious failure on a good commit.
+\end{notacao}
+\passo{(a) steps}{$\lceil\log_2 300\rceil=\lceil 8.23\rceil=9$ test runs.}
+\passo{(b) flakiness}{One run per step: each good commit is wrongly marked bad with probability 0.1, so all nine
+are right with probability $0.9^9=0.3874$ and bisect is misled with probability $1-0.3874=0.6126$. With three runs
+and ``bad only if all fail'': a good commit is misjudged with probability $0.1^3=0.001$, and the whole search with
+probability $1-(1-0.001)^9=0.00896$, at a cost of $9\times3=27$ runs. Better still, first make the failure
+deterministic (fix the seed, the clock, the ordering): PP \S18's ``reproduce first''.}
+\passo{(c) the fix}{It is programming by coincidence and reward hacking in one diff: (i) it edits the expected
+value of an existing test to match the new output, so the test no longer pins the old behaviour; (ii) it
+special-cases the exact input of the failing scenario instead of fixing the cause; nothing explains why
+\texttt{XMAS} with a backorder should differ. Require: a test that \emph{fails before and passes after} the fix
+without editing existing assertions (FAIL\_TO\_PASS plus PASS\_TO\_PASS); an explanation of the root cause tied to
+the first bad commit found by bisect; the fix at that cause; tests and code changed in separate, reviewable steps.}
+\par\textbf{Answer.} (a) 9 runs; (b) 0.613 with single runs, 0.009 with triple runs (27 runs); (c) reject: it
+rewrites a characterization assertion and special-cases one input. Accept only a root-cause fix with a regression
+test that fails before and passes after, with old tests unchanged.
+\refbib{PP \S18 Debugging (printed pp.~90--98), \S31; \texttt{rules/09\_legacy-refactoring.md}, ``Debugging with
+an agent'', ``Common pitfalls''; \texttt{rules/testing.md} \#1; \texttt{Listas/check/L09-check.py}.}
+\end{sol}
+
+\end{document}

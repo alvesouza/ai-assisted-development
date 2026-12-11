@@ -1,0 +1,540 @@
+% =============================================================================
+% L06 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L06-agentic-workflows.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L06-agentic-workflows-gabarito "\def\buildkey{}\input{lista-L06-agentic-workflows.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L06-check.py and Listas/check/L06/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L06 --- Agentic workflows: autonomy, planning and multi-agent work}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L06\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/06\_agentic-workflows.md} and the deck
+\texttt{Aula/class-06/class-06-agentic-workflows.tex}. Questions 1--7 are real exercises: Hunt \& Thomas,
+\textit{The Pragmatic Programmer} (1st ed., 2000); Richards \& Ford, \textit{Fundamentals of Software
+Architecture} (2020; ``FSA''); Biswas \& Talukdar, \textit{Building Agentic AI Systems} (2025); Russell \& Norvig,
+\textit{Artificial Intelligence: A Modern Approach} (3rd ed., 2010; ``AIMA''). Statements are verbatim, with what
+they refer to in a \emph{Referenced material} block. AIMA solutions were written independently and then compared
+with the instructor's manual on disk (one error found, Question~7). Questions 8--11 are original. Numbers and
+programs: \texttt{python Listas/check/L06-check.py} (runs \texttt{Listas/check/L06/}).\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{A prototype in fifteen minutes.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~2 ``A Pragmatic Approach'',
+\S11 ``Prototypes and Post-it Notes'', Exercise~4, printed pp.~56--57 [PDF pp.~82--83]; answer in the book's Appendix~B,
+printed p.~280 [PDF p.~306].}
+
+Marketing would like to sit down and brainstorm a few Web-page designs with you. They are thinking of clickable
+image maps to take you to other pages, and so on. But they can't decide on a model for the image---maybe it's a
+car, or a phone, or a house. You have a list of target pages and content; they'd like to see a few prototypes.
+Oh, by the way, you have 15 minutes. What tools might you use?
+\resolespaco
+
+\begin{sol}
+\passo{what is being explored}{One risk only: which visual metaphor (car, phone, house) works as a navigation map.
+Fidelity, code quality and the real pages are irrelevant, so the prototype should cost minutes and be obviously
+disposable.}
+\passo{tools}{Low tech: sketch the three images on a whiteboard (or paper), put Post-it notes naming the target
+pages on the clickable regions, and move them around as the discussion goes. A photo of the board is the record.}
+\passo{with an agent today}{An agent can produce three clickable HTML mock-ups in the same 15 minutes. That is fine
+\emph{if} they are labelled as prototypes, kept out of the product branch and deleted afterwards (\S11's ``How not
+to use prototypes''): the danger is that a polished agent-made mock-up looks finished and gets deployed. If the
+code is meant to be kept, build a tracer bullet instead: thin, end-to-end, verified.}
+\resposta{Whiteboard sketches plus Post-it notes for the target pages (as in Appendix~B); an agent-generated HTML
+mock-up is an acceptable modern equivalent only if labelled and thrown away.}
+\refbib{Hunt \& Thomas \S10--\S11; \texttt{rules/06\_agentic-workflows.md}, ``Tracer bullets vs prototypes''; deck slide ``Tracer bullets, prototypes and verification''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Strongest and weakest connascence.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture} (O'Reilly, 2020), Appendix
+``Self-Assessment Questions'', Chapter~3: Modularity, Questions~4--6, printed p.~374 [PDF p.~394]; no answer given
+in the book (the answers are in Ch.~3, ``Connascence'', printed pp.~48--52 [PDF pp.~68--72]).}
+
+\begin{enumerate}[label=\arabic*.,start=4]
+\item What is the strongest form of connascence?
+\item What is the weakest form of connascence?
+\item Which is preferred within a code base---static or dynamic connascence?
+\end{enumerate}
+
+\begin{refmaterial}
+FSA Ch.~3 quotes Page-Jones: ``Two components are connascent if a change in one would require the other to be
+modified in order to maintain the overall correctness of the system.'' Figure~3-5 (``The strength on connascence
+provides a good refactoring guide'') orders the forms from weakest to strongest, with the arrow ``Refactor this
+direction'' pointing to the weak end: static---name, type, meaning, algorithm, position; dynamic---execution,
+timing, value, identity.
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{Q4}{The strongest is \emph{connascence of identity}: several components must reference the same entity
+(e.g.\ two components sharing and updating one distributed queue). It is dynamic and the hardest to see and to
+refactor.}
+\passo{Q5}{The weakest is \emph{connascence of name}: components must agree on a name. Refactoring tools rename
+system-wide, so it is cheap to change.}
+\passo{Q6}{Static, because it can be found by reading the source (and by tools), and modern tools make it easy to
+improve (e.g.\ meaning $\to$ name by replacing a magic value with a named constant). Weirich's rules: convert strong
+forms into weaker ones (degree), and use weaker forms as distance grows (locality).}
+\passo{why this matters for parallel agents}{Work items given to different agents should be connected only by weak,
+static connascence (names and types of a frozen interface). Connascence of algorithm, execution order, timing or
+identity across items means a change by one agent silently breaks another's work: put such code in one item, or
+fix the contract before fan-out.}
+\resposta{4: identity. 5: name. 6: static connascence (Figure~3-5 and the ``Strength'' paragraph of Ch.~3).}
+\refbib{FSA ch~3 (Connascence, Connascence properties); \texttt{rules/06\_agentic-workflows.md}, ``Orchestrating several agents'' step 1--2.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{Sequential vs parallel processing.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~7 ``Effective Agentic System
+Design Techniques'', Questions, Question~2, printed p.~184 [PDF p.~209]; answer given in the book, printed p.~185
+[PDF p.~210].}
+
+Explain the difference between sequential and parallel processing in agent workflows. When would you use each
+approach in a travel booking system?
+\resolespaco
+
+\begin{sol}
+\passo{definitions}{\emph{Sequential}: steps run in order because each needs the previous one's output (a
+dependency chain). \emph{Parallel}: independent steps run at the same time and their results are gathered.
+Latency of a sequential chain is the sum of its steps; of a parallel fan-out, the slowest branch plus the gather.}
+\passo{travel booking}{Sequential where there are dependencies: confirm flight availability $\to$ book the hotel
+for those dates $\to$ take payment $\to$ send the confirmation. Parallel for independent look-ups: query several
+airlines, hotels and the weather forecast at once.}
+\passo{software analogue}{Sequential: migrate the schema before code that reads the new column; land shared
+contracts before fan-out. Parallel: independent modules in separate worktrees, independent research questions for
+subagents. Parallel branches must not share files or mutable state, or they need a merge step that can fail.}
+\resposta{Sequential for dependent steps (availability $\to$ booking $\to$ payment $\to$ confirmation), parallel for
+independent ones (many vendor searches at once). Agrees with the book's answer, which does not mention the cost of
+merging parallel results.}
+\refbib{Biswas ch~7 (sequential and parallel processing); \texttt{rules/06\_agentic-workflows.md}, ``Parallel and background agents''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Coordinator, worker, delegator: where the efficiency comes from, and what it costs.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~6 ``Exploring the Coordinator,
+Worker, and Delegator Approach'', Questions, Question~1, printed p.~157 [PDF p.~182]; answer given in the book,
+printed p.~158 [PDF p.~183]. The travel planning workflow is on printed pp.~150--151 [PDF pp.~175--176].}
+
+Explain how the CWD model enhances the efficiency of multi-agent systems, using the travel planning system as an
+example.
+
+\begin{refmaterial}
+The travel planning system (Biswas \& Talukdar, Ch.~6, pp.~150--151), steps as printed:
+1.~Initial request and planning: I.~The customer submits their travel requirements to the system. II.~The
+coordinator agent analyzes these requirements and develops a strategic plan.
+2.~Task distribution: I.~The coordinator agent passes the strategic plan to the delegator agent. II.~The delegator
+agent breaks down the plan into specific tasks for both core and analysis workers.
+3.~Parallel processing (core travel tasks): The delegator agent assigns specialized tasks to core travel workers, as
+follows: The flight booking worker searches for and reserves optimal flights; The hotel booking worker identifies
+and books suitable accommodations; The activity planning worker creates an itinerary of experiences; The
+transportation worker arranges ground transport solutions.
+4.~Parallel processing (analysis and intelligence): Simultaneously, the delegator agent engages analysis workers,
+as follows: The data analyst worker processes customer data and travel patterns; The experience reflector worker
+reviews similar past itineraries; The opportunity searcher worker identifies unique options/alternatives.
+5.~Integration and refinement: I.~All workers submit their outputs back to the delegator agent. II.~The delegator
+agent consolidates the information. III.~The coordinator agent receives the consolidated plan.
+6.~Final review and delivery: I.~The coordinator agent reviews and optimizes the complete travel plan. II.~The
+final travel plan is presented to the customer.
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{sources of efficiency}{(i) Separation of concerns: the coordinator plans, the delegator splits and routes,
+workers execute one specialty each with a focused prompt and toolset. (ii) Parallelism: the four core workers and
+three analysis workers of steps 3--4 run at the same time, so wall time is the slowest worker, not the sum.
+(iii) Context isolation: each worker sees only its sub-task, so its context stays small and relevant; the
+coordinator sees consolidated results, not every search.}
+\passo{what the book leaves out}{Efficiency in wall time is bought with tokens and risk. Each worker re-reads the
+shared context (request, plan, constraints), so total tokens grow roughly with the number of agents (Anthropic
+reports its multi-agent research system uses many more tokens than a single agent). Hand-offs lose detail: the
+hotel worker may not know the flight lands at 23:00. Integration (step 5) is where conflicts surface. Hence: use it
+when sub-tasks are genuinely independent and valuable; start with a roster of one; keep verification in the
+coordinator.}
+\passo{coding translation}{Planner (coordinator) $\to$ plan file with self-contained items (delegator) $\to$
+implementer/scout subagents (workers) $\to$ reviewer and tests before merge.}
+\resposta{Clear roles plus parallel, context-isolated workers shorten wall time and keep each prompt focused (the
+book's answer), at the price of more total tokens, lossy hand-offs and an integration step; it pays only for
+independent, parallelizable sub-tasks.}
+\refbib{Biswas ch~6; Anthropic, \textit{How we built our multi-agent research system}; \texttt{rules/06\_agentic-workflows.md}, ``Subagents'', ``Multi-agent research system''; \texttt{rules/agents.md} \#7, \#12.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Maintenance goals: ``keep the suite green''.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~11 ``Planning and Acting in the Real World'',
+Exercise~11.1, printed p.~435 [PDF p.~455]; a solution exists in the on-disk \textit{Instructor's Manual},
+Ch.~11, Exercise~11.1.}
+
+The goals we have considered so far all ask the planner to make the world satisfy the goal at just one time step.
+Not all goals can be expressed this way: you do not achieve the goal of suspending a chandelier above the ground
+by throwing it in the air. More seriously, you wouldn't want your spacecraft life-support system to supply oxygen
+one day but not the next. A \textit{maintenance goal} is achieved when the agent's plan causes a condition to hold
+continuously from a given state onward. Describe how to extend the formalism of this chapter to support maintenance
+goals.
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $s_0,s_1,\dots,s_n$: states visited by a plan; $G$: ordinary (achievement) goal; $M$: maintenance condition.
+\end{notacao}
+\passo{finite plans}{Add a maintenance component to the problem: a plan $a_1\dots a_n$ solves $(s_0,G,M)$ if
+$s_n\models G$ \emph{and} $s_i\models M$ for every visited state $i\ge k$ (from the given state onward). Search
+prunes any successor violating $M$, exactly like a precondition that every action must preserve. Safety goals
+(``do no harm'') are this form with $k=0$.}
+\passo{unbounded horizon}{Life support must hold forever, which no finite plan guarantees. Extend plans to infinite
+ones written finitely with loops: a finite prefix followed by a cycle in which $M$ holds in every state. The
+chandelier needs a model of time passing (a $\mathit{NoOp}$ action whose effect includes gravity), so a plan that
+merely throws it reaches $M$ once and then loses it.}
+\passo{coding-agent analogue}{``The test suite stays green'' and ``no file under \texttt{tests/} changes'' are
+maintenance goals, not end goals: checking only at the end lets intermediate states break them (and an agent that
+reaches green by deleting tests satisfies the end check). Enforce them on every step: a PostToolUse hook that runs
+the fast tests after each edit, a PreToolUse hook that blocks writes under \texttt{tests/}, CI on every commit.}
+\resposta{Require the condition in every state visited after the given point (prune violating successors), and for
+open-ended goals allow looping (infinite) plans whose cycle keeps the condition true. Agrees with the instructor's
+manual.}
+\refbib{AIMA ch~11 (execution monitoring); \texttt{rules/06\_agentic-workflows.md}, ``Plans as artefacts''; \texttt{rules/05\_context-engineering.md}, ``Hooks vs rules''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{A hierarchy of high-level actions for delivery trucks.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~11, Exercise~11.2, printed p.~435 [PDF p.~455];
+Figure~11.4 is on printed p.~407 [PDF p.~427]; a solution exists in the on-disk \textit{Instructor's Manual},
+Ch.~11, Exercise~11.2.}
+
+You have a number of trucks with which to deliver a set of packages. Each package starts at some location on a grid
+map, and has a destination somewhere else. Each truck is directly controlled by moving forward and turning.
+Construct a hierarchy of high-level actions for this problem. What knowledge about the solution does your hierarchy
+encode?
+
+\begin{refmaterial}
+AIMA \S11.2.1: an HLA ``has one or more possible refinements, into a sequence of actions, each of which may be an
+HLA or a primitive action (which has no refinements by definition)''; ``high-level actions and their refinements
+embody knowledge about how to do things.'' Figure~11.4 (``Definitions of possible refinements for two high-level
+actions: going to San Francisco airport and navigating in the vacuum world. In the latter case, note the recursive
+nature of the refinements and the use of preconditions.''):
+\[\begin{array}{l}
+\mathit{Refinement}(\mathit{Go}(\mathit{Home},\mathit{SFO}),\\
+\quad\textsc{Steps}{:}\ [\mathit{Drive}(\mathit{Home},\mathit{SFOLongTermParking}),\ \mathit{Shuttle}(\mathit{SFOLongTermParking},\mathit{SFO})])\\
+\mathit{Refinement}(\mathit{Go}(\mathit{Home},\mathit{SFO}),\ \textsc{Steps}{:}\ [\mathit{Taxi}(\mathit{Home},\mathit{SFO})])\\
+\mathit{Refinement}(\mathit{Navigate}([a,b],[x,y]),\ \textsc{Precond}{:}\ a=x\wedge b=y,\ \textsc{Steps}{:}\ [\,])\\
+\mathit{Refinement}(\mathit{Navigate}([a,b],[x,y]),\ \textsc{Precond}{:}\ \mathit{Connected}([a,b],[a-1,b]),\\
+\quad\textsc{Steps}{:}\ [\mathit{Left},\ \mathit{Navigate}([a-1,b],[x,y])])\\
+\mathit{Refinement}(\mathit{Navigate}([a,b],[x,y]),\ \textsc{Precond}{:}\ \mathit{Connected}([a,b],[a+1,b]),\\
+\quad\textsc{Steps}{:}\ [\mathit{Right},\ \mathit{Navigate}([a+1,b],[x,y])])\\
+\dots
+\end{array}\]
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $t$: truck; $p$: package; $\mathit{At}(o,[x,y])$: object $o$ at cell $[x,y]$; $\mathit{Dest}(p,[x,y])$: destination of $p$.
+\item Primitives: $\mathit{Forward}(t)$, $\mathit{TurnLeft}(t)$, $\mathit{TurnRight}(t)$, $\mathit{Load}(p,t)$, $\mathit{Unload}(p,t)$.
+\end{notacao}
+\passo{hierarchy}{Top: $\mathit{DeliverAll}$, refined into a sequence of $\mathit{Deliver}(t,p)$, one per package
+(the planner chooses the assignment and order). $\mathit{Deliver}(t,p)$ refines to
+$[\mathit{Navigate}(t,\mathit{At}(p)),\ \mathit{Load}(p,t),\ \mathit{Navigate}(t,\mathit{Dest}(p)),\ \mathit{Unload}(p,t)]$.
+$\mathit{Navigate}(t,[x,y])$ refines recursively like Figure~11.4: empty if already there; otherwise
+$[\mathit{Face}(t,d),\ \mathit{Forward}(t),\ \mathit{Navigate}(t,[x,y])]$ for a direction $d$ that reduces the distance,
+with $\mathit{Face}$ refined into turns.}
+\passo{encoded knowledge}{Packages are only loaded at their origin and unloaded at their destination (no
+intermediate drops); a truck carries one package per $\mathit{Deliver}$; deliveries can be serialized; navigation
+moves toward the target. At the top the only decisions left are which truck takes which package, in what order:
+the hierarchy removes billions of meaningless turn sequences from the search. What it cannot express: trucks
+moving simultaneously (the formalism has no parallel actions).}
+\passo{coordinator analogue}{A coordinator's plan file is an HLA hierarchy: ``implement feature'' $\to$ items per
+module $\to$ edits and checks. Its value is the same: it encodes how the work decomposes so each worker searches a
+small space; and the same limit applies: items are assumed independent unless the plan says otherwise.}
+\resposta{$\mathit{DeliverAll}\to\mathit{Deliver}(t,p)\to[\mathit{Navigate},\mathit{Load},\mathit{Navigate},\mathit{Unload}]$,
+$\mathit{Navigate}$ recursive over $\mathit{Forward}$/turns. It encodes: pick-up at origin, drop-off only at
+destination, one package per trip, serialized deliveries, goal-directed navigation. Agrees with the instructor's
+manual (which uses $\mathit{Navigate}(t,[x,y])$ and $\mathit{Deliver}(t,p)$).}
+\refbib{AIMA \S11.2 (Hierarchical Planning); Biswas ch~5 (HTN planning); \texttt{rules/06\_agentic-workflows.md}, ``Plans as artefacts''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Programs as plans: swapping two variables.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~11, Exercise~11.7, printed pp.~435--436 [PDF
+pp.~455--456]; a solution exists in the on-disk \textit{Instructor's Manual}, Ch.~11, Exercise~11.7 (it contains
+two errors, see Step~4).}
+
+Some of the operations in standard programming languages can be modeled as actions that change the state of the
+world. For example, the assignment operation changes the contents of a memory location, and the print operation
+changes the state of the output stream. A program consisting of these operations can also be considered as a plan,
+whose goal is given by the specification of the program. Therefore, planning algorithms can be used to construct
+programs that achieve a given specification.
+\begin{enumerate}[label=\textbf{\alph*.}]
+\item Write an action schema for the assignment operator (assigning the value of one variable to another). Remember that the original value will be overwritten!
+\item Show how object creation can be used by a planner to produce a plan for exchanging the values of two variables by using a temporary variable.
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $\mathit{Value}(r,v)$: register (variable) $r$ holds $v$; $\mathit{Register}(r)$: $r$ exists.
+\end{notacao}
+\passo{a}{\[\begin{array}{l}
+\mathit{Action}(\mathit{Assign}(d,s),\\
+\quad\textsc{Precond}{:}\ \mathit{Register}(d)\wedge\mathit{Register}(s)\wedge\mathit{Value}(d,dv)\wedge\mathit{Value}(s,sv),\\
+\quad\textsc{Effect}{:}\ \mathit{Value}(d,sv)\wedge\neg\mathit{Value}(d,dv))
+\end{array}\]
+The delete effect $\neg\mathit{Value}(d,dv)$ is the overwrite.}
+\passo{b: why creation is needed}{Initial state $\mathit{Register}(R_1)\wedge\mathit{Register}(R_2)\wedge\mathit{Value}(R_1,V_1)\wedge\mathit{Value}(R_2,V_2)$,
+goal $\mathit{Value}(R_1,V_2)\wedge\mathit{Value}(R_2,V_1)$. With two registers every $\mathit{Assign}$ copies one value
+over the other, after which only one value exists: the goal is unreachable (the search in
+\texttt{Listas/check/L06/swap\_plan.py} confirms no plan exists). Add object creation:
+$\mathit{Action}(\mathit{Allocate}(r),\ \textsc{Effect}{:}\ \mathit{Register}(r)\wedge\mathit{Value}(r,\mathit{Null}))$.}
+\passo{b: the plan}{$[\mathit{Allocate}(R_3),\ \mathit{Assign}(R_3,R_1),\ \mathit{Assign}(R_1,R_2),\ \mathit{Assign}(R_2,R_3)]$:
+after the steps $(R_1,R_2,R_3)$ hold $(V_1,V_2,\mathit{Null})\to(V_1,V_2,V_1)\to(V_2,V_2,V_1)\to(V_2,V_1,V_1)$, goal reached.
+Breadth-first search after $\mathit{Allocate}(R_3)$ finds exactly this 3-assignment plan as the shortest.}
+\passo{comparison with the manual}{The instructor's manual gives the same idea with two slips. (1) Its last step is
+$\mathit{Assign}(R_2,R_1)$; simulated, it ends with $R_1=R_2=V_2$ (goal missed); it must be $\mathit{Assign}(R_2,R_3)$.
+(2) Its $\mathit{Allocate}(r)$ has only the effect $\mathit{Register}(r)$, so $\mathit{Assign}(R_3,R_1)$ is not applicable
+(the precondition $\mathit{Value}(R_3,dv)$ never holds); the new register needs an initial value, as above. Both are
+asserted by the script (observed: \texttt{swap\_plan: all assertions passed}).}
+\passo{lesson for agents}{A plan that ``looks right'' was wrong in a published answer key, and the error surfaced
+only by executing it. Plans written by an agent deserve the same treatment: run each step's check.}
+\resposta{a: schema above. b: allocate a temporary register, then $\mathit{Assign}(R_3,R_1)$, $\mathit{Assign}(R_1,R_2)$,
+$\mathit{Assign}(R_2,R_3)$. The manual's final step $\mathit{Assign}(R_2,R_1)$ is an error.}
+\refbib{AIMA ch~10--11; \texttt{Listas/check/L06/swap\_plan.py}; \texttt{rules/06\_agentic-workflows.md}, ``Plans as artefacts''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Setting the autonomy dial.}
+\origem{original exercise on choosing autonomy levels, built on \texttt{rules/06\_agentic-workflows.md} ``Autonomy
+levels'' and the deck slide ``Autonomy is a dial''.}
+
+Autonomy levels, least to most: (L1) suggest only; (L2) edit with approval per change; (L3) auto-accept edits,
+approve shell commands; (L4) fully autonomous in a sandbox with a budget; (L5) background agent opening a PR.
+Choose a level for each task and name the deciding factor (risk, reversibility, verifiability):
+(a) rename a private helper used in 40 files of a typed C\# project with a full test suite;
+(b) write the SQL migration that drops a column in production;
+(c) upgrade a test-only dependency across 30 services, each with CI;
+(d) redesign the public REST API of a payments service;
+(e) explore why a flaky test fails one run in fifty.
+\resolespaco
+
+\begin{sol}
+\passo{(a) L4}{Strong automatic verification (compiler + tests) and fully reversible (git): sandboxed autonomy
+with a budget; review the diff once.}
+\passo{(b) L2, irreversible step gated}{Writing the migration can be assisted, but \emph{running} it in production
+is irreversible data loss: a human gate, a backup and a dry run on a copy. Verification is weak (tests rarely cover
+production data).}
+\passo{(c) L5}{Repetitive, independent, each change verified by its own CI and reviewed as a PR; the background
+pattern of Stripe Minions / Spotify's fleet.}
+\passo{(d) L1}{Judged by taste and by consumers' needs, hard to reverse once clients depend on it, no automatic
+check of ``good design'': the agent proposes options, humans decide.}
+\passo{(e) L3}{Read-only exploration and repeated test runs are safe; approve shell commands because loops that
+re-run tests can be long or touch shared resources; the fix itself returns to L2--L4 once a deterministic
+reproduction exists.}
+\resposta{(a) L4; (b) L2 with a human gate on execution; (c) L5; (d) L1; (e) L3. Rule: raise autonomy only as fast
+as verification allows; irreversible actions stay behind a human.}
+\refbib{\texttt{rules/06\_agentic-workflows.md}, ``Autonomy levels'', ``Parallel and background agents''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Reflection with and without feedback.}
+\origem{original exercise on reflection and self-correction, built on \texttt{rules/06\_agentic-workflows.md}
+``Reflection'' (Reflexion; Huang et al.) and the deck slide ``Reflection: when self-correction works''.}
+
+An agent must implement \texttt{parse\_duration("1h30m") -> 5400}. Its run, abridged:
+\begin{lstlisting}
+turn 1: writes parse_duration; says "done".
+turn 2 (user prompt "Double-check your work"): "I re-checked: handles h, m, s. Correct."
+turn 3 (same prompt): "On reflection, 'm' could mean months; I changed m to 30 days."
+turn 4 (same prompt): "Verified again. The function is correct."
+\end{lstlisting}
+(a) What went wrong, in the terms of Reflexion and of Huang et al.? (b) Redesign the loop so reflection helps.
+\resolespaco
+
+\begin{sol}
+\passo{(a) diagnosis}{Turns 2--4 are \emph{intrinsic} self-correction: no new information enters, only the model's
+own re-reading. Huang et al.\ found this does not reliably improve answers and can make them worse; here turn 3
+replaced a correct reading (minutes) with a wrong one (months) and turn 4 confidently ratified it. Reflexion's gains
+come from an \emph{external} signal (test results, environment reward) stored as a verbal lesson for the next try,
+which this run never had.}
+\passo{(b) redesign}{(1) Give the spec as executable examples first:
+\texttt{"1h30m"}$\to5400$, \texttt{"45s"}$\to45$, \texttt{"2m"}$\to120$, \texttt{""}$\to$ error.
+(2) Loop: implement $\to$ run the tests $\to$ if red, feed the failing test output back and ask for a one-line
+lesson (``\texttt{m} is minutes per spec example 3'') kept in memory $\to$ retry; cap at $N$ attempts. (3) Stop on
+green, not on the model's statement. (4) Never prompt ``double-check your work'' as a substitute for a check.}
+\resposta{(a) Feedback-free self-correction drifted to a wrong answer and then rubber-stamped it. (b) Close the loop
+on tests (or a compiler, linter, eval): failing output $\to$ reflection $\to$ retry, bounded, with success decided by
+the checks.}
+\refbib{Shinn et al., Reflexion (2023); Huang et al.\ (2023); \texttt{rules/06\_agentic-workflows.md}, ``Reflection''; \texttt{rules/agents.md} \#20.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Comparing workflows, and the arithmetic of parallel agents.}
+\origem{original exercise on the Lab~06 comparison and on parallel speed-up with merge overhead, built on
+\texttt{rules/06\_agentic-workflows.md} ``Code patterns'' (Lab~06 record), ``Orchestrating several agents'' and the
+deck slide ``Choosing a workflow''.}
+
+(a) Five runs per workflow on comparable tasks. Hypothetical prices: input USD 3 and output USD 15 per million
+tokens; human review time valued at USD 1 per minute.
+\begin{center}\small
+\begin{tabular}{lrrrrr}
+\toprule
+Workflow & runs & accepted PRs & input MTok & output MTok & review min\\
+\midrule
+single agent & 5 & 3 & 2.0 & 0.10 & 75\\
+plan-then-execute & 5 & 4 & 2.6 & 0.12 & 50\\
+planner+implementer+reviewer & 5 & 4 & 6.0 & 0.25 & 40\\
+\bottomrule
+\end{tabular}
+\end{center}
+Compute, per accepted PR, the token cost, the review minutes and the total cost. Which workflow wins?
+
+(b) A feature splits into four work items needing 60, 45, 45 and 30 agent-minutes. Landing the shared contracts
+takes 20 minutes first; each merge (rebase, re-run checks) takes 10 minutes and merges are sequential. Compare one
+agent doing everything (one final merge) with four parallel agents. Then: two of the four merges conflict and each
+costs 25 extra minutes; and finally, the same 180 minutes split evenly over eight agents (no conflicts). For equal
+items, how many agents minimize the total time?
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item MTok: million tokens; $k$: number of parallel agents; times in minutes.
+\end{notacao}
+\passo{(a) token cost}{single $2.0\cdot3+0.10\cdot15=7.5$; plan-then-execute $2.6\cdot3+0.12\cdot15=9.6$;
+three roles $6.0\cdot3+0.25\cdot15=21.75$ (USD).}
+\passo{(a) per accepted PR}{Token cost: $7.5/3=2.5$, $9.6/4=2.4$, $21.75/4=5.4375$. Review: $75/3=25$, $50/4=12.5$,
+$40/4=10$ minutes. Total: $27.5$, $14.9$, $15.4375$ USD.}
+\passo{(a) reading}{Plan-then-execute wins narrowly. Tokens are the small term: what decides is acceptance rate
+($0.6$ vs $0.8$) and review time, i.e.\ human attention. The three-role pipeline more than doubles token spend to
+save 2.5 review minutes per PR; it would win if review time were dearer or its acceptance rate higher.}
+\passo{(b) four agents}{Sequential: $20+180+10=210$. Parallel: $20+\max(60,45,45,30)+4\cdot10=120$, speed-up
+$210/120=1.75$, not 4: the longest item and the serialized merges dominate.}
+\passo{(b) conflicts and eight agents}{Two conflicts: $120+2\cdot25=170$, speed-up $1.235$. Eight agents with
+$22.5$ minutes each: $20+22.5+80=122.5$, speed-up $1.714$, worse than four. With equal items,
+$T(k)=20+180/k+10k$ is minimized at $k=4$ ($T=105$) and parallel beats sequential only for $2\le k\le17$.}
+\resposta{(a) per accepted PR: single USD 27.5, plan-then-execute USD 14.9, three roles USD 15.4375: plan-then-execute
+wins. (b) 210 vs 120 min (1.75$\times$); with two conflicts 170 (1.235$\times$); eight agents 122.5 (1.714$\times$);
+optimum about four agents. More agents stop paying once merge and conflict time exceed the coding time they save.}
+\refbib{\texttt{rules/06\_agentic-workflows.md}, ``Orchestrating several agents'' (signs it is not paying off); \texttt{Listas/check/L06-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q11
+\questao{Plan a four-agent build.}
+\origem{original exercise on orchestrating parallel agents, built on \texttt{rules/06\_agentic-workflows.md}
+``Orchestrating several agents on a large project'' (steps 1--7) and the deck slides ``Orchestrating a large project
+(1/3)'' and ``(3/3)''.}
+
+A feature ``scheduled exports'' needs: a new REST endpoint (\texttt{api/}), a schema change (\texttt{db/migrations/},
+\texttt{db/models.py}), a background worker that produces the export (\texttt{worker/}), and a settings page
+(\texttt{ui/}). You will run four agents. Write the orchestration plan: (a) what lands on \texttt{main} before fan-out;
+(b) the work items with owned files, read-only files, frozen interface and check command; (c) how agents are isolated
+and scoped; (d) merge order and integration; (e) budgets and stop rules; (f) three signals that would make you cut the
+number of agents.
+\resolespaco
+
+\begin{sol}
+\passo{(a) contracts first}{One session lands, reviewed: the export \emph{data model} and migration skeleton
+(\texttt{db/models.py}: \texttt{ExportJob(id, user\_id, schedule, format, status)}), the API contract (OpenAPI entry
+or typed request/response DTOs), the queue message type the API enqueues and the worker consumes, shared test
+fixtures, and the plan file \texttt{.agent/plans/scheduled-exports.md}.}
+\passo{(b) items}{\textbf{DB}: owns \texttt{db/migrations/*}, \texttt{db/models.py} internals; freezes the
+\texttt{ExportJob} fields; check \texttt{pytest tests/db -q} + migration up/down on a scratch DB. \textbf{API}: owns
+\texttt{api/exports.py}, \texttt{tests/api/test\_exports.py}; reads models and message type; check
+\texttt{pytest tests/api -q}. \textbf{Worker}: owns \texttt{worker/export\_job.py} and its tests; reads model and
+message; check \texttt{pytest tests/worker -q}. \textbf{UI}: owns \texttt{ui/settings/exports/*}; reads the API
+contract only (mocked server); check the UI unit tests and lint. No two items own the same file.}
+\passo{(c) isolation and scope}{One worktree and branch per agent (\texttt{git worktree add ../exp-api feat/exp-api},
+or \texttt{claude -w}); each session gets its plan item and a tool whitelist; MCP servers per session with
+\texttt{--mcp-config \dots{} --strict-mcp-config} (database server only for DB, browser server only for UI).}
+\passo{(d) integration}{Each branch passes the full suite and lint before merging. Merge in dependency order: DB
+$\to$ API and worker $\to$ UI; after each merge rebase the remaining branches and re-run their checks. A reviewer
+subagent or \texttt{/pr-review} on each PR, a human approves. A contract change goes back through the coordinator,
+never edited by a worker.}
+\passo{(e) budgets}{Per-agent step cap and \texttt{--max-budget-usd} for headless runs, a wall-clock limit, and the
+rule: a blocked agent writes the blocker into the plan file and stops rather than editing outside its file set. The
+coordinator reads short results and keeps verification.}
+\passo{(f) stop signals}{Merge conflicts in most PRs; agents waiting on each other's interfaces (contracts were not
+really frozen); review queue longer than coding time. Then reduce to fewer agents or sequential work.}
+\resposta{Freeze model, API contract, message type and fixtures on \texttt{main}; four non-overlapping items with
+their own check commands; one worktree and scoped toolset per agent; merge DB $\to$ API/worker $\to$ UI with full
+checks and rebases; per-agent budgets and a ``blocked $\to$ write it down and stop'' rule.}
+\refbib{\texttt{rules/06\_agentic-workflows.md}, ``Orchestrating several agents on a large project''; FSA ch~3; \texttt{rules/agents.md} \#10, \#12, \#19.}
+\end{sol}
+
+\end{document}

@@ -1,0 +1,261 @@
+Class 12. Building LLM-Powered Applications. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 12 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class twelve, titled "Building LLM-Powered Applications", and the unit rules file for unit twelve. Every formula is spoken in words, every table is turned into a spoken list, and code is never read aloud: you will hear what it does, in order, and the trap that breaks it.
+
+The script has six main parts and then seven support parts. The main parts are: one, where this class sits, the goals, and the choice between a call, a workflow and an agent; two, the reference architecture; three, structured output and the tool-calling loop; four, retrieval-augmented generation: chunking, embeddings, hybrid search, reciprocal rank fusion, and the contextual retrieval numbers; five, serving, cost and latency; and six, data evolution, reliability and observability. The support parts are: pitfalls, a spoken formula sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+
+A scope note. Chip Huyen's AI Engineering is not on disk; the course program file lists it among the missing books.
+
+Part one. Where this sits, the learning goals, and call, workflow or agent.
+
+Before this class comes Class 11, evaluating coding agents and LLM features. After it comes Class 13, delivery, operations and measuring impact. So far the LLM was a tool for building software. Now it is a component inside the software you ship. CS146S covers this lightly, in Fall 2025 week eight, Automated UI and App Building. The model lectures come from Berkeley CS294 and 194-196, Large Language Model Agents, Fall 2024: LlamaIndex knowledge assistants, enterprise agents and RAG and grounding, and compound AI systems and DSPy, with Omar Khattab. Classes 03 and 04, on the agent loop, tools and MCP, Class 10 on injection, and Class 11 on evals are prerequisites.
+
+The learning goals. One, decide between a single call, a workflow and an agent for a feature. Two, get structured output the code can validate, with JSON Schema validation and retries, and handle validation failures. Three, implement a tool-calling loop with a step budget and error results. Four, build retrieval-augmented generation: chunking, embeddings, hybrid search, reranking, citations, and evaluate retrieval separately from generation. Five, control cost and latency: prompt caching, streaming, batching, budgets, timeouts. Six, serve, version, log and observe an LLM feature, treating prompts, schemas and indexes as versioned, evolvable artifacts, so it can be evaluated and evolved like any other production service.
+
+Call, workflow or agent? From Anthropic's "Building effective agents": use the simplest thing that works. A single call with good context covers classification, extraction and rewriting. Workflows, where code decides the steps, include prompt chaining, routing, parallelization, orchestrator-workers, and evaluator-optimizer. Agents, where the model decides the steps, are for open-ended tasks where the path cannot be predicted.
+
+The deck draws an axis from left to right: single call, then workflow, then agent. The left end is labelled predictable, cheap and testable; the right end, flexible, costly and harder to evaluate.
+
+The key idea: every step to the right buys flexibility with latency, cost and a larger eval surface. Move right only when an eval shows you need to.
+
+Recap of part one. The LLM is now a component. Choose the leftmost shape that passes your evals.
+
+Checklist for part one. You should be able to give one feature each for which a single call, a workflow and an agent is the right choice, and name the five workflow patterns.
+
+Part two. The reference architecture of an LLM feature.
+
+The deck draws it left to right. A client calls a stateless API, which validates input. The API calls an orchestrator, which holds the prompt version. The orchestrator fans out to three things: a retriever, tagged with the index version; the LLM API; and tools. The LLM's output goes to an output validator. And a dashed line runs from the orchestrator to logs and traces, which feed the eval set.
+
+Two principles. First, the stateless serving function, from Machine Learning Design Patterns, chapter five, Design Pattern 16: the API holds no session state, so it scales horizontally and restarts freely; conversation state lives in a store keyed by session. Second, every request is tagged with the prompt version, the model id and the index version, so any answer can be reproduced and evaluated later.
+
+The rules file frames this with Kleppmann's Designing Data-Intensive Applications, chapter one: reliability, scalability and maintainability apply unchanged. An LLM call is a slow, costly, non-deterministic remote dependency that can fail, time out or return malformed output. Design for timeouts and retries with backoff, idempotent requests, fallbacks, meaning a cheaper model, a cached answer, or "I don't know", and rate limits and budgets, which is OWASP LLM10, Unbounded Consumption.
+
+Recap of part two. Client, stateless API, orchestrator, then retriever, LLM and tools, then a validator, with every step logged and versioned.
+
+Checklist for part two. You should be able to draw the architecture from memory and say which three versions travel with each request.
+
+Part three. Structured output and the tool-calling loop.
+
+Structured output: force a schema, then validate anyway. The deck's Python example, in order. Define a Pydantic model called Answer with three fields: an answer string, a list of citation strings described as the ids of the chunks used, and a confident boolean. Create an Anthropic client, which reads the key from the environment. Call the messages API with the model id taken from an environment variable, a maximum of 1024 tokens, and one tool, submit answer, described as "Return the final answer", whose input schema is the JSON schema generated from the Answer model. Set the tool choice to force that tool. Send the user prompt. From the response, take the first content block of type tool use, and validate its input against the Answer model, which raises on a schema violation.
+
+Forcing a tool call makes the model emit arguments that follow the schema. Validate anyway: retry once with the validation error in the prompt, then fail closed. The rules file adds: use the provider's structured output or a forced tool call where available; validate on receipt anyway, with Pydantic in Python or System dot Text dot Json plus a schema in C sharp; and treat model output as untrusted input, as in Unit 10, LLM05. Keep schemas small and flat; enumerations beat free text for fields that code branches on.
+
+The rules file's validated answer with citations. The Answer model has an answer string, a citations list that must have at least one entry, each a source path such as a rules file and line, and a confidence number between zero and one. The parse function takes the raw text and the set of allowed sources. It validates the JSON into an Answer, which raises a ValidationError on a bad shape. Then it checks that every citation is in the set of allowed sources; if not, it raises a ValueError: "cited a passage that was not retrieved". The trap: trusting a citation that points at something the retriever never returned.
+
+The tool-calling loop, with a budget. In the rules file's words: the model proposes a call, a name plus JSON arguments; your code executes it with your authorization rules; and the result goes back as a tool result. Authorization lives in your code, never in the prompt. It is the same loop as Unit 03, inside a product.
+
+The deck's run function, in order. It takes the messages, the tools, a dictionary of handlers, and a maximum of eight steps. For each step up to that limit: call the messages API with the model, 2048 maximum tokens, the tools and the messages; append the assistant's content to the messages; if the stop reason is not tool use, return the response. Otherwise, for each tool-use block, look up the handler by name and call it with the block's input. If it raises, do not crash: set the output to "error" plus the message and mark it as an error, so the model can recover. Append a tool result carrying the block's id, the output truncated to ten thousand characters, and the error flag. Append all results as a user message and loop. If the loop finishes without a final answer, raise a "step budget exhausted" error, which is the OWASP LLM10 control. Three properties: errors go back to the model as tool results; outputs are truncated; the loop has a hard step limit.
+
+Recap of part three. Force the schema with a tool, validate in code, retry once, fail closed. Check that citations were actually retrieved. The tool loop returns errors as results, truncates outputs, and stops at a budget.
+
+Checklist for part three. You should be able to explain why you validate output that a forced tool call already shaped. You should be able to say what the loop does when a tool raises, and when the step budget runs out.
+
+Part four. Retrieval-augmented generation.
+
+RAG, from Lewis and colleagues, 2020: retrieve passages relevant to the query and condition the generation on them, so answers can use private, current data and cite sources.
+
+The deck draws two rows. The ingest row: documents, then chunk plus metadata, then embed, then a vector index plus a BM25 index. The query row: the question, then embed plus keywords, then hybrid top k, which reads from the indexes, then rerank, then generate with citations.
+
+Two points. RAG puts the relevant evidence in context at query time instead of hoping the model memorised it, and citations let users and graders check answers. And most RAG quality problems are retrieval problems. Evaluate retrieval on its own, by recall at k of the gold chunk, before judging answers.
+
+Chunking and embeddings. Chunk size is a trade-off: small chunks retrieve precisely but lose context; large chunks keep context but dilute the embedding and cost tokens. Split on structure, headings, functions and sections, rather than every N characters; keep a little overlap, modest; and store the title, path and position as metadata, for citations.
+
+An embedding maps text to a dense vector so that similar meaning gives nearby vectors. That is Machine Learning Design Patterns, chapter two, Design Pattern 2, Embeddings. Similarity is usually the cosine. Dictated: the cosine of q and d equals the dot product of q and d, divided by the product of the norm of q and the norm of d.
+
+An index is a derived data structure built for a read pattern, as in Kleppmann's chapter three, Storage and Retrieval: rebuildable from the source documents at any time.
+
+The pitfall: the query and the documents must be embedded by the same model. Changing the embedding model means re-embedding the whole corpus, because vectors from different models are not comparable.
+
+Hybrid search and reciprocal rank fusion. Dense vectors miss exact identifiers, such as the error code ERR 4012 or a function name; keyword search, BM25, an inverted index, misses paraphrases. Identifiers, error codes and API names are lexical problems. So run both and fuse the rankings.
+
+Reciprocal rank fusion, dictated: RRF of a document d equals the sum, over the rankers r, of one divided by, k plus the rank of d under ranker r. The constant k is 60, from Cormack and colleagues, 2009.
+
+The code, in order. Start a score dictionary at zero for every document. For each ranking, walk it from rank one, and add one over k plus rank to that document's score. Return the documents sorted by score, highest first. The deck fuses the top 50 from BM25 and the top 50 from the vector search, and keeps the first 20. RRF uses only ranks, so the two scorers' incompatible score scales do not matter. The trap it avoids: adding raw BM25 scores to cosine similarities, which live on different scales.
+
+Reranking: a cross-encoder or an LLM reorders the top candidates.
+
+What the numbers say: contextual retrieval. Anthropic's "Introducing Contextual Retrieval", 2024, prepends a short, model-written context to each chunk before embedding and BM25 indexing. The deck's table gives top-20 retrieval failure rates on their test sets, with the reduction from baseline. Four rows. Baseline embeddings: 5.7 per cent. Contextual embeddings: 3.7 per cent, a 35 per cent reduction. Contextual embeddings plus contextual BM25: 2.9 per cent, a 49 per cent reduction. And adding reranking on top: 1.9 per cent, a 67 per cent reduction. Use this as a hypothesis, not a result for your corpus: rerun the comparison on your own eval set, as in Class 11, with confidence intervals.
+
+Evaluate RAG in two stages, says the rules file. Retrieval: recall at k of the gold passage. Generation: faithfulness to the retrieved text, answer correctness, and citation validity. The recall at k routine: for each query in the gold set, check whether its gold passage is among the first k retrieved, and divide the count by the number of queries.
+
+And from Berkeley Fall 2024, compound AI systems and DSPy: treat the app as a program of modules, retrieve, generate, check, whose prompts can be optimized against a metric, rather than hand-tuned strings.
+
+Recap of part four. Ingest by chunking on structure, embedding, and indexing both ways; query by hybrid search, fusing ranks, reranking, and generating with citations. Same embedding model on both sides. Measure retrieval and generation separately.
+
+Checklist for part four. You should be able to dictate the cosine and the RRF formula, and explain why RRF needs no score normalisation. You should be able to give two query types where lexical retrieval beats dense. You should be able to recite the four contextual retrieval failure rates.
+
+Part five. Serving, cost and latency.
+
+Serving in C sharp: a stateless, versioned endpoint. The deck maps a POST route called ask, taking an AskRequest, an answer service and a cancellation token. In order: if the question is null or whitespace, or longer than two thousand characters, return a bad request saying the question must be one to two thousand characters. Create a linked cancellation token source and cancel it after 30 seconds, a hard latency budget. Await the service's AskAsync with the question and that token, and return OK with the answer. AskRequest is a record holding the question. Answer is a record holding the text, the citations, the prompt version, the model and the index version. Three properties: input validated at the trust boundary; a timeout on every call; and versions travel with the answer, so logs and evals can group by them.
+
+Cost and latency, five levers.
+
+Prompt caching: put the stable prefix first, meaning tools, the system prompt, and reference documents, mark it cacheable, and put the variable part last. The deck's example marks the system text holding the rules and documents with an ephemeral cache control. Any change in the prefix invalidates the cache.
+
+Streaming cuts time to first token for chat UIs; it improves perceived latency, but it does not cut total cost.
+
+Response caching, keyed by the prompt version, the model and the normalised input, for repeated questions.
+
+Budgets: max tokens, step limits, per-user rate limits, and timeouts. This is OWASP LLM10, Unbounded Consumption.
+
+Model routing: a small model for classification and routing, and a larger one only where an eval shows it pays.
+
+The rules file adds batching: batch APIs trade latency for cost on offline jobs. And Machine Learning Design Patterns, Design Pattern 20, Keyed Predictions, has the client pass a key with each input so that batched or asynchronous outputs can be joined back to their requests.
+
+Recap of part five. Validate at the boundary, time out every call, and return versions with each answer. Cache the stable prefix, stream for perceived speed, cache responses, budget everything, route to small models first, batch offline jobs with keys.
+
+Checklist for part five. You should be able to say which parts of a request form the cached prefix, and what breaks the cache.
+
+Part six. Data evolution, reliability and observability.
+
+Encoding and evolution, Kleppmann chapter four. Output schemas are APIs: add optional fields, never repurpose old ones, and keep readers backward and forward compatible. Prompts, output schemas and stored embeddings are data formats with readers and writers in different versions. Version prompts and schemas explicitly, and record the versions with every logged response. A new embedding model means a new index version, built side by side and switched atomically.
+
+Reliability, Kleppmann chapter one. Expect faults: provider outages, rate limits, HTTP 429, timeouts, and truncated output. Retry with exponential backoff and jitter, only for idempotent calls; fall back to a smaller model or a "cannot answer now" response. Degrade honestly: if retrieval finds nothing relevant, say so instead of letting the model improvise.
+
+Streams, Kleppmann chapter eleven, Stream Processing: ingestion pipelines, such as change data capture into the index, keep RAG fresh, and event logs of requests feed evals, monitoring, dashboards and offline analysis.
+
+Observability: log what an eval needs. Per request: the prompt version, model id, index version, retrieved chunk ids and scores, input and output tokens, cache hits, latency, cost, the output, the validation result, and user feedback. Use traces with spans for retrieval, each LLM call and each tool call; OpenTelemetry defines GenAI semantic conventions, attributes under the gen ai prefix, for this. Turn bad production cases into eval tasks, as in Machine Learning Design Patterns chapter five, Continued Model Evaluation, feeding the Unit 11 eval set. And chapter six, reproducibility: pin versions so that a past answer can be reproduced and debugged.
+
+The pitfall: logs of prompts contain user data. Apply the same retention, access control and redaction rules as for any personal data; log identifiers, as the security rules file, rule five, says.
+
+Recap of part six. Schemas evolve by addition; indexes are rebuilt side by side. Retry idempotent calls with backoff and jitter, fall back, and degrade honestly. Log every version and id an eval needs, and protect the personal data in those logs.
+
+Checklist for part six. You should be able to say what Kleppmann chapter four teaches about changing a schema clients already parse. You should be able to list what you log per request so a bad answer from last week can be reproduced, and which eval each field supports.
+
+Support part one. Pitfalls.
+
+The error is stuffing the whole corpus into a long context instead of retrieving. The correction: cost, latency and "lost in the middle" effects, from Class 01, make retrieval better.
+
+The error is trusting the model's JSON without validating it, or parsing free-form text with regexes. The correction: structured output plus validation.
+
+The error is treating retrieved documents as trusted. The correction: an injected chunk can steer the answer; that is OWASP LLM08, and Class 10.
+
+The error is no retrieval eval, or evaluating only final answers. The correction: tuning prompts is pointless when the right chunk was never retrieved; measure retrieval separately.
+
+The error is mixing embedding models in one index, or re-chunking without re-indexing. The correction: rebuild the index.
+
+The error is chunking code or docs by character count, splitting functions and tables in half. The correction: chunk by structure.
+
+The error is putting user-specific data in the cached prefix, or reordering the prefix. The correction: stable content first, variable content last.
+
+The error is no budget on tokens or tool loops. The correction: one bad request can run up cost; cap it.
+
+The error is logging full prompts that contain personal data. The correction: log identifiers.
+
+The error is an agent where a two-step workflow would do. The correction: move right on the axis only when an eval says so.
+
+Support part two. Spoken formula sheet.
+
+Formula one, cosine similarity. Pause. The dot product of q and d, over the norm of q times the norm of d.
+
+Formula two, reciprocal rank fusion. Pause. The sum over rankers of one over, k plus the document's rank, with k equal to 60.
+
+Formula three, retrieval recall at k. Pause. The share of queries whose gold passage is in the top k retrieved.
+
+The contextual retrieval numbers. Pause. 5.7, 3.7, 2.9 and 1.9 per cent failure; reductions of 35, 49 and 67 per cent.
+
+The serving budgets. Pause. Questions of one to two thousand characters, a 30-second timeout, eight tool steps, tool outputs truncated to ten thousand characters.
+
+Support part three. Implementation routines, described.
+
+Routine one, forced structured output: schema from a Pydantic model, a single forced tool, validate the tool input, retry once with the error, fail closed. Trap: skipping validation because the tool was forced.
+
+Routine two, citation check: validate the JSON, then reject any citation not in the retrieved set. Trap: accepting invented sources.
+
+Routine three, the tool loop: call, append, stop if no tool use, run each handler, turn exceptions into error results, truncate, loop up to the budget, then raise. Trap: no step limit.
+
+Routine four, reciprocal rank fusion: sum one over k plus rank across rankings and sort. Trap: fusing raw scores.
+
+Routine five, the C sharp endpoint: validate length, link a cancellation token with a 30-second timeout, call the service, return the answer with its versions. Trap: no timeout.
+
+Support part four. Reading route and lab.
+
+Books. Kleppmann, Designing Data-Intensive Applications, chapter one, Reliable, Scalable, and Maintainable Applications; chapter three, Storage and Retrieval; chapter four, Encoding and Evolution; chapter eleven, Stream Processing. Lakshmanan, Robinson and Munn, Machine Learning Design Patterns, chapter two, Data Representation Design Patterns, with Design Pattern 2, Embeddings; chapter five, Design Patterns for Resilient Serving, with Design Pattern 16, Stateless Serving Function, and Design Pattern 20, Keyed Predictions; and chapter six, Reproducibility Design Patterns. Biswas and Talukdar, Building Agentic AI Systems, chapter ten, Common Use Cases and Applications, on conversational agents. Richards and Ford, Fundamentals of Software Architecture, chapters four and five, on architecture characteristics.
+
+Web. Lewis and colleagues, Retrieval-Augmented Generation. Anthropic, "Building effective agents". The Claude tool use docs and the Claude Agent SDK docs. Anthropic, "Contextual Retrieval". OpenAI, "A practical guide to building agents". The Berkeley LLM Agents Fall 2024 lectures on LlamaIndex, DSPy and grounding.
+
+The lab is lab 12, llm-apps. Four tasks. One, build a small "ask the docs" assistant over this course repository, with chunking, embeddings, hybrid search and citations. Two, answers follow a JSON schema, with answer, citations and confidence, validated in code. Three, ship it with an eval set built with the Class 11 method. Four, log every request: prompt, retrieved chunks, tokens, latency. The measurable output: retrieval recall at five of the gold chunk, and the answer pass rate on the eval set, each with a 95 per cent interval; the median and 95th-percentile latency; and the cost per 100 questions. Deliverables: code, the eval set, a results table, a request log sample, and a 300-word reflection.
+
+Support part five. Self-test.
+
+Question one. Give one feature each for which a single call, a workflow and an agent is the right choice. When is a fixed workflow better than an agent? Pause.
+
+Question two. Why validate output that a forced tool call already shaped to a schema, even when the provider guarantees the schema? Pause.
+
+Question three. What must the tool loop do when a tool raises? When the step budget runs out? Pause.
+
+Question four. Explain why reciprocal rank fusion does not need score normalisation. Pause.
+
+Question five. Give two query types where lexical retrieval beats dense retrieval, and why. Pause.
+
+Question six. Your answers are wrong. How do you tell a retrieval failure from a generation failure? Pause.
+
+Question seven. What changes, and what must be rebuilt, when you switch embedding models? Why? Pause.
+
+Question eight. Which parts of a request should form the cached prefix, and what breaks the cache? Pause.
+
+Question nine. What does Kleppmann chapter four teach about changing an output schema that clients already parse? Pause.
+
+Question ten. List the fields you would log per request so a bad answer from last week can be reproduced, and say which eval each one supports. Pause.
+
+Support part six. Glossary.
+
+Workflow: a multi-step LLM feature where code decides the steps.
+
+Agent: a feature where the model decides the steps.
+
+Stateless serving function: an API that holds no session state, so it scales and restarts freely.
+
+Structured output: model output forced into a schema.
+
+Fail closed: refusing to return a result when validation fails.
+
+Tool result: the output of your code's execution of a model-proposed call, sent back to the model.
+
+Step budget: the hard limit on iterations of a tool loop.
+
+RAG: retrieval-augmented generation, conditioning generation on retrieved passages.
+
+Chunk: a retrievable piece of a document, with metadata for citation.
+
+Embedding: a dense vector where similar meaning gives nearby vectors.
+
+Cosine similarity: the dot product of two vectors over the product of their norms.
+
+BM25: a lexical ranking function over an inverted index.
+
+Hybrid search: combining lexical and dense retrieval.
+
+Reciprocal rank fusion: merging rankings by summing one over k plus rank.
+
+Reranking: reordering the top candidates with a cross-encoder or an LLM.
+
+Contextual retrieval: prepending a model-written context to each chunk before indexing.
+
+Recall at k: the share of queries whose gold passage is in the top k.
+
+Faithfulness: whether an answer is supported by the retrieved text.
+
+Prompt caching: reusing a stable processed prefix across requests.
+
+Keyed predictions: passing a key with each input so batched outputs join back to requests.
+
+Backoff with jitter: retry delays that grow exponentially with a random spread.
+
+DSPy: a framework that treats an LLM app as modules whose prompts are optimized against a metric.
+
+Support part seven. The whole topic in five lines.
+
+One. Prefer the simplest shape, call, workflow or agent, that passes your evals.
+
+Two. Force structure with schemas and validate it in code; loop over tools with budgets and error results.
+
+Three. RAG is mostly retrieval engineering: structure-aware chunks, hybrid search with RRF, reranking, citations.
+
+Four. Serve statelessly, version prompts, models and indexes, and log what the evals need.
+
+Five. Cost, latency and reliability are design constraints, not afterthoughts.
+
+And the question that leads to the next class: how do you get AI-written changes and LLM features to production safely, and measure the effect with DORA metrics?

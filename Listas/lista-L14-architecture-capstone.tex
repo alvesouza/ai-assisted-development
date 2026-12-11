@@ -1,0 +1,482 @@
+% =============================================================================
+% L14 --- Class 14: Architecture, the AI-native team and capstone: exercise list with answer key (one source, two PDFs).
+%
+% Build (from Listas/, each command twice):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L14-architecture-capstone.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L14-architecture-capstone-gabarito "\def\buildkey{}\input{lista-L14-architecture-capstone.tex}"
+% Check: pdffonts on both PDFs -> Type 1 + uni=yes only.
+% Numbers: python Listas/check/L14-check.py ; programs: Listas/check/L14/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L14 --- Class 14: Architecture, the AI-native team and capstone}
+\newcommand{\espacoresol}{4cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L14\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+\newcommand{\bloco}[3]{\bigskip\noindent
+  {\large\bfseries\color{blue!55!black}Block #1 --- #2}\hfill\textit{(#3)}\par
+  \noindent\rule{\linewidth}{0.3pt}\smallskip}
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\medskip\needspace{5\baselineskip}\noindent
+  \textbf{Question \thequestao.}~#1\par}
+\newcommand{\fonte}[1]{\par\noindent{\small\textit{Source:} #1}\par\smallskip}
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+\sloppy\setlength{\emergencystretch}{3em}
+
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+\newcommand{\passo}[2]{\par\smallskip\noindent\textbf{Step --- #1.}~#2}
+\newcommand{\intuicao}[1]{\par\smallskip\noindent\textit{Intuition.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}}
+
+% ====================== CODE ======================
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,rulecolor=\color{black!30},xleftmargin=0.5em,xrightmargin=0.5em,
+  showstringspaces=false,upquote=true}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,required,sealed,interface,
+  async,await,readonly,decimal,namespace,using,get,set}}
+
+
+% =============================================================================
+\begin{document}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Ten exercises for Class 14 (\texttt{rules/14\_architecture-capstone.md},
+deck \texttt{Aula/class-14/class-14-architecture-capstone.tex}). Questions 1--7 are self-assessment questions from
+Richards and Ford, \textit{Fundamentals of Software Architecture} (FSA; Appendix, no answers in the book: the
+solutions are drawn from the chapters, with pages cited). Question 8 is an exercise from Russell and Norvig,
+\textit{AIMA} 3rd ed., ch.~26 (the Instructor's Manual has a short answer, compared in the solution). Statements are
+reproduced verbatim. Questions 9--10 are original exercises (marked \emph{Origin}) on model routing and on a
+trade-off analysis turned into an ADR with a compliance check; \emph{The Hard Parts} and \textit{Accelerate} have
+no exercises. \texttt{Listas/check/L14-check.py} reproduces every number; the programs in \texttt{Listas/check/L14/}
+were run and their output is quoted as observed. Prices are in USD per task and are illustrative. Show your
+steps.\par}
+
+% =============================================================================
+\bloco{1}{Book exercises: architectural thinking, style, decisions, teams, AI and society}{Questions 1--8}
+
+% ---------------------------------------------------------------- Q1
+\questao{Breadth over depth (basic)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix ``Self-Assessment
+Questions'', Chapter 2 (Architectural Thinking), Question 3, printed p.~373 [PDF p.~393]; no answer given in the
+book (solution from ch.~2, ``Technical Breadth'', printed pp.~25--29 [PDF pp.~45--49]).}
+Why is it more important for an architect to focus on technical breadth rather than technical depth?
+\resolespaco
+\begin{sol}
+\passo{1 --- the knowledge pyramid}{FSA (p.~26) splits all knowledge into \emph{stuff you know}, \emph{stuff you
+know you don't know}, and \emph{stuff you don't know you don't know}. Depth is the size of the top layer; breadth
+is how far the middle layer reaches into the bottom (Figure 2-5).}
+\passo{2 --- why breadth}{An architect's decisions ``match capabilities to technical constraints'' (p.~28): the
+value lies in knowing that several solutions exist and what each trades off, more than in being expert in one. ``It
+is more beneficial to know that five solutions exist for a particular problem than to have singular expertise in
+only one.'' Depth must also be maintained (expertise decays, p.~27), so an architect who tries to keep deep
+expertise everywhere runs out of time; the book advises giving up some expertise to broaden the portfolio.}
+\passo{3 --- with agents}{An agent can produce depth on demand (code in an unfamiliar framework), which makes the
+architect's breadth \emph{more} important: someone must know that the options exist and which one fits the
+drivers, because the agent tends to propose the pattern most common in its training data.}
+\par\textbf{Answer.} Because architecture decisions choose among alternatives under constraints: an architect needs
+to know many options and their trade-offs (breadth) to pick well, while deep expertise is narrow and costly to keep
+current. FSA: ``As an architect, breadth is more important than depth'' (p.~28).
+\refbib{FSA ch.~2, printed pp.~25--29; \texttt{rules/14\_architecture-capstone.md}, ``Architectural thinking''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{What pushes toward a distributed architecture? (basic)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix, Chapter 18
+(Choosing the Appropriate Architecture Style), Question 4, printed p.~379 [PDF p.~399]; no answer given in the book
+(solution from ch.~18, ``Decision Criteria'', printed pp.~269--271 [PDF pp.~289--291]).}
+What factor leads an architect toward a distributed architecture?
+\resolespaco
+\begin{sol}
+\passo{1 --- the quantum test}{FSA (p.~270, ``Monolith versus distributed''): ``the architect must determine if a
+single set of architecture characteristics will suffice for the design, or do different parts of the system need
+differing architecture characteristics? A single set implies that a monolith is suitable \ldots, whereas different
+architecture characteristics imply a distributed architecture.''}
+\passo{2 --- example}{A ticketing system whose ticket intake needs high availability and elasticity while the
+monthly reporting module needs neither: two sets of characteristics, so two architecture quanta, hence distribution.
+A uniform internal tool with one set of characteristics stays a (modular) monolith, which is also simpler for agents
+to change and test end to end.}
+\par\textbf{Answer.} Different parts of the system needing \emph{different} architecture characteristics (more than
+one architecture quantum). One set of characteristics points to a monolith; the book adds that other factors may
+still push toward distribution.
+\refbib{FSA ch.~18, printed p.~270; ch.~7 (architecture quanta).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{The steps from characteristics to topology (medium)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix, Chapter 18,
+Question 3, printed p.~379 [PDF p.~399]; no answer given in the book (solution from ch.~18, printed pp.~269--271
+[PDF pp.~289--291]).}
+Delineate the steps an architect uses to determine style of architecture, data partitioning, and communication styles.
+\resolespaco
+\begin{sol}
+\passo{1 --- inputs the architect must be comfortable with (p.~269)}{The domain; the architecture characteristics
+that impact structure; the data architecture; organizational factors (cost, mergers and acquisitions); knowledge of
+process, teams and operational concerns; domain/architecture isomorphism (some domains fit some topologies, such
+as customization and microkernel plug-ins).}
+\passo{2 --- the determinations, in order (p.~270)}{
+\begin{enumerate}[label=(\roman*),leftmargin=1.6em]
+\item \emph{Monolith versus distributed}: one set of characteristics (one quantum) or several.
+\item \emph{Where should data live?} In a monolith, one or a few databases; in a distributed system, decide which
+services persist which data and how data flows through workflows.
+\item \emph{Communication: synchronous or asynchronous?} ``Use synchronous by default, asynchronous when
+necessary'' (p.~271).
+\end{enumerate}}
+\passo{3 --- outputs (p.~271)}{The architecture topology (style and hybrids), ADRs for the parts of the design
+that took the most effort, and fitness functions that protect important principles and operational characteristics.}
+\passo{4 --- where an agent fits}{An agent can draft options for each step and argue against the chosen one, but the
+inputs of step 1 (business drivers, organization, team maturity) are not in the code: they must be stated in the
+spec or the ADR, or the agent fills the gap with its defaults.}
+\par\textbf{Answer.} Gather the decision criteria (domain, characteristics, data architecture, organizational and
+process factors, isomorphism); then decide (i) monolith or distributed by counting quanta, (ii) where data lives,
+(iii) synchronous by default, asynchronous where necessary; record the result as a topology, ADRs and fitness
+functions.
+\refbib{FSA ch.~18, printed pp.~269--271; deck slide ``Choosing a style (FoSA ch 18)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Covering Your Assets (basic)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix, Chapter 19
+(Architecture Decisions), Question 1, printed p.~380 [PDF p.~400]; no answer given in the book (solution from ch.~19,
+printed pp.~281--283 [PDF pp.~301--303]).}
+What is the covering your assets anti-pattern?
+\resolespaco
+\begin{sol}
+\passo{1 --- definition (p.~282)}{It ``occurs when an architect avoids or defers making an architecture decision
+out of fear of making the wrong choice.''}
+\passo{2 --- remedies (p.~282)}{Decide at the \emph{last responsible moment}: when there is enough information to
+justify and validate the decision, but before the delay holds up the teams or becomes Analysis Paralysis. And
+collaborate continually with the development teams, so a decision that turns out not to work in implementation is
+noticed and adjusted quickly (the book's replicated-cache example).}
+\passo{3 --- the agent version}{``Let the agent decide'' is a modern form of it: no one makes the call, the first
+draft that runs becomes the architecture, and no reason is recorded (which then produces the next anti-pattern,
+Groundhog Day).}
+\par\textbf{Answer.} Avoiding or postponing an architecture decision for fear of being wrong. Overcome it by deciding
+at the last responsible moment and by working closely with the teams who implement the decision.
+\refbib{FSA ch.~19, printed pp.~281--283; \texttt{rules/14\_architecture-capstone.md}, ``Architecture decisions''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{The five sections of an ADR (basic)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix, Chapter 19,
+Question 4, printed p.~380 [PDF p.~400]; no answer given in the book (solution from ch.~19, printed pp.~285--291
+[PDF pp.~305--311]).}
+What are the five basic sections of an architecture decision record?
+\resolespaco
+\begin{sol}
+\passo{1 --- the five (p.~285)}{\emph{Title} (numbered, short, unambiguous); \emph{Status} (Proposed, Accepted,
+Superseded); \emph{Context} (``what situation is forcing me to make this decision?'', with the alternatives);
+\emph{Decision} (affirmative voice, with the full justification: the \emph{why}); \emph{Consequences} (impact, good
+and bad, and the trade-off analysis).}
+\passo{2 --- the two the authors add}{\emph{Compliance} (how the decision is measured and governed, ideally by a
+fitness function) and \emph{Notes} (author, approval date, approved by, superseded date, \ldots).}
+\passo{3 --- why it matters with agents}{An ADR kept in the repository and linked from \texttt{CLAUDE.md} or
+\texttt{AGENTS.md} puts the \emph{why} in the agent's context, so it does not ``helpfully'' reintroduce a rejected
+option; the Compliance section turns the decision into a check the agent's PR must pass.}
+\par\textbf{Answer.} Title, Status, Context, Decision, Consequences (FSA recommends adding Compliance and Notes). The
+justification goes in the Decision section, and alternatives go in Context when there is no separate Alternatives
+section.
+\refbib{FSA ch.~19, ``Architecture Decision Records'', printed pp.~285--291.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{When an ADR must stay Proposed (medium)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix, Chapter 19,
+Question 7, printed p.~380 [PDF p.~400]; no answer given in the book (solution from ch.~19, ``Status'', printed
+pp.~286--288 [PDF pp.~306--308]).}
+What are three basic criteria in which you would mark the status of an ADR as Proposed?
+\resolespaco
+\begin{sol}
+\passo{1 --- what Proposed means (p.~286)}{``the decision must be approved by either a higher-level decision maker
+or some sort of architectural governance body (such as an architecture review board).''}
+\passo{2 --- the three criteria (pp.~287--288)}{\emph{Cost} (licences, hardware, and effort estimated as hours
+$\times$ the FTE rate) above an agreed limit; \emph{cross-team impact} (the decision affects other teams or
+systems); \emph{security} (any security implication). In those cases the architect cannot self-approve. The limits
+must be agreed and written down beforehand, e.g.\ ``costs exceeding 5,000 must be approved by the architecture
+review board''.}
+\passo{3 --- applied to an AI-native team}{Adopting an LLM gateway (Question 10) meets all three: a recurring
+cost, every team's services change their call path, and it concentrates provider keys and logs of prompts. It goes
+to review as Proposed. Switching one service's summary model inside an already approved budget does not.}
+\par\textbf{Answer.} Cost above an agreed threshold, impact on other teams or systems, and security implications.
+If any applies, the ADR is marked Proposed and approved by a lead architect or review board.
+\refbib{FSA ch.~19, printed pp.~286--288.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Architect personalities and boundaries (medium)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix, Chapter 22
+(Making Teams Effective), Question 1, printed p.~381 [PDF p.~401]; no answer given in the book (solution from
+ch.~22, printed pp.~325--331 [PDF pp.~345--351]).}
+What are three types of architecture personalities? What type of boundary does each personality create?
+\resolespaco
+\begin{sol}
+\passo{1 --- the mapping (p.~326)}{``control freak architects produce tight boundaries, armchair architects produce
+loose boundaries, and effective architects produce just the right kinds of boundaries.''}
+\passo{2 --- what each looks like}{\emph{Control freak} (pp.~327--328): decisions too fine-grained and low-level
+(bans on open-source libraries, rules on class design and method length, even pseudocode), which ``steal the art of
+programming away from the developers''. \emph{Armchair} (pp.~328--330): has not coded in a long time, is
+disconnected from the teams and ignores implementation implications; leaves the important decisions to the team,
+which then battles over them without guidance. \emph{Effective} (p.~330): appropriate constraints, the right tools in
+place, roadblocks removed; the amount of control is elastic, set by five factors (team familiarity, team size,
+overall experience, project complexity, project duration; p.~331).}
+\passo{3 --- with agents}{The same failure modes reappear in the context an architect gives to agents: a rule pack
+that dictates every line (control freak) yields brittle prompts and constant overrides; no ADRs and no rules
+(armchair) leaves each agent to choose the architecture. Effective: few, checkable rules with reasons, enforced by
+fitness functions.}
+\par\textbf{Answer.} Control freak $\to$ tight boundaries; armchair $\to$ loose (or no) boundaries; effective
+$\to$ appropriate boundaries, with the amount of control adjusted to the team.
+\refbib{FSA ch.~22, printed pp.~325--331; deck slide ``The AI-native team''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Threats from AI technology (hard)}
+\fonte{Russell and Norvig, \textit{Artificial Intelligence: A Modern Approach}, 3rd ed. (2010), ch.~26
+(Philosophical Foundations), Exercise 26.8, printed p.~1043 [PDF p.~1063]; a short answer is in the Instructor's
+Manual (Exercise Solutions, 3rd ed.), printed p.~230 [PDF p.~234].}
+Analyze the potential threats from AI technology to society. What threats are most serious, and how might they be
+combated? How do they compare to the potential benefits?
+\begin{refmaterial}
+The chapter's own list (\S26.3, ``The Ethics and Risks of Developing Artificial Intelligence'', printed p.~1034 [PDF
+p.~1054]): ``People might lose their jobs to automation. People might have too much (or too little) leisure time.
+People might lose their sense of being unique. AI systems might be used toward undesirable ends. The use of AI
+systems might result in a loss of accountability. The success of AI might mean the end of the human race.''
+\end{refmaterial}
+\resolespaco
+\begin{sol}
+\passo{1 --- frame}{Judge each threat by likelihood in the near term, severity, and whether AI creates it or only
+amplifies a problem of computing in general. The Manual makes the second point: ``Many of the threats are actually
+problems of computer technology or industrial society in general, with some components that can be magnified by
+AI'', such as surveillance and the concentration of power and wealth.}
+\passo{2 --- the most serious, for this course's scope}{
+\begin{itemize}[leftmargin=1.2em]
+\item \emph{Loss of accountability} (\S26.3, p.~1036): when an agent acts ``on one's behalf'', who is liable? The
+book's medical example settles it by keeping the professional responsible for understanding and accepting the
+system's recommendation. For software: the person who merges owns the change (PP \S46 ``sign your work''); agents
+never merge their own PRs; decisions are recorded in ADRs with a named approver.
+\item \emph{Use toward undesirable ends}: agents with tools amplify misuse and are themselves attack surfaces
+(prompt injection, exfiltration; Unit 10). Combat with least privilege, sandboxing, human approval for outward
+actions, and auditing.
+\item \emph{Jobs and skills}: automation changes which work people do; the near-term software risk is deskilling
+(nobody can explain the code). Combat by keeping humans in review and design roles and measuring outcomes, not
+output.
+\end{itemize}}
+\passo{3 --- less pressing}{Leisure and loss of uniqueness are social questions with slower dynamics. ``End of the
+human race'': the Manual's view in 2010 was that robots taking over ``does not appear to be a serious threat in the
+foreseeable future''. A 2026 answer may rate long-term risk from very capable systems higher than the Manual did,
+but it is still not the threat that most affects the work of a software team today.}
+\passo{4 --- benefits}{Large and immediate: more software, faster, by more people; assistance in medicine and
+science; automation of tedious and dangerous work. The comparison is not ``threats vs benefits'' in aggregate but
+per deployment: the benefit is realized only when the system's outputs are verified and someone is accountable,
+which is the whole method of this course (evals, review, CI gates).}
+\par\textbf{Answer.} (An essay question; a model answer.) The most serious near-term threats are loss of
+accountability and misuse, both amplified by agents that act; combat them with clear human ownership, least
+privilege, verification and audit. Many threats are general computing problems that AI magnifies (Manual, p.~230).
+The benefits are large but conditional on those controls. This agrees with the Manual's short answer and extends it
+to agentic software development.
+\refbib{AIMA \S26.3, printed pp.~1034--1040; Instructor's Manual, Exercise 26.8; \texttt{rules/14\_architecture-capstone.md},
+``Software taste''; PP \S46.}
+\end{sol}
+
+% =============================================================================
+\bloco{2}{Original exercises: routing and an ADR with a compliance check}{Questions 9--10}
+
+% ---------------------------------------------------------------- Q9
+\questao{Route tasks to the cheapest configuration that passes (medium)}
+\origem{original exercise on model routing and cost per outcome, built on \texttt{rules/14\_architecture-capstone.md}
+(``The AI-native team'', \texttt{route()} code pattern), \texttt{rules/model-routing.md}, and Unit 11's error bars
+(\texttt{rules/11\_evals.md}).}
+A team has measured three agent configurations (S-low, M-medium, L-high: small, medium and large model at
+increasing effort) on two private eval suites of $n=50$ tasks each:
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{\texttt{small-fix}} & \multicolumn{2}{c}{\texttt{refactor}}\\
+Config & pass rate & cost/task & pass rate & cost/task\\
+\midrule
+S-low & 0.86 & 0.04 & 0.42 & 0.10\\
+M-medium & 0.94 & 0.21 & 0.78 & 0.65\\
+L-high & 0.96 & 0.90 & 0.92 & 2.40\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{lstlisting}[language=Python]
+def route(task_kind, results, floor=0.9):
+    ok = {c: r for c, r in results.items() if r["pass_rate"] >= floor}
+    return min(ok, key=lambda c: ok[c]["cost_per_task"]) if ok else "escalate-to-human"
+\end{lstlisting}
+\begin{enumerate}[label=(\alph*)]
+\item Which configuration does \texttt{route} pick for each kind with \texttt{floor=0.9}? And with \texttt{0.95}?
+\item The team runs 400 small fixes and 60 refactors a month. Compute the monthly cost with routing at 0.9 and with
+everything on L-high.
+\item S-low has the lowest cost per \emph{solved} small fix. Compute it and explain why the floor still excludes it.
+\item Compute a 95\% interval for M-medium's small-fix pass rate. What does it say about the decision in (a)?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $\hat p$: measured pass rate on $n=50$ tasks; $SE=\sqrt{\hat p(1-\hat p)/n}$; interval $\hat p\pm1.96\,SE$.
+\item Cost per solved task $=$ cost per task $/\hat p$.
+\end{notacao}
+\passo{(a) picks}{Floor 0.9: small-fix candidates M-medium (0.94, 0.21) and L-high (0.96, 0.90) $\to$
+\textbf{M-medium}; refactor: only L-high (0.92) $\to$ \textbf{L-high}. Floor 0.95: small-fix $\to$ L-high (only one
+$\ge0.95$); refactor: none $\to$ \texttt{escalate-to-human}. (\texttt{python route.py} printed exactly these.)}
+\passo{(b) monthly cost}{Routed: $400(0.21)+60(2.40)=84+144=228$. All on L-high: $400(0.90)+60(2.40)=360+144=504$.
+Saving $276$, i.e.\ $276/504=54.8\%$, all of it on small fixes.}
+\passo{(c) per solved task}{S-low: $0.04/0.86=0.0465$; M-medium: $0.21/0.94=0.2234$. S-low is cheaper per solved task
+in model spend, but 14\% of its attempts fail, and each failure costs what the table omits: reviewer time to reject
+the PR, a rerun, and the risk that a wrong fix passes review. The floor encodes that those costs dominate; the right
+comparison is cost per \emph{merged} PR including review time.}
+\passo{(d) error bars}{$SE=\sqrt{0.94\times0.06/50}=0.0336$, interval $0.94\pm0.0658=[0.874,\,1.006]$ (the normal
+approximation spills past 1; a Wilson interval would not). The lower end is below the 0.9 floor: with 50 tasks the
+data cannot tell M-medium's true rate from 0.88. The routing rule should compare the floor with a lower confidence
+bound or use a larger suite, and be re-run when models or prompts change.}
+\par\textbf{Answer.} (a) floor 0.9: small-fix $\to$ M-medium, refactor $\to$ L-high; floor 0.95: L-high and
+escalate-to-human. (b) 228 vs 504 per month (54.8\% saving). (c) 0.0465 vs 0.2234 per solved task, but failures carry
+review and risk costs that the floor stands in for. (d) $[0.874, 1.006]$: the pick is not statistically secure at
+$n=50$.
+\refbib{\texttt{rules/14\_architecture-capstone.md}, ``The AI-native team''; \texttt{rules/11\_evals.md}, ``Error
+bars''; \texttt{Listas/check/L14/route.py}; \texttt{Listas/check/L14-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Trade-off analysis and ADR: should all LLM calls go through a gateway? (hard)}
+\origem{original exercise on trade-off analysis and ADRs, built on \texttt{rules/14\_architecture-capstone.md}
+(``Trade-off analysis'', ``Architecture decisions'', ``The AI-native team'', ADR template), \textit{Software
+Architecture: The Hard Parts} ch.~15 (printed pp.~399--412), FSA ch.~19 (printed pp.~285--291), and the deck slides
+``Build your own trade-off analysis'' and ``Example ADR''.}
+Three product teams call LLM providers directly from their Python services, each with its own API key. Spend per team
+is visible only on the monthly invoice; one team logged full prompts containing customer data; a provider outage
+last month took down two features. The platform lead proposes that \emph{all} LLM calls go through an internal LLM
+gateway (central keys, per-team budgets, logging policy, provider fallback).
+\begin{enumerate}[label=(\alph*)]
+\item Do a trade-off analysis in the style of \emph{The Hard Parts} ch.~15: state MECE options, the dimensions that
+matter here, and a qualitative comparison. Do not invent numeric scores.
+\item Write the ADR (Title, Status, Context, Decision, Consequences, Compliance, Notes). Which status should it have
+first, and why?
+\item Write the Compliance fitness function and show what it reports on a small sample tree.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) options and dimensions}{MECE options: (A) direct SDK calls per service (status quo); (B) a shared client
+library that every service imports; (C) a gateway service that every call passes through. Each option is a complete
+way to make a call, and the three do not overlap.
+\begin{center}\small
+\begin{tabular}{@{}p{0.2\linewidth}p{0.23\linewidth}p{0.23\linewidth}p{0.23\linewidth}@{}}
+\toprule
+Dimension & (A) direct & (B) shared library & (C) gateway\\
+\midrule
+Key custody & keys in every service & keys in every service & keys in one place\\
+Spend control & invoice only & per process, bypassable & per team, enforced\\
+Logging / privacy policy & per team, inconsistent & consistent if upgraded & enforced at one point\\
+Provider outage & each team handles it & fallback in each process & one fallback path\\
+Latency & lowest & lowest & one extra hop\\
+Availability risk & per provider & per provider & gateway becomes critical path\\
+Rollout of a policy change & every team & every team must upgrade & one deploy\\
+Effort & none & low & build and operate a service\\
+\bottomrule
+\end{tabular}
+\end{center}
+Drivers from the context: the privacy incident and invisible spend are the forces; latency is secondary for these
+features. Entangled dimensions: enforcing policy requires a single choke point, and a choke point creates an
+availability risk; so (C) only works with the gateway run as a highly available, stateless service. Avoid the
+out-of-context trap: the comparison holds for three teams with these incidents, not for a single-service startup.
+Prefer the bottom line: (C) is the only option that \emph{enforces} the policies.}
+\passo{(b) the ADR}{}
+\begin{lstlisting}
+# ADR-012: All LLM calls go through the internal LLM gateway
+Status: Proposed (cross-team impact, security, recurring cost -> review board)
+Context: Three teams call providers directly with their own keys. Spend is
+  seen only on the invoice; one team logged prompts with customer data; a
+  provider outage took down two features. Options: (A) direct SDK calls,
+  (B) shared client library, (C) gateway service.
+Decision: We will route every LLM call through the gateway (C). It holds the
+  provider keys, enforces per-team budgets and the logging policy (ids, token
+  counts, latency; never raw prompts with personal data), and fails over to
+  a second provider. Why: (A) and (B) cannot enforce policy, because each
+  service can bypass or lag behind a library.
+Consequences: + one place for keys, budgets, logging and fallback; cost per
+  team visible daily; + model routing can be added centrally.
+  - one extra network hop; the gateway is on the critical path and must be
+  run stateless and redundant; - platform team owns a new service.
+Compliance: CI fitness function fails if any module outside gateway/ imports
+  a provider SDK; gateway dashboard alerts on budget > 80% per team.
+Notes: author platform lead; review board date pending; revisit if one
+  provider's native features require direct calls.
+\end{lstlisting}
+Status Proposed, not Accepted: by FSA's criteria (Question 6) it has cross-team impact, security implications and a
+recurring cost, so the architect cannot self-approve. Linking it from \texttt{AGENTS.md} stops coding agents from
+adding direct SDK calls ``because it is simpler''.
+\passo{(c) compliance check}{\texttt{Listas/check/L14/gateway\_fitness.py} parses every Python file with
+\texttt{ast} and reports imports of \texttt{anthropic}, \texttt{openai}, \texttt{google.genai} or
+\texttt{mistralai} (or their submodules) outside \texttt{gateway/}:}
+\begin{lstlisting}[language=Python]
+def violations(files):
+    out = []
+    for path, src in files.items():
+        if path.startswith("gateway/"):
+            continue
+        for node in ast.walk(ast.parse(src)):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            for n in names:
+                if any(n == m or n.startswith(m + ".") for m in PROVIDER_SDKS):
+                    out.append(f"{path}:{node.lineno} {n}")
+    return out
+\end{lstlisting}
+On the sample tree (\texttt{gateway/client.py} imports \texttt{anthropic}; \texttt{tickets/summarise.py} imports the
+gateway client; \texttt{search/rerank.py} has \texttt{from openai import OpenAI} on line 2;
+\texttt{billing/notes.py} has \texttt{import anthropic.types as t}) it printed \texttt{search/rerank.py:2 openai}
+and \texttt{billing/notes.py:1 anthropic.types}, and exited with status 1, which fails the build. Parsing imports
+with \texttt{ast} rather than grepping text avoids false hits in comments and strings; it does not catch dynamic
+imports (\texttt{importlib}), a limit to state in the ADR's Notes.
+\par\textbf{Answer.} (a) Gateway (C) is the only option that enforces key custody, budgets and logging policy; its
+costs are a hop and a new critical-path service. (b) ADR-012 as above, status Proposed, since it meets the
+cost, cross-team and security criteria. (c) An import-based fitness function in CI, which flagged the two violating
+files in the sample.
+\refbib{\emph{The Hard Parts} ch.~15; FSA ch.~19; \texttt{rules/14\_architecture-capstone.md}; Unit 12 (logging
+policy) and Unit 10 (secrets); \texttt{Listas/check/L14/gateway\_fitness.py}.}
+\end{sol}
+
+\end{document}

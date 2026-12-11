@@ -1,0 +1,311 @@
+Class 03. Anatomy of a Coding Agent. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 03 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class three, "Anatomy of a Coding Agent", and the unit rules file for unit three. This class is heavy on code, and code is never read aloud here. Each code listing becomes its order of operations, plus the trap that breaks it. Tables become spoken lists.
+
+There are seven main parts. One, where this class sits and the goals. Two, workflows versus agents. Three, the agent loop and the message protocol that crosses it. Four, the core tool set. Five, a worked minimal agent in three steps, plus the same safety gate in C sharp. Six, the system prompt and agent-computer interfaces. Seven, ReAct, the classical agent view, and stopping and failure handling. Then the support parts: pitfalls, a key-rules sheet, implementation routines, reading route and lab, self-test, glossary, and the topic in five lines.
+
+A scope note. The main book, Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition, 2010, predates LLMs. Use it for agent vocabulary and planning, not for how LLM agents are implemented.
+
+Part one. Where this class sits, and the goals.
+
+Class 02 covered prompts and specs: what goes into the context. This class covers the program around the model: the agent loop, the core tool set, the system prompt, the agent-computer interface, and the controls that stop it. Class 04 comes next: tool use and the Model Context Protocol, meaning how to design and serve tools properly.
+
+The model course is Stanford CS146S. Fall 2026, week one: "build Claude Code in 200 lines", and the system prompts of state-of-the-art coding agents. Fall 2025, week two: "The Anatomy of Coding Agents", building a coding agent from scratch. Also the Berkeley CS294 and 194-196 lectures of Fall 2024 on ReAct and on SWE-agent and OpenHands.
+
+The key idea: a coding agent is a while loop around a model call, plus a handful of tools, plus guardrails. Everything else is refinement of those three parts.
+
+The learning goals, merged from deck and rules. One, draw the agent loop, model to tool call to observation to model, name each message type that crosses it, and name where it stops. Two, name and justify the core tools, read, list and search, write, edit and bash, and explain why an edit tool beats rewriting the whole file. Three, implement a minimal coding agent with a step limit and a confirm-before-bash gate. Four, read a production agent's system prompt and tool definitions and say what each section does. Five, explain and apply the agent-computer interface idea from SWE-agent to tool design. Six, distinguish workflows, where you own the control flow, from agents, where the model owns it, and pick the lowest tier that solves the task. Seven, map an LLM coding agent onto Russell and Norvig's agent taxonomy and its PEAS description.
+
+Part two. Workflows versus agents.
+
+The deck sets the two side by side.
+
+A workflow is a set of LLM calls orchestrated by your code along predefined paths. Its patterns are prompt chaining, routing, parallelization, orchestrator-workers, and evaluator-optimizer. Workflows are predictable, cheap and testable.
+
+An agent is a loop in which the model decides the next step and the tool, using feedback from the environment. It suits open-ended tasks where steps cannot be fixed in advance. It has higher cost and latency, its errors compound over steps, and it needs sandboxing and stopping conditions.
+
+The taxonomy comes from Anthropic's essay "Building effective agents": start with the simplest thing that works, and add autonomy only when it measurably helps. The unit rules spell out the ladder. First a single call with retrieval. Then workflows with code-defined control flow, using the five patterns. Only then an agent, a model-directed loop, for open-ended tasks whose steps you cannot predict. Agents trade cost and latency for flexibility.
+
+The pitfall: "agentic" is not a quality. A three-step lint, fix, test pipeline is a workflow and should be written as one. The rules add the common case: reaching for an agent when a two-step prompt chain with a validation step would do.
+
+Recap of part two. Workflows: your code decides. Agents: the model decides. Climb the ladder only as far as you must.
+
+Checklist for part two. You should be able to name the five workflow patterns. You should be able to give one task that should be a workflow and one that needs an agent, and justify both. For example, which pattern would you use to translate 200 files, and why not an agent?
+
+Part three. The agent loop, and what crosses it.
+
+The deck draws the loop as six boxes in a circle. Start at the context box, which holds the system prompt, the tools and the history. An arrow goes to the model call, the messages create request. Its output goes to a decision box that checks the stop reason. If the stop reason is end turn, an arrow leaves the loop to the final answer. If the stop reason is tool use, the arrow goes down to the guardrails box, for permissions and sandbox, then to the execute-tools box, for read, edit and bash, then to the observations box, holding the tool results, and those are appended back into the context. Round again.
+
+Two facts on the slide. First, the model never touches your machine: it requests tool calls, and your harness decides whether and how to run them. Second, the loop ends on end turn, on a step or token budget, or on a human stop.
+
+The unit rules write the loop as pseudocode, which in words is: start the messages with the system prompt and the user task. Repeat until stop: call the model with the messages and tools; if the reply has no tool calls, stop with the final answer; otherwise execute each call, gated by permissions, and append the reply and the tool results to the messages. Every autonomous loop needs a stop condition: no more tool calls, a step budget such as max iterations, a token or cost budget, or a human interrupt. That is rule four of the agents rules file.
+
+What crosses the loop: the message protocol. The deck shows two JSON messages side by side.
+
+The assistant turn, the model's output, has role assistant and a list of content blocks. First a text block: "I'll look at the failing test." Then a tool use block with an id, for example toolu 01A, the name read file, and an input object whose path is the cart test file in the tests folder. The stop reason for this turn is tool use.
+
+The next user turn, the harness's output, has role user and a list holding one tool result block. It carries the tool use id, the same toolu 01A, so the model can match result to request, and content with the numbered lines of the file.
+
+Three rules come in the notes under the listing. On failure, add an is error flag set to true. If the assistant turn had several tool use blocks, return all their results in one single user message. And this is the same shape on every provider that does function calling; only the names differ. The whole transcript is re-sent each turn, because, as Class 01 said, the model is stateless.
+
+Recap of part three. The loop is context, model call, stop-reason check, guardrails, execution, observations, append. Every tool use block gets exactly one tool result, matched by id, all in one message.
+
+Checklist for part three. You should be able to draw the loop and label where the harness, not the model, makes decisions. You should be able to explain why every tool use block must get a tool result, even on failure.
+
+Part four. The core tool set.
+
+The deck's table has three columns: the tool, why it exists, and the design choices that matter. Six rows.
+
+Read: exists so the agent sees exact code before changing it. Design: line numbers, and ranges for big files.
+
+List and glob: discover structure cheaply. Design: ignore the git folder and build output.
+
+Grep: find symbols and call sites. Design: bounded output, in a file-colon-line format.
+
+Edit: change code surgically. Design: exact-match replace, where the old text must be unique.
+
+Write: create new files. Design: refuse to overwrite files that have not been read.
+
+Bash: run tests, builds, git and linters. Design: a timeout, truncated output, and confirmation or a sandbox.
+
+The unit rules give the signatures in words: read file takes a path, an offset and a limit; list or glob; grep; edit takes a path, an old string and a new string, and does an exact-match replace, which gives small diffs that are cheap to verify and fails loudly if the old string is not unique; write, for new files; and bash, to run tests, linters and git. The bash tool is the most powerful and the most dangerous; production agents gate it with allow, ask and deny lists and with sandboxes.
+
+Two notes on the slide. Claude Code and the Claude Agent SDK ship this set: Read, Write, Edit, Glob, Grep and Bash, plus web tools. The Claude API also defines schema-less bash and text editor tools that you implement client-side. And with bash alone an agent can do everything; dedicated tools exist for safety, token efficiency, and better error messages.
+
+Why does exact-match edit beat writing the whole file? Because the diff is small and reviewable, nothing outside the replaced text can change by accident, and an ambiguous target fails loudly instead of silently editing the wrong place.
+
+Recap of part four. Read, list, grep, edit, write, bash. The design details, such as line numbers, bounded output, uniqueness, and timeouts, are what make them safe and cheap.
+
+Checklist for part four. You should be able to name the six tools with one design choice each, and explain why "exact-match, must be unique" is a good contract for an edit tool.
+
+Part five. A worked minimal agent, in three steps, and the same gate in C sharp.
+
+Step one, tool definitions. A small helper function builds a tool definition from a name, a description, and keyword arguments for properties. It returns an object with the name, the description, and an input schema of type object whose required list is every property name, and whose properties are each a string with the given description. Then four tools are declared with it.
+
+List files: lists files under a directory, relative to the repo root; one property, path, for example the src folder.
+
+Read file: reads a UTF-8 file and returns lines prefixed with line numbers; one property, path, relative to the repo root.
+
+Edit file: replaces the old string with the new string. The description says the old string must occur exactly once, and to include surrounding lines to make it unique; and an empty old string creates the file. Three properties: path, old string, new string.
+
+Bash: runs a shell command in the repo root, with a timeout of 120 seconds, and returns the exit code, then the tail of standard output and standard error. One property, command.
+
+Notice that the descriptions teach the model the contract, including how to recover.
+
+Step two, implementations and guardrails. Three functions.
+
+First, a path guard called safe. Take the repository root, resolved to an absolute path. Join the requested path onto the root and resolve it, which collapses dot-dot segments and follows symbolic links. If the result is not inside the root, raise an error saying the path is outside the repo. The trap: checking by string prefix, with starts-with, instead of resolving lets dot-dot and symlinks escape.
+
+Second, edit file. Pass the path through the guard. If the old string is empty, write the new string as a new file and return "created". Otherwise read the text and count occurrences of the old string. If the count is not exactly one, return an error message saying how many times it was found and to add context to make it unique. Otherwise replace it, write the file, and return "ok".
+
+Third, bash, the confirm-before-bash gate. Prompt the human with the command and a yes-or-no question, defaulting to no. If the answer is not yes, return "user declined". Otherwise run the command through the shell in the repo root, capturing output as text, with a 120-second timeout, and return the exit code followed by the last 4000 characters of standard output and the last 2000 characters of standard error.
+
+Step three, the loop. A dictionary maps each tool name to its implementation. The run function takes a task and a maximum of 30 steps. It starts the messages with the user task. For each step: call the messages endpoint with the model, a maximum of 16000 output tokens, the system prompt, the tools and the messages. Append the assistant's content to the messages. If the stop reason is not tool use, return the response; that covers end turn, max tokens, refusal and so on. Otherwise, for each tool use block, try to call the matching implementation with the block's input; on success record the output with is error false; on an exception record the exception's type name and message with is error true. Each becomes a tool result block carrying the tool use id. Append all results as one user message. If the loop runs out of steps, raise an error: step limit reached.
+
+The unit rules give a shorter variant of the same agent with only a bash tool, with the model id read from the environment, which on denial returns "DENIED by user. Propose a different approach", keeps the last 4000 characters of combined output, caps steps at 20, and on exhaustion returns "STOPPED: step budget exhausted". Note how both versions turn a denial into an instruction the model can act on.
+
+The same gate in C sharp. The official Anthropic C sharp SDK has a beta tool runner. You build a runnable tool named bash, with a definition holding a name, a description saying it runs a shell command in the repo root and returns exit code and output, and an input schema with one required string property, command. Its Run function reads the command from the tool use input, prints the command with a yes-or-no prompt, and, if the trimmed answer is not yes, returns "user declined"; otherwise it returns the output of a shell helper you write yourself. Then you create the tool runner on the client's beta messages service, with the request parameters, the list holding the bash tool, and a maximum of 30 iterations, and await run until done to get the final message. The key point: the SDK owns the loop, so the approval must live inside the tool's Run function.
+
+Recap of part five. Define tools whose descriptions teach the contract. Guard paths by resolving them. Make edits exact and unique. Gate and truncate bash. Cap steps. Turn every error into a tool result.
+
+Checklist for part five. You should be able to describe each of the three steps from memory, and say where the approval gate must live when the SDK owns the loop.
+
+Part six. The system prompt, and agent-computer interfaces.
+
+What a production system prompt contains. Seven sections.
+
+Identity and scope: what the agent is for, and what it must refuse.
+
+Environment: working directory, operating system, date, git status, available tools.
+
+Tool policy: prefer dedicated tools over bash; read before editing; batch independent calls in parallel.
+
+Engineering norms: follow existing conventions, run tests, keep diffs small, do not add unrequested features.
+
+Communication: be concise; report what was verified and what was not.
+
+Safety: confirm destructive or irreversible actions, such as destructive git commands; never commit secrets.
+
+Project memory: the contents of the CLAUDE dot md or AGENTS dot md files are appended. Class 05 covers these.
+
+CS146S Fall 2026 week one dissects real system prompts. Read one end to end and you will see that most lines encode a failure someone observed.
+
+The unit rules point to live material in this repository. The files in the dot claude agents folder are agent definitions: a YAML front matter block with a name, a description that the coordinator reads to route work, a tools whitelist, and a model tier, followed by a system prompt. Compare the reviewer agent, whose tools are Read, Grep, Glob and Bash, with no Edit or Write but with Bash remaining, and ask what that leaves open; with the implementer agent, which adds Write and Edit. The settings file in the dot claude folder shows the permission layer around the bash tool, with allow, ask and deny lists. And a hook script called guard context is a PreToolUse gate that blocks a call by exiting with code 2. Read rules one to six of the agents rules file as the design rules.
+
+Agent-computer interfaces, from SWE-agent, 2024, by Yang and colleagues. SWE-agent showed that the interface an agent uses changes results, with the same model. Models are a new kind of user, and interfaces built for humans, such as raw vim or an unbounded cat of a file, waste context and cause errors. Interfaces should be designed for language models the way user interfaces are designed for people.
+
+The principles it reports, four of them. One, simple, compact commands with few options. Two, a file viewer that shows a window of lines with line numbers, not whole files. Three, edits checked by a linter, which rejects syntactically invalid changes with a clear message. Four, concise, informative feedback, including an explicit message when a command produced no output. The rules add a fifth: search with capped results.
+
+Our edit file tool applies the same idea: a precise error, such as "found 3 times; add context", is a better teacher than a silent wrong edit. The lesson: tool design is user-experience design for a model.
+
+Recap of part six. A system prompt is identity, environment, tool policy, norms, communication, safety and project memory, and most of its lines encode observed failures. Interface design changes results with the same model.
+
+Checklist for part six. You should be able to say what you would put in a coding agent's system prompt that is not in CLAUDE dot md. You should be able to name two ACI lessons from SWE-agent, say what problem each solved, and apply each to a tool of your own. You should be able to say which agents in this repository lack Edit and Write, and whether that is enough to stop them changing files.
+
+Part seven. ReAct, the classical view, and stopping and failure handling.
+
+ReAct, by Yao and colleagues, 2022. Interleave reasoning traces with actions and observations. Reasoning updates the plan; actions fetch facts that keep the reasoning grounded. Today's tool-calling loop is ReAct with the reasoning moved into the model's thinking: the model emits text and structured tool use blocks, and the harness returns tool result blocks.
+
+The classical view from Russell and Norvig. Chapter two: an agent is anything that perceives its environment through sensors and acts through actuators; the agent function maps percept histories to actions. The taxonomy runs from simple reflex agents, through model-based reflex, goal-based and utility-based agents, to learning agents. You specify the task environment with PEAS: performance measure, environment, actuators, sensors.
+
+For a coding agent. Performance: the tests pass and the diff is accepted in review. Environment: the repository, plus the shell, plus the network. Actuators: the edit, write and bash tools. Sensors: the tool outputs. The environment is partially observable, because the agent only sees what it reads; it is sequential; and it is stochastic.
+
+Chapter three covers search over states with a goal test. Chapter ten covers classical planning, STRIPS-style actions with preconditions and effects. Chapter eleven, planning and acting, adds execution monitoring and replanning when the world does not match the plan. An LLM agent plans in natural language and replans after each observation, which is chapter eleven's planning and acting without a formal model. When an agent reads test output and changes course, that is execution monitoring.
+
+Biswas and Talukdar, chapters three and five, list the components of an agent: perception, meaning the inputs; knowledge and memory; reasoning and planning; action, meaning tools; and learning. Tool use needs a selection step, which tool, and an argument step, what input. The model does both from the tool's name, description and schema.
+
+Stopping, budgets and failure handling. Five rules.
+
+One, a step limit and a token budget: hard ceilings in the harness, and log when one is hit. The Claude API also offers a beta task budget that the model itself can see.
+
+Two, check the stop reason before reading the content. The values to handle are tool use, end turn, max tokens, which means truncated, and refusal.
+
+Three, tool errors are data. Return them as a tool result with the is error flag, so the model can recover. Do not crash the loop. And do not return bare stack traces with no hint of how to recover.
+
+Four, output truncation. Cap tool output, for example the tail of a log or the first N matches, and say that it was truncated.
+
+Five, loop detection. The same failing call three times is a signal to stop and ask.
+
+The pitfall: an agent without a step limit and a sandbox is a script that runs arbitrary commands written by a stochastic process. Never run it on a machine with credentials you cannot lose.
+
+Recap of part seven. ReAct is the loop's ancestor. PEAS describes the coding agent's task. Chapter eleven's execution monitoring is what an agent does when it reads test output. And the harness enforces budgets, checks the stop reason, returns errors as data, truncates, and detects loops.
+
+Checklist for part seven. You should be able to write the PEAS description of a coding agent fixing a failing test. You should be able to list three stopping conditions and what the harness should do at each. You should be able to map chapter eleven's execution monitoring onto an agent reading test output.
+
+Support part one. Pitfalls.
+
+The error is dropping a failed tool call instead of returning an error result. The model then "remembers" a call with no answer and may hallucinate one. The correction: always return a tool result, with is error set.
+
+The error is splitting parallel tool results across several user messages. The correction: return all results of one assistant turn in a single message.
+
+The error is unbounded tool output, such as a full test log, a 20,000-line log, or a 5 megabyte file, flooding the context. This is the cause of many late-session failures, as Class 05 shows. The correction: truncate and say so.
+
+The error is checking paths by string prefix instead of resolving them. Dot-dot segments and symbolic links escape. The correction: resolve, then check containment.
+
+The error is no step limit, so a confused agent loops on the same failing command and burns budget. The correction: a hard ceiling and loop detection.
+
+The error is a bash tool with no confirmation or deny list in a repository that holds secrets. The correction: allow, ask and deny lists, and a sandbox.
+
+The error is tool errors returned as stack traces with no hint of how to recover. The correction: a short message that says what to do next.
+
+The error is reaching for an agent when a two-step prompt chain with a validation step would do. The correction: climb the ladder only as far as needed.
+
+The error is letting the agent judge its own success, "I have fixed it", instead of a test result. The correction: tests decide.
+
+Support part two. Key-rules sheet, for recall.
+
+Pause after each heading, say the answer, then listen.
+
+The loop. Pause. Context, model call, check stop reason; on tool use, guardrails, execute, append results; on end turn, return.
+
+The protocol. Pause. Every tool use block gets one tool result with the same id; errors carry is error; all results of one turn go in one user message.
+
+The core tools. Pause. Read, list or glob, grep, edit, write, bash.
+
+The edit contract. Pause. Exact match, must be unique, fail loudly otherwise.
+
+Stop conditions. Pause. No tool calls; step budget; token or cost budget; human interrupt; repeated identical failure.
+
+PEAS for a coding agent. Pause. Performance, tests pass and diff accepted; environment, repository, shell and network; actuators, edit, write and bash; sensors, tool outputs.
+
+The ladder. Pause. Single call with retrieval; workflow; agent.
+
+Support part three. Implementation routines, described.
+
+Routine one, the path guard: resolve the joined path and check that it lies inside the resolved root. Trap: string-prefix checks.
+
+Routine two, the edit tool: count occurrences; zero or many returns an instructive error; exactly one is replaced; empty old string creates the file. Trap: silently replacing all occurrences.
+
+Routine three, the bash gate: ask the human, run with a timeout in the repo root, return the exit code and the tails of both streams. Trap: unbounded output.
+
+Routine four, the loop: cap steps; append the assistant turn; branch on the stop reason; dispatch each tool use through a name-to-function table; wrap each call so exceptions become error results; append all results in one message. Trap: forgetting a result for one of several parallel calls.
+
+Routine five, the C sharp tool runner: the SDK runs the loop, so put the approval inside the tool's Run function, and pass a maximum iteration count.
+
+Support part four. Reading route and lab.
+
+Core: Russell and Norvig, Artificial Intelligence: A Modern Approach, third edition, 2010, chapter two, "Intelligent Agents", and chapter three, "Solving Problems by Searching". Supporting: the same book, chapter ten, "Classical Planning", and chapter eleven, "Planning and Acting in the Real World". Core: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter two, "Principles of Agentic Systems"; chapter three, "Essential Components of Intelligent Agents"; chapter five, "Enabling Tool Use and Planning in Agents".
+
+Essays, guides and papers: Anthropic, "Building effective agents"; OpenAI, "A practical guide to building agents"; the Google and Kaggle "Agents" whitepaper; Yao and colleagues, ReAct; Yang and colleagues, SWE-agent; Anthropic's tool use overview and the Claude Agent SDK overview. The rules also list the video "Building a Coding Agent" and the paper "Dive into Claude Code". The links are in the deck and the rules file.
+
+The lab is lab 03, coding-agent-anatomy: "Build Claude Code in 200 lines", from CS146S. Three steps. One, write a minimal coding agent in Python, with an optional C sharp port, with list files, read file, edit file and bash tools. Two, add a step limit, output truncation, repo-root path checks, and a confirm-before-bash gate. Three, run it on five small tasks: fix a failing test, add a command-line flag, rename a function across files, add a docstring, and write one test.
+
+The measurable output: tasks solved out of five, verified by tests; steps and input and output tokens per task; and every bash command you declined, with the reason. Commit the transcripts and a 300-word reflection written without AI.
+
+Support part five. Self-test.
+
+Question one. Draw the agent loop and label where the harness, not the model, makes decisions. Pause.
+
+Question two. Why must every tool use block get a tool result, even on failure? Pause.
+
+Question three. Why is "exact-match, must be unique" a good contract for an edit tool, and why is it safer than writing the whole file? Pause.
+
+Question four. Give two stop conditions besides "the model stopped calling tools", and say what the harness should do at each. Pause.
+
+Question five. What would you put in a coding agent's system prompt that is not in CLAUDE dot md? Pause.
+
+Question six. What did SWE-agent change about file viewing and editing, and what problem did each change solve? Apply each lesson to a tool of your own. Pause.
+
+Question seven. Give one task that should be a workflow and one that needs an agent. Which workflow pattern would you use to translate 200 files, and why not an agent? Pause.
+
+Question eight. Write the PEAS description of a coding agent fixing a failing test. Pause.
+
+Question nine. In this repository's agent definitions, which agents lack Edit and Write, and is that enough to stop them changing files? Pause.
+
+Question ten. How does Russell and Norvig's chapter eleven execution monitoring map onto an agent reading test output? Pause.
+
+Support part six. Glossary.
+
+Agent, in the classical sense: anything that perceives through sensors and acts through actuators.
+
+Agent function: the mapping from percept histories to actions.
+
+PEAS: performance measure, environment, actuators, sensors; the task environment description.
+
+Workflow: LLM calls orchestrated by your code along predefined paths.
+
+Agent, in the LLM sense: a loop where the model chooses the next step and tool.
+
+Harness: the program around the model that runs tools, enforces permissions and keeps the loop.
+
+Tool use block: the model's structured request to call a named tool with an input.
+
+Tool result block: the harness's answer to one tool use block, matched by id.
+
+Stop reason: the field saying why the model stopped: tool use, end turn, max tokens, or refusal.
+
+Exact-match edit: a replace operation that requires the old text to occur exactly once.
+
+Confirm-before-bash gate: a human approval step before any shell command runs.
+
+Path guard: resolving a path and checking it stays inside the repository root.
+
+Output truncation: capping tool output and saying it was cut.
+
+Step limit: the hard ceiling on loop iterations.
+
+Agent-computer interface: the design of commands and feedback for a model as the user.
+
+ReAct: interleaving reasoning, action and observation.
+
+Execution monitoring: checking observations against the plan and replanning on mismatch.
+
+Agent definition file: front matter with name, description, tool whitelist and model tier, plus a system prompt.
+
+PreToolUse hook: a gate that runs before a tool call and can block it by exiting with code 2.
+
+Support part seven. The whole topic in five lines.
+
+One. An agent is a loop, model to tool calls to results to model, plus tools, plus guardrails.
+
+Two. Four tools, read, list and search, edit, and bash, cover most coding work, and their error messages are part of the design.
+
+Three. The harness owns safety: path checks, confirmation, sandbox, budgets, truncation.
+
+Four. System prompts encode observed failures, and interface design changes results with the same model.
+
+Five. Prefer workflows when the path is known; use agents when it is not.
+
+Next class: tools as a product. Schemas, ergonomics, token cost, and serving them to any agent through MCP.

@@ -1,0 +1,479 @@
+% =============================================================================
+% L05 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L05-context-engineering.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L05-context-engineering-gabarito "\def\buildkey{}\input{lista-L05-context-engineering.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L05-check.py and Listas/check/L05/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L05 --- Context engineering and agent-ready repositories}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L05\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/05\_context-engineering.md} and the deck
+\texttt{Aula/class-05/class-05-context-engineering.tex}. Real exercises (Questions 1--6) come from Richards \& Ford,
+\textit{Fundamentals of Software Architecture} (2020; ``FSA'', self-assessment questions, no answers printed), Hunt \&
+Thomas, \textit{The Pragmatic Programmer} (1st ed., 2000; ``PP'', Challenges, no answers printed) and Biswas \&
+Talukdar, \textit{Building Agentic AI Systems} (2025; answers printed); statements are verbatim. Questions 7--11 are
+original exercises on memory files, context failures, hooks and skills, which no book on disk covers.
+Numbers and programs: \texttt{python Listas/check/L05-check.py}.\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{Connascence: the vocabulary of ``a change stays local''.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture} (O'Reilly, 2020), Appendix ``Self-Assessment
+Questions'', Chapter~3: Modularity, Questions~1--3, printed p.~374 [PDF p.~394]; no answer given (the definitions are
+in Ch.~3, printed pp.~48--51 [PDF pp.~68--71]).}
+
+\begin{enumerate}
+\item What is meant by the term \emph{connascence}?
+\item What is the difference between static and dynamic connascence?
+\item What does \emph{connascence of type} mean? Is it static or dynamic connascence?
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\passo{Q1}{Page-Jones's definition, quoted in FSA: ``Two components are connascent if a change in one would require
+the other to be modified in order to maintain the overall correctness of the system.'' It refines afferent/efferent
+coupling by saying \emph{what} the components must agree on.}
+\passo{Q2}{\emph{Static} connascence is visible in the source code (agreement on names, types, meaning of values,
+position of arguments, algorithms) and can be found by analysis and fixed with refactoring tools. \emph{Dynamic}
+connascence shows only at run time (order of execution, timing, values that must change together, shared identity) and
+is harder to detect because tools analyse call graphs far better than executions. FSA advises preferring static to
+dynamic.}
+\passo{Q3}{Connascence of type: multiple components must agree on the type of an entity (e.g.\ a parameter declared as
+\texttt{decimal} by caller and callee). It is \emph{static}. (FSA abbreviates both connascence of Type and of Timing as
+``CoT''; timing is the dynamic one.)}
+\passo{why it is in a context-engineering list}{An agent sees only what it reads. Static connascence is discoverable by
+search (rename a function, grep finds every caller); dynamic connascence (``call \texttt{init()} before
+\texttt{send()}'', a shared queue) is invisible unless a test or a memory-file line states it. Agent-ready code keeps
+strong connascence local (inside one module) and writes the unavoidable dynamic contracts down where the agent will
+read them.}
+\resposta{(1) Two components are connascent if changing one requires changing the other for the system to stay correct.
+(2) Static = source-level, found by analysis; dynamic = run-time, found only by executing. (3) Both must agree on an
+entity's type; static.}
+\refbib{FSA ch~3 (Connascence, pp.~48--51); \texttt{rules/05\_context-engineering.md}, ``Agent-ready repository''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Plain text vs binary: an address book that has to evolve.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~3 ``The Basic Tools'', \S14 ``The Power of
+Plain Text'', Challenges, printed p.~77 [PDF p.~103]; no answer given (Challenges have none).}
+
+Design a small address book database (name, phone number, and so on) using a straightforward binary representation in
+your language of choice. Do this before reading the rest of this challenge.
+\begin{enumerate}
+\item Translate that format into a plain text format using XML.
+\item For each version, add a new, variable-length field called \emph{directions} in which you might enter directions
+to each person's house.
+\end{enumerate}
+What issues come up regarding versioning and extensibility? Which form was easier to modify? What about converting
+existing data?
+\resolespaco
+
+\begin{sol}
+\passo{binary v1 and XML v1}{Python, \texttt{Listas/check/L05/address\_book.py}: binary records with
+\texttt{struct.Struct("<32s16s")} (name 32 bytes, phone 16 bytes, NUL-padded, 48 bytes per person); XML
+\texttt{<addressbook version="1"><person><name>\dots</name><phone>\dots</phone></person>\dots}. Both round-trip.}
+\passo{adding \emph{directions}}{Binary v2 cannot keep fixed-size records: each record becomes the v1 part plus a 2-byte
+length and the UTF-8 text. XML v2 just adds a \texttt{<directions>} element.}
+\passo{what broke (observed)}{The v1 binary reader on v2 data reads the first person correctly and then returns
+garbage with no error: \texttt{\{'name': '4\textbackslash x00Second door on the left, past ', 'phone': 'the Analytical E'\}}
+and a third, invented record. The v1 XML reader on v2 data returns exactly the original two people: it looks fields up
+by name and ignores the new element.}
+\passo{versioning and conversion}{Binary needs an explicit version header, a converter for every stored file and a
+coordinated upgrade of all readers; a reader of the wrong version fails silently. Plain text with named fields is
+self-describing and tolerant of additions, and existing data needs no conversion. The cost is size (96 bytes binary
+v1 vs 261 characters of XML v2 here) and parsing time, rarely the bottleneck.}
+\passo{agent angle}{An agent can read, diff, grep and repair plain-text configs, fixtures and memory files with its
+ordinary tools; a binary format needs a custom tool and is opaque in a diff review. Keep agent-facing state (plans,
+notes, configs) in plain text.}
+\resposta{Binary was harder to modify: variable-length data forced a new layout, old readers silently misread new
+files, and stored data needed conversion. XML extended without breaking old readers and without converting data.}
+\refbib{PP \S14; \texttt{rules/05\_context-engineering.md}, ``Agent-ready repository'' (plain-text docs and configs); \texttt{Listas/check/L05/address\_book.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{Click-by-click instructions.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~3, \S15 ``Shell Games'', Challenges,
+printed p.~81 [PDF p.~107]; no answer given (Challenges have none).}
+
+Are there things that you're currently doing manually in a GUI? Do you ever pass instructions to colleagues that
+involve a number of individual ``click this button,'' ``select this item'' steps? Could these be automated?
+
+Whenever you move to a new environment, make a point of finding out what shells are available. See if you can bring
+your current shell with you.
+
+Investigate alternatives to your current shell. If you come across a problem your shell can't address, see if an
+alternative shell would cope better.
+\resolespaco
+
+\begin{sol}
+\passo{GUI steps}{Typical candidates: running a test configuration from the IDE, setting up a local database, a
+release checklist, regenerating a client from an API spec. Each becomes a script with one command
+(\texttt{make test}, \texttt{./scripts/setup-db}, \texttt{dotnet test}), documented in the README and memory file.}
+\passo{why it matters more with agents}{An agent has no mouse: a step that exists only as ``click Run with the
+\emph{Integration} profile'' is a step the agent cannot take and cannot verify. Scriptable everything (\S15, \S42) is
+an agent-readiness criterion: build, test, lint and type-check each with one command and clear output.}
+\passo{shells}{On this course's Windows machines: Git Bash (POSIX scripts), PowerShell (Windows administration) and,
+where needed, WSL. Pick one per script, state it in the memory file (``scripts are bash; run them from Git Bash''), and
+keep scripts portable or provide both. An alternative shell helps when a problem is about objects (PowerShell
+pipelines) rather than text streams (bash pipes).}
+\resposta{Yes: every repeated click sequence should become a script with one command, which is also what lets an agent
+run and verify it; choose and document the shell per environment.}
+\refbib{PP \S15, \S42; \texttt{rules/05\_context-engineering.md}, ``Agent-ready repository''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{What is manual work costing you?}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~8 ``Pragmatic Projects'', \S42
+``Ubiquitous Automation'', Challenges, printed pp.~236--237 [PDF pp.~262--263]; no answer given (Challenges have none).}
+
+Look at your habits throughout the workday. Do you see any repetitive tasks? Do you type the same sequence of commands
+over and over again? Try writing a few shell scripts to automate the process. Do you always click on the same sequence
+of icons repeatedly? Can you create a macro to do all that for you?
+
+How much of your project paperwork can be automated? Given the high expense of programming staff,\textsuperscript{5}
+determine how much of the project's budget is being wasted on administrative procedures. Can you justify the amount of
+time it would take to craft an automated solution based on the overall cost savings it would achieve?
+
+\begin{refmaterial}
+Footnote~5 (printed p.~237): ``For estimating purposes, you can figure an industry average of about US\$100,000 per
+head---that's salary plus benefits, training, office space and overhead, and so on.''
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $r$: cost per working hour; 48 weeks $\times$ 40 h $=1{,}920$ h per year (assumption).
+\end{notacao}
+\passo{rate}{$r=100{,}000/1{,}920=52.08$ USD/h.}
+\passo{an example}{A manual release checklist takes 25 minutes, three times a week: $25/60\times3\times48=60$ h/year,
+i.e.\ $60r=$ USD 3,125 per year. A script takes about 2 days (16 h $=$ USD 833.33). Weekly cost of the manual process
+$=$ USD 65.10, so the script pays back in $833.33/65.10=12.8$ weeks, and it also removes the errors of a hurried manual
+run.}
+\passo{with an agent in the loop}{Handing the same checklist to an agent (USD 0.40 per run plus 10 minutes of human
+review) still costs $48\cdot3\cdot(0.40+\tfrac{10}{60}r)=$ USD 1,307.60 per year: cheaper than manual, dearer than a
+script. Rule: deterministic, repeated procedures become scripts (or hooks); agents are for the parts that need
+judgment, and they too work best when they can call the script.}
+\resposta{Measure frequency $\times$ duration $\times$ hourly cost and compare with the build cost; in the example the
+script pays back in about 13 weeks. Repetitive commands become scripts; paperwork such as changelogs and status reports
+becomes generated output.}
+\refbib{PP \S42; \texttt{rules/05\_context-engineering.md}, ``Hooks vs rules'', ``Agent-ready repository''; \texttt{Listas/check/L05-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Three kinds of agent memory.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~7 ``Effective Agentic System Design
+Techniques'', Questions, Question~1, printed p.~184 [PDF p.~209]; answer given in the book, printed p.~185 [PDF p.~210].}
+
+What are the three primary types of memory architecture in agent systems, and why are they important for maintaining
+effective agent behavior?
+\resolespaco
+
+\begin{sol}
+\passo{the three}{\emph{Short-term (working) memory}: the current interaction state. \emph{Long-term (knowledge base)
+memory}: persistent facts valid across interactions. \emph{Episodic memory}: records of past interactions and their
+outcomes, to learn from.}
+\passo{in a coding agent}{Working memory is the context window (messages, files read, tool output); it is lost at the
+end of the session or at compaction. Long-term memory is the memory files and rule packs (\texttt{CLAUDE.md},
+\texttt{AGENTS.md}, \texttt{rules/}), loaded every session or on demand. Episodic memory is plans, progress files and
+notes (\texttt{.agent/plans/}, \texttt{.agent/notes/}) plus git history: what was tried, what failed.}
+\passo{why it matters}{The model keeps nothing between calls; each kind of memory is a file or a buffer someone has to
+curate. Working memory is the scarce one (it degrades with length), so facts that must survive go to long-term or
+episodic files instead of being repeated in the chat.}
+\resposta{Short-term (working), long-term (knowledge base) and episodic memory; they let the agent keep the current task
+coherent, reuse durable knowledge and learn from past episodes. Agrees with the book's answer.}
+\refbib{Biswas ch~7; \texttt{rules/05\_context-engineering.md}, ``Techniques'' (structured notes), ``Memory files''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Levels of context.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~7, Questions, Question~3, printed
+p.~184 [PDF p.~209]; answer given in the book, printed p.~185 [PDF p.~210].}
+
+How does context management contribute to effective agent operation, and what are the key levels of context that need to
+be maintained?
+\resolespaco
+
+\begin{sol}
+\passo{contribution}{The agent acts on what is in its context; managing context means giving it the information the
+current step needs, at the right scope, and nothing that distracts or contradicts.}
+\passo{levels (book's travel framing)}{\emph{Global}: system-wide settings and status. \emph{Session}: the current
+interaction's state and temporary preferences. \emph{Task}: the details and current step of one multi-step process.}
+\passo{levels in a coding agent}{Global = system prompt, tool definitions and user-level memory file (every session,
+every turn). Session = project memory file, the conversation, files read. Task = the plan file and the slice of code and
+test output for the current step. Context engineering decides, for each fact, its level: a convention used every day
+goes in the project memory file; a hypothesis being tested belongs to the task and should be written to the plan, not
+left in a long transcript that compaction may summarize away.}
+\resposta{Context management keeps the agent's view relevant and consistent; the levels are global, session and task.
+Agrees with the book; in Claude Code they map to system prompt/user memory, project memory/conversation, and plan file
+plus current slice.}
+\refbib{Biswas ch~7; \texttt{rules/05\_context-engineering.md}, ``Context engineering'', ``Techniques''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Standing cost $\times$ turns, and progressive disclosure.}
+\origem{original exercise on the context budget, built on \texttt{rules/05\_context-engineering.md} ``Standing cost
+$\times$ turns'', ``Techniques'' (progressive disclosure) and self-check questions~1 and~4.}
+
+Hypothetical prices in USD per million tokens: input 3, cache write 3.75, cache read 0.30.
+(a) A 1,200-token memory file over a 40-turn session: token-turns, cost without and with prefix caching. (b) What breaks
+the cache? (c) 30 skills have 60-token descriptions and 1,500-token bodies. Compare the token-turns over 40 turns of
+loading all bodies always vs loading descriptions always and two bodies from turn 21 on. What share of a 200,000-token
+window would the 30 bodies take?
+\resolespaco
+
+\begin{sol}
+\passo{(a)}{$1{,}200\times40=48{,}000$ token-turns; without caching $48{,}000\times3/10^6=$ USD 0.144; with caching
+$1{,}200\times3.75/10^6+39\times1{,}200\times0.30/10^6=$ USD 0.01854 ($87\%$ less).}
+\passo{(b)}{The cache is a prefix match: any change before or inside the cached block (editing the memory file
+mid-session, a timestamp or session id near the top, adding a tool or an MCP server, toggling a skill) invalidates it from
+that point on.}
+\passo{(c)}{All bodies always: $45{,}000\times40=1{,}800{,}000$ token-turns. Progressive disclosure: descriptions
+$1{,}800\times40=72{,}000$ plus two bodies for 20 turns $2\times1{,}500\times20=60{,}000$, total $132{,}000$ (13.6 times
+fewer). The 30 bodies alone would fill $22.5\%$ of the window.}
+\resposta{(a) 48,000 token-turns, USD 0.144 vs 0.01854; (b) any change in the prefix; (c) 1,800,000 vs 132,000
+token-turns; bodies would take 22.5\% of the window.}
+\refbib{\texttt{rules/05\_context-engineering.md}; \texttt{rules/context.md} \#14; \texttt{Listas/check/L05-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Diagnose the context failure.}
+\origem{original exercise on long-context failures, built on \texttt{rules/05\_context-engineering.md} ``How long
+contexts fail'' (Breunig) and the deck slide ``How long contexts fail (Breunig, 2025)''.}
+
+Name the failure (poisoning, distraction, confusion, clash) and the fix:
+(a) Turn 12: the agent guessed that \texttt{settings.TIMEOUT} is in seconds. From turn 30 on, three edits cite ``as
+established, TIMEOUT is in seconds''; it is in milliseconds. (b) In a 180-turn session the agent keeps re-applying the
+approach it tried at turn 20, ignoring a clearly better pattern it would normally use. (c) 70 tools from 6 MCP servers
+are loaded; asked to read a local file, the agent calls a cloud-storage tool. (d) \texttt{CLAUDE.md} says ``run tests
+with \texttt{pytest}''; \texttt{README.md}, read at turn 4, says ``use \texttt{tox -e py312}''; the agent alternates between
+them and reports conflicting results.
+\resolespaco
+
+\begin{sol}
+\passo{(a) poisoning}{A hallucination entered the context and is re-cited as fact. Fix: verify (read the definition, a
+test), correct it in a notes file, and start a fresh context from a clean summary rather than arguing inside the
+poisoned one.}
+\passo{(b) distraction}{The long history outweighs the model's own knowledge. Fix: compact at a task boundary, or
+restart from the plan file with only the current step's context (frequent intentional compaction).}
+\passo{(c) confusion}{Irrelevant tool definitions influence the choice. Fix: load only the servers the task needs
+(\texttt{-{}-mcp-config} with \texttt{-{}-strict-mcp-config}, per-project disable), namespaced tool names.}
+\passo{(d) clash}{Contradictory instructions from different sources. Fix: one source of truth; correct the wrong file
+(the memory file must match the repo) and make it checkable (a CI job that runs the documented command).}
+\resposta{(a) poisoning; (b) distraction; (c) confusion; (d) clash; fixes as above.}
+\refbib{Breunig, \textit{How Long Contexts Fail}; \texttt{rules/05\_context-engineering.md}, ``How long contexts fail'', ``Common pitfalls''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Rewrite a memory file.}
+\origem{original exercise on writing CLAUDE.md / AGENTS.md, built on \texttt{rules/05\_context-engineering.md} ``Memory
+files'', ``Common pitfalls'' and the deck slide ``Memory files: CLAUDE.md and AGENTS.md''.}
+
+A 4,000-token \texttt{CLAUDE.md} of a C\# web API contains, among other things:
+\begin{lstlisting}
+# Project
+This is a REST API built with ASP.NET Core. ASP.NET Core is a cross-platform framework...
+(three paragraphs explaining what REST is)
+IMPORTANT!!! Always write clean code and follow best practices.
+Run tests with `dotnet test`  (the solution now uses `dotnet test Api.sln --filter Category!=Slow`)
+The Orders module is in src/Orders/ (moved to src/Sales/Orders/ in March)
+Never edit files under src/Generated/ - they come from `dotnet run --project tools/ClientGen`.
+Money is decimal, never double; amounts are in cents in the database but in units in the API.
+2025-11-02: fixed bug in tax rounding (see PR 412). 2025-11-09: added Swagger. ...
+\end{lstlisting}
+(a) Classify each line: keep, fix, move, delete. (b) Write the new file (at most about 20 lines). (c) Which line should
+also become a hook, and why?
+\resolespaco
+
+\begin{sol}
+\passo{(a) classification}{REST/ASP.NET explanation: \emph{delete} (the model knows it; inferable). ``Clean code, best
+practices'': \emph{delete} (uncheckable, pressure language). Test command: \emph{fix} (it is wrong: a context clash).
+Orders path: \emph{fix} or delete (a stale path; the agent can find it). Generated files: \emph{keep} (not inferable,
+costly if violated). Money convention: \emph{keep} (a convention the code does not show at a glance). Change log:
+\emph{delete} (git history and PRs hold it).}
+\passo{(b) new file}{}
+\begin{lstlisting}
+# Orders API (ASP.NET Core 8, C# 12)
+## Commands
+- Build: `dotnet build Api.sln`
+- Fast tests: `dotnet test Api.sln --filter Category!=Slow`   (all: drop the filter; CI runs all)
+- Format/lint: `dotnet format --verify-no-changes`
+## Conventions the code does not show
+- Money: `decimal`, never `double`. DB stores cents (long); the API uses units. Convert only in `Sales/Money.cs`.
+- `src/Generated/` is generated by `dotnet run --project tools/ClientGen`; never edit it, regenerate it.
+## Where things are
+- Modules under `src/<Area>/<Module>/`; architecture notes in `docs/architecture.md` (read when adding a module).
+\end{lstlisting}
+\passo{(c) hook}{``Never edit \texttt{src/Generated/}'' is an invariant with a mechanical check: a PreToolUse hook that
+exits 2 on Edit/Write under that path (Question~10) enforces it even when the model is busy; the line stays in the file
+so the agent knows \emph{why} and what to do instead.}
+\resposta{Delete the inferable, uncheckable and historical lines; fix the stale command and path; keep the generated-files
+rule and the money convention; the rewrite above is about 300 tokens; the generated-files rule also becomes a hook.}
+\refbib{\texttt{rules/05\_context-engineering.md}, ``Memory files'', ``Hooks vs rules''; \texttt{rules/agents.md} \#13, \#21.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{A PreToolUse hook that protects tests and generated files.}
+\origem{original exercise on deterministic gates, built on \texttt{rules/05\_context-engineering.md} ``Hooks vs rules'',
+``Code patterns'' (hook contract) and ``Live material'' (\texttt{.claude/hooks/guard\_context.py}).}
+
+Write a Python PreToolUse hook that blocks \texttt{Edit}/\texttt{Write} calls on files under \texttt{tests/} and on
+\texttt{CLAUDE.md}/\texttt{AGENTS.md}, and \texttt{Bash} commands that write to them, with a message that tells the model
+what to do instead; everything else passes. Test it by piping JSON payloads to it.
+\resolespaco
+
+\begin{sol}
+\passo{contract}{The harness sends the call as JSON on stdin (\texttt{tool\_name}, \texttt{tool\_input}); exit~2 blocks it
+and stderr is shown to the model; exit~0 lets it run. Wired in \texttt{.claude/settings.json} under
+\texttt{hooks.PreToolUse} with matcher \texttt{"Edit|Write|Bash"}.}
+\passo{code (\texttt{Listas/check/L05/guard\_paths.py}, core)}{}
+\begin{lstlisting}[language=Python]
+PROTECTED = re.compile(r"(^|[\\/])(tests[\\/]|CLAUDE\.md$|AGENTS\.md$)")
+WRITES_IN_BASH = re.compile(r"(>|\btee\b|\bsed\s+-i\b|\brm\b|\bmv\b|\bcp\b|\bgit\s+checkout\b)[^|;&]*"
+                            r"(\btests[\\/]|CLAUDE\.md|AGENTS\.md)")
+
+def decide(call: dict) -> tuple[int, str]:
+    tool, inp = call.get("tool_name", ""), call.get("tool_input", {})
+    if tool in ("Edit", "Write", "MultiEdit"):
+        path = inp.get("file_path", "")
+        if PROTECTED.search(path):
+            what = "a committed test" if re.search(r"tests[\\/]", path) else "a generated file"
+            return 2, (f"Blocked: {path} is {what}. Tests are the spec: change the implementation, not the "
+                       "test. If the test itself is wrong, stop and explain why to the user. Generated files "
+                       "(CLAUDE.md, AGENTS.md) come from rules/: edit the rule pack and run tools/sync_rules.py.")
+    if tool == "Bash" and WRITES_IN_BASH.search(inp.get("command", "")):
+        return 2, "Blocked: this command writes to tests/ or a generated file. Use the implementation files."
+    return 0, ""
+
+def main() -> int:
+    code, msg = decide(json.load(sys.stdin))
+    if msg:
+        print(msg, file=sys.stderr)
+    return code
+\end{lstlisting}
+\passo{tests (run)}{Ten payloads piped through a subprocess: blocked (exit 2, message on stderr) for an Edit of
+\texttt{tests/test\_billing.py}, a Write of \texttt{C:\textbackslash repo\textbackslash tests\textbackslash conftest.py},
+an Edit of \texttt{CLAUDE.md}, \texttt{sed -i} and \texttt{>} into \texttt{tests/}, and \texttt{git checkout -{}- tests/};
+allowed (exit 0, silent) for \texttt{src/billing.py}, \texttt{src/contests/rank.py} (the path contains ``tests/'' only
+as part of a word), \texttt{pytest -q tests/} and a Read of a test file. Observed: \texttt{guard\_paths: 10 payloads, all
+assertions passed}.}
+\passo{limits}{A regex over shell commands is a speed bump, not a sandbox (\texttt{python -c "open('tests/x','w')"} gets
+through). Pair it with the CI check that the committed tests' hash did not change (Unit~07) and with OS-level
+permissions for anything security-relevant.}
+\resposta{The hook above: deterministic, exit~2 with an actionable reason on protected paths, tested on ten payloads;
+back it with a CI hash check because command parsing cannot be complete.}
+\refbib{Claude Code hooks docs; \texttt{rules/05\_context-engineering.md}, ``Hooks vs rules''; \texttt{Listas/check/L05/guard\_paths.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q11
+\questao{When to compact, and what survives.}
+\origem{original exercise on compaction and subagents, built on \texttt{rules/05\_context-engineering.md} ``Techniques''
+(compaction, ACE-FCA, subagents) and the deck slides ``Frequent intentional compaction (HumanLayer ACE-FCA)'' and
+``Subagents as context isolation''.}
+
+A session is at 70\% of the window. The agent has (i) read 40 files to understand a payment flow, (ii) written a plan,
+(iii) implemented steps 1--3 of 6 with tests green, and (iv) is in the middle of debugging step 4, with a hypothesis that
+a currency conversion runs twice. (a) Is now a good moment to compact? If not, when? (b) What must be written to files
+before compacting, and where? (c) How would ACE-FCA have organized this work to avoid reaching 70\%? (d) Which part
+should have gone to a subagent?
+\resolespaco
+
+\begin{sol}
+\passo{(a)}{No: mid-debugging the summary is likely to drop the live hypothesis and the evidence for it. Either finish
+step 4 (tests green) and compact at that boundary, or first write the hypothesis down, then compact.}
+\passo{(b)}{To the plan file (\texttt{.agent/plans/<slug>.md}): steps 1--3 done with their checks, step 4 status, the
+hypothesis (``conversion applied in \texttt{PricingService} and again in \texttt{InvoiceBuilder}''), the evidence (failing
+test name, observed vs expected amount), next action. Durable findings about the payment flow go to
+\texttt{.agent/notes/payment-flow.md} with \texttt{file:line} references.}
+\passo{(c)}{Research $\to$ write findings to a file $\to$ fresh context $\to$ plan $\to$ fresh context $\to$ implement,
+keeping utilization deliberately low; each phase starts from the previous phase's file, not from its transcript.}
+\passo{(d)}{Reading the 40 files: a read-only scout subagent returns a short report with \texttt{file:line} references,
+and the files never enter the main context.}
+\resposta{(a) not now; at the next green boundary or after saving the hypothesis; (b) plan status + hypothesis +
+evidence in the plan file, flow knowledge in a notes file; (c) research/plan/implement in separate contexts linked by
+files; (d) the 40-file exploration.}
+\refbib{HumanLayer, ACE-FCA; \texttt{rules/05\_context-engineering.md}; \texttt{rules/context.md} \#8, \#10.}
+\end{sol}
+
+\end{document}

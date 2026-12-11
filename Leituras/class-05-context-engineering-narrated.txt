@@ -1,0 +1,357 @@
+Class 05. Context Engineering and Agent-Ready Repositories. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 05 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class five, on context engineering, and the unit rules file for unit five, "Context engineering and agent-ready repositories". Memory files, skill files, hook configurations and hook scripts appear on the slides; they are never read aloud symbol by symbol. You will hear what each line does. Tables become spoken lists. The one calculation in this class, standing cost times turns, is spoken in words.
+
+There are eight main parts. One, where this class sits, goals, and the shift from prompt engineering to context engineering. Two, how a session's context grows, and the standing cost of tokens. Three, how long contexts fail. Four, techniques, including frequent intentional compaction. Five, memory files. Six, skills. Seven, hooks and subagents. Eight, agent-ready repositories and this repository's own setup. Then the support parts: pitfalls, a formula and rules sheet, implementation routines, reading route and lab, self-test, glossary, and the topic in five lines.
+
+Part one. Where this class sits, the goals, and the shift to context engineering.
+
+Class 04 covered tools and MCP, and their context cost. This class covers managing what the model sees across a whole session and a whole repository: compaction, subagents, memory files, skills, hooks, and repository structure. Class 06 comes next: agentic workflows, autonomy, planning and multi-agent work.
+
+The model course is Stanford CS146S. Fall 2025, week three, "The AI IDE", described in the rules as "From first prompt to optimal IDE setup", on context management. Fall 2026: week two, advanced context engineering; week three, agent skills; week four, CLAUDE dot md versus AGENTS dot md, hooks, and subagents; week five, agent-ready codebases.
+
+The key idea on the opening slide: this repository is itself a worked example. It has a short, always-loaded CLAUDE dot md file, rule packs in the rules folder loaded on demand, and skills and hooks in the dot claude folder. Read them as course material.
+
+The learning goals, merged from the deck and the rules. One, define context engineering, treat the context window as a budget, name what fills it and what each item costs per turn, and explain why more context can mean worse results. Two, recognize and diagnose from a transcript the long-context failure modes, poisoning, distraction, confusion and clash, plus rot, and their coding symptoms. Three, use compaction, clearing, structured notes, subagents and just-in-time retrieval deliberately to keep context small. Four, write a CLAUDE dot md or AGENTS dot md that is short, true and checkable, know what to leave out, and move detail to on-demand files. Five, use skills for progressive disclosure, hooks as deterministic gates, and rules for judgment, each for what it is good at. Six, score a repository's agent readiness and raise it: structure, docs, fast tests, checks.
+
+From prompt engineering to context engineering. Prompt engineering is writing one good instruction. Context engineering is deciding, at every step of a long-running agent, which tokens are in the window: instructions, tools, memory files, retrieved files, tool results, and history, across many turns.
+
+Anthropic frames context as a finite attention budget with diminishing returns. Its definition: curating the smallest set of high-signal tokens that makes the desired behaviour, or outcome, likely.
+
+Coding agents make this acute: one test log or one large file can be bigger than the whole instruction set.
+
+The key idea: every token you add competes for attention with every token already there. That is Class 01's context rot. Adding is easy; curating is the skill.
+
+Recap of part one. Prompt engineering is one instruction; context engineering is everything in the window, every turn. The goal is the smallest high-signal set.
+
+Checklist for part one. You should be able to define context engineering in one sentence, and say why more context can make results worse.
+
+Part two. How a session's context grows, and the standing cost.
+
+The deck draws a bar chart, labelled as an illustrative shape, not measured data. The horizontal axis is turns; the vertical axis is tokens in the window. A dashed line near the top marks the practical quality limit.
+
+Each bar has a fixed bottom segment, the system prompt, tools and memory, which is the same height in every turn. On top of it sits a growing segment of history and tool results. Over turns one to nine, the bars climb until they nearly touch the quality limit. Then an arrow labelled "compact" drops the next bar sharply. From turn eleven to fifteen, each bar has the fixed segment, a small summary segment, and a new growing segment of history. Then an arrow labelled "clear" drops it again, and turns seventeen to nineteen start over with only the fixed segment and fresh history. In the lab you plot your own session with slash context snapshots.
+
+Now the arithmetic of standing cost, from the unit rules. A token that sits in the prefix is paid on every turn. Take a memory file of 3,000 tokens, over a session of 50 turns. Three thousand times fifty is 150,000 token-turns, before any code is read. This example comes from the docstring of the token report tool in this repository.
+
+Prompt caching discounts a stable prefix, but it is a prefix match: one changed byte early invalidates everything after it. That is rule fourteen of the context rules file. And so, a pitfall from the rules: volatile content, such as dates or session ids, at the top of a prompt breaks cache reuse.
+
+Recap of part two. Fixed content is paid every turn; history grows until you compact or clear. Standing cost is tokens times turns. Caching helps only while the prefix is byte-stable.
+
+Checklist for part two. You should be able to compute the token-turns of a memory file over a session, and say what prompt caching changes and what breaks the cache.
+
+Part three. How long contexts fail.
+
+The taxonomy comes from Drew Breunig's 2025 essay "How Long Contexts Fail". The deck has a table with three columns: the failure, what happens, and the coding-agent symptom. Four rows.
+
+Poisoning. What happens: an error or a hallucination enters the context and is referenced again. Symptom: a wrong assumption about an API is repeated in every later edit.
+
+Distraction. What happens: the long history outweighs what the model learned in training; the model over-weights accumulated history. Symptom: the agent repeats earlier actions instead of planning new ones.
+
+Confusion. What happens: superfluous content, such as many tools, is used anyway because it is there. Symptom: the agent calls an irrelevant MCP tool because it is available.
+
+Clash. What happens: parts of the context contradict each other, often information from different turns. Symptom: CLAUDE dot md says pytest, and an old message says unittest. The rules point out a built-in clash of the same kind: a memory file that says pytest in a repository that actually uses unittest.
+
+And the fifth, from Class 01: Chroma's Context Rot report shows degradation with length even on easy tasks.
+
+The pitfall: "fix it in the same session" after a bad turn often fails, because the bad turn is still in context. Rewind or clear, then restate the task with what you learned.
+
+Recap of part three. Poisoning, distraction, confusion, clash; plus rot. When a session goes bad, reset rather than argue.
+
+Checklist for part three. You should be able to name the four failures with one symptom each, and define poisoning and clash with one coding example each.
+
+Part four. Techniques, and frequent intentional compaction.
+
+The deck groups the techniques into three verbs, plus the Claude Code commands.
+
+Keep out. Just-in-time retrieval: give paths and search tools, and let the agent grep, glob and read what the step needs. The rules add: keep paths and queries, not contents, and load a file slice when needed, per rules two and six of the context rules file. And the retrieval ladder from rule one of the core rules: graph query, then symbol lookup, then structural search, then ripgrep, then a file slice, and only then the whole file. Progressive disclosure: load a summary first, details on demand, as skills do. Bounded tool output: truncate, paginate, filter.
+
+Take out. Compaction: replace history with a summary and restart from it. Do it at a task boundary, for example when tests are green, not under pressure; that is rule eight of the context rules file. Clearing: drop old tool results, or the whole session.
+
+Put elsewhere. Structured notes: progress files, plans, TODO lists that the agent re-reads, persisted to files, for example in a dot agent notes folder, not to the transcript. Subagents: do noisy work in a separate window and return a short result; the files never enter the main context, per rule ten of the context rules and rule two of the agents rules.
+
+In Claude Code. Slash context shows usage by category. Slash compact, with an optional focus instruction, summarizes now; auto-compaction also triggers near the limit. Slash clear goes between unrelated tasks. And on the API, there is server-side compaction and context editing, in beta.
+
+Frequent intentional compaction, from HumanLayer's guide "Advanced context engineering for coding agents", called ACE-FCA. The deck draws three phase boxes in a row: Research, Plan, Implement, each labelled "fresh context". Under each is a document it produces: research dot md, plan dot md, and progress notes. Arrows run from the research document into the Plan phase, and from the plan document into the Implement phase. Under the research document and the plan document is the label "human review".
+
+Three points. Each phase starts from a compact artefact, not from the previous phase's transcript. Human attention goes where leverage is highest: a wrong line of research becomes thousands of wrong lines of code. And it is the same idea as Class 02's RePPIT, with the context boundary made explicit. The rules add that the method keeps context utilization deliberately low.
+
+Recap of part four. Keep out, take out, put elsewhere. Compact on purpose, at phase boundaries, into reviewed documents.
+
+Checklist for part four. You should be able to say when to use slash compact with a focus instruction rather than slash clear, and why ACE-FCA compacts intentionally between research, plan and implement.
+
+Part five. Memory files: CLAUDE dot md and AGENTS dot md.
+
+CLAUDE dot md is read by Claude Code at session start and added to context. Its locations: organization policy; the user level, in the dot claude folder of your home directory; and the project level, either at the repository root or inside its dot claude folder. Files in parent directories load at start; files in subdirectories load when the agent works there.
+
+Imports: an at sign followed by a path pulls another file in. The slash memory command edits them.
+
+AGENTS dot md is an open format read by many agents, including Codex, Cursor, Copilot and others. Keep one source, and generate or import the other.
+
+Treat it like code: reviewed, versioned, short, pruned, and tested by watching agents use it. Every line must be true and should be checkable.
+
+The key idea: this repository's CLAUDE dot md states its own budget, 900 tokens, checked by the token report tool, and it is generated from the core rules file. Memory as a build artefact.
+
+Worked example: a CLAUDE dot md that earns its tokens. Here is what it contains, section by section.
+
+The heading names the service: an orders service, in Python 3.12 with FastAPI, plus a C sharp 12 worker in the worker folder.
+
+Commands. Test: pytest quiet, with the variant for a single test file. Lint and format: ruff check with fix, then ruff format. Worker: dotnet test on the worker tests project.
+
+Conventions. Money is Decimal in Python and decimal in C sharp; never float. Database access only through the repo module in the app folder; request handlers never import SQLAlchemy.
+
+Gotchas. Tests need the database container started first with docker compose; otherwise they fail with "connection refused". And the legacy folder is frozen: do not refactor it, only fix with a test.
+
+Where to look. The architecture document and the glossary, both imported with the at-path syntax.
+
+What to leave out: style a formatter already enforces; generic advice such as "write clean code"; long docs, which you import or link instead; and anything stale. Each line should prevent an observed mistake. The rules add: nothing the agent can infer from the code.
+
+Recap of part five. A memory file is loaded every session: keep it short, true and checkable, with commands, conventions the code does not show, gotchas, and pointers to detail.
+
+Checklist for part five. You should be able to say which three lines in a CLAUDE dot md give the most value per token, and which three are waste.
+
+Part six. Skills: know-how loaded on demand.
+
+The deck draws three levels with arrows between them. Level one, the name and description: always in context, few tokens. Level two, the SKILL dot md body: read when the task matches. Level three, bundled files and scripts: read or run only if needed.
+
+A skill is a folder, under the dot claude skills folder, with a SKILL dot md file whose YAML front matter carries a name and a description, plus optional scripts and references.
+
+This is progressive disclosure, from Anthropic's essay "Equipping agents for the real world with Agent Skills". The description is the trigger, so write it as "use when". Scripts are executed, not read, so deterministic work costs no context. This repository ships several skills in its dot claude skills folder; read one as an example.
+
+Worked example: a release-notes skill. The front matter gives the name release-notes and the description: draft release notes from merged pull requests since the last tag; use when the user asks for release notes, a changelog entry, or "what changed since version X".
+
+The body has five steps. One, run a script that prints one JSON line per merged pull request since the tag. Two, group by label: feature, fix, breaking, internal; drop internal. Three, one line per pull request, in user-facing wording, with the pull request number at the end. Four, breaking changes first, each with a one-line migration hint. Five, write to the changelog under a new heading, and do not edit older entries. A last line points to a style reference file for tone and examples, to be read only if unsure.
+
+The lesson: the script does the API work deterministically; the model does the judgement, the grouping and wording. The reference file costs nothing unless opened.
+
+The unit rules show a shorter variant of the same skill: first find the last tag with git describe, then list merged pull requests since that date with the GitHub command-line tool; then group by label, one line per pull request, linking the number, using a notes template.
+
+Recap of part six. Three levels: description always, body when relevant, files only if needed. The description is the trigger. Scripts cost no context.
+
+Checklist for part six. You should be able to explain progressive disclosure in skills, say exactly what is in context before a skill is used and what loads when it is used, and say why the description matters most.
+
+Part seven. Hooks, and subagents as context isolation.
+
+A rule is a suggestion the model can rationalize past. A hook is code the harness runs on an event. The deck shows a project settings file, checked in, with three hooks.
+
+A PreToolUse hook, matching the Read, Edit and Write tools, runs a guard-secrets Python script.
+
+A PostToolUse hook, matching Edit and Write, runs ruff format quietly and then ruff check quietly.
+
+A Stop hook runs a tests-must-pass Python script.
+
+Three facts. Events include SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop, and SubagentStop. Hooks run your command with the event as JSON on standard input. And exit code 2 blocks, sending standard error to the model: in PreToolUse it blocks the call; in Stop it blocks stopping, so the agent keeps working. For a C sharp repository, swap in dotnet format with verify-no-changes, and dotnet test.
+
+Worked example: two hook scripts, described.
+
+The guard-secrets script, for PreToolUse. Read the event JSON from standard input and take the file path from the tool input. If the path matches a pattern for a dot env file, a dot pem file, or an id rsa key, print to standard error "Blocked: this path may hold secrets. Reference variables by name", and exit with code 2. That blocks the call, and the message goes to the model.
+
+The tests-must-pass script, for Stop. Read the event JSON. If the stop-hook-active flag is set, exit 0 at once: the agent has already continued once because of this hook. Otherwise run pytest quietly, stopping at the first failure. If it fails, print "Tests fail; fix them before finishing", followed by the last 3000 characters of the output, to standard error, and exit 2, which keeps the agent working. The trap: without the stop-hook-active guard, a Stop hook can loop forever. The rules' version of the same hook keeps the last 2000 characters.
+
+The lesson: a memory file asks; a hook enforces. Use hooks for rules that must hold every time. Rule thirteen of the agents rules says it as "hooks for invariants, prompts for judgment": lint and test gates, forbidden paths, and generated-file guards are hooks; design taste is a rule. A pitfall from the rules: a rule that should be a hook, such as "always run the tests", gets skipped when the model is busy.
+
+Subagents as context isolation. The deck draws a main agent context box holding the task, plan and decisions. Below it, two subagent boxes. One is a search subagent that reads many files; the main agent sends it a brief, and it returns a 20-line summary. The other runs tests and sees full logs.
+
+Three points. The subagent's reading stays in its own window; only the result returns. The brief is all it knows: state the goal, the scope, what to return, and in what format. And the cost: more total tokens, and summaries can drop the detail you needed. Class 06 returns to this.
+
+Recap of part seven. Hooks are deterministic: exit 2 blocks and talks to the model. Stop hooks need a loop guard. Subagents isolate noisy reading and return only a summary.
+
+Checklist for part seven. You should be able to say what exit code 2 does in a PreToolUse hook and in a Stop hook, why a Stop hook needs a guard such as stop-hook-active, and give one rule that should be a hook and one that must stay a prompt rule.
+
+Part eight. Agent-ready repositories, and this repository's own setup.
+
+The deck lists four groups of properties.
+
+Feedback loops. One command to set up and one to test, fast and deterministic. Linter, formatter and type checker wired to CI and to hooks. Tests near the code, with readable names and clear failure output.
+
+Structure. Modules with high cohesion and low coupling, from Richards and Ford, Fundamentals of Software Architecture, chapter three, "Modularity", which also discusses connascence. That gives a small context per change. Predictable layout and obvious entry points.
+
+Knowledge in plain text. Architecture notes, a glossary, and architecture decision records in the repository, following The Pragmatic Programmer section fourteen, "The Power of Plain Text". Scripts for every repeated task, following section fifteen, "Shell Games", and section forty-two, "Ubiquitous Automation". Everything under version control, section seventeen, "Source Code Control", including the agent configuration.
+
+Agent config. Memory file, hooks, skills, and MCP config, all checked in and reviewed.
+
+Scoring readiness: a checklist you can repeat. The deck's table has a criterion, points, and evidence. Seven rows.
+
+Fresh clone to green tests with documented commands: 2 points; evidence, a timed run.
+
+Full test suite runs locally in under a few minutes: 1 point; evidence, timing.
+
+Lint, format and type check in CI and as agent hooks: 2 points; evidence, config files.
+
+Memory file with commands, conventions and gotchas, kept short: 2 points; evidence, a token count.
+
+Architecture and glossary docs linked from the memory file: 1 point; evidence, the links.
+
+Secrets outside the repository, and a hook that blocks reading them: 1 point; evidence, a hook test.
+
+At least one skill for a recurring workflow: 1 point; evidence, the skill folder.
+
+That is a maximum of ten. Make up your own weights, but write them down before the change, then score again after. CS146S Fall 2026 week five covers readiness scoring and common gaps.
+
+The unit rules give an alternative checklist where each item scores zero to two: one-command build; one-command fast test run with clear output; lint, format and type check runnable locally; a memory file with commands and conventions; module boundaries that let a change stay local; plain-text docs and configs; scriptable everything; everything in version control; and CI that runs the same checks.
+
+This repository's own setup, from the rules, is a tiered context system you can measure.
+
+Tier zero: CLAUDE dot md and AGENTS dot md, generated from the core rules file by the sync rules tool. Its check mode exits with code 1 when they are stale. The budget is enforced by the token report tool's budget mode.
+
+Tiers one and two: the rule packs in the rules folder, with an index file and long-form references, loaded on demand. A profiles file and a profile tool choose which packs and skills are active, because each active skill's description costs context permanently.
+
+Skills: SKILL dot md files under the dot claude skills folder, for example ctx, route and rulesmith, each pointing to a rule pack.
+
+Hooks: the guard context hook, a PreToolUse hook on Bash that blocks unscoped recursive search with exit 2; and the check generated hook, a PostToolUse hook on Edit and Write that warns when a generated file is hand-edited. Their tests live in a test hooks file in the tools folder, and their wiring in the settings file.
+
+Conventions: a detect conventions tool writes a conventions file in the dot agent folder.
+
+Lab 05 audits this setup for references that do not resolve.
+
+The key idea of this part: agent-ready repositories are just well-engineered repositories. Fast feedback, modular code, plain-text knowledge, automation.
+
+Recap of part eight. Readiness is feedback loops, structure, plain-text knowledge, and checked-in agent config, scored before and after a change. This repository is a measurable tiered example.
+
+Checklist for part eight. You should be able to score a repository you know on the readiness checklist and name the single fix that raises it most. You should be able to say which file is the source of truth for this repository's CLAUDE dot md, and what fails if they drift. You should be able to explain how module coupling affects how much context an agent needs per change.
+
+Support part one. Pitfalls.
+
+The error is a 2000-line CLAUDE dot md, grown by accretion into thousands of tokens of stale advice. It is loaded every session; most of it is ignored, and it clashes with itself. The correction: move detail to imported files and skills.
+
+The error is relying on the memory file for rules that must always hold. Instructions are probabilistic; hooks and CI are not. The correction: make invariants hooks.
+
+The error is hooks that are slow or noisy: a five-minute test suite on every edit, or a hook whose failure output floods the context. The correction: scope and truncate.
+
+The error is letting auto-compaction decide what matters, or compacting mid-debugging so the summary loses the hypothesis being tested. The correction: compact on your terms, with a focus instruction, at phase boundaries.
+
+The error is pasting whole files or logs "for context" instead of paths and the relevant lines. The correction: just-in-time retrieval.
+
+The error is many always-on skills or MCP servers whose descriptions crowd the context. The correction: enable per project.
+
+The error is instructions that contradict the code. The correction: keep the memory file true, and check it.
+
+The error is volatile content at the top of a prompt, breaking cache reuse. The correction: stable content first.
+
+The error is trying to fix a bad turn in the same session. The correction: rewind or clear, and restate.
+
+Support part two. Formula and rules sheet, for recall.
+
+Standing cost. Pause. Token-turns equal the tokens in the prefix times the number of turns. Three thousand tokens over fifty turns is 150,000 token-turns.
+
+Prompt caching. Pause. A prefix match: one changed byte invalidates everything after it.
+
+The four failures. Pause. Poisoning, distraction, confusion, clash.
+
+The three verbs. Pause. Keep out, take out, put elsewhere.
+
+The retrieval ladder. Pause. Graph query, symbol lookup, structural search, ripgrep, file slice, whole file.
+
+ACE-FCA. Pause. Research, plan, implement, each from a fresh context and a reviewed document.
+
+Skill levels. Pause. Description always; body when relevant; files when needed.
+
+Hook exit code 2. Pause. Blocks the call in PreToolUse, blocks stopping in Stop, and sends standard error to the model.
+
+The division of labour. Pause. Memory files ask, skills teach on demand, hooks enforce, subagents isolate.
+
+Support part three. Implementation routines, described.
+
+Routine one, the secrets guard: read the event, extract the file path, match it against secret-file patterns, and on a match print a reason to standard error and exit 2. Trap: matching only exact names, so variants like dot env dot local slip through; the pattern must cover them.
+
+Routine two, the tests-must-pass Stop hook: read the event, return at once if the stop-hook-active flag is set, run the tests stopping at first failure, and on failure print the tail of the output to standard error and exit 2. Trap: no loop guard.
+
+Routine three, the PostToolUse formatter: after every edit or write, run the formatter and linter quietly. Trap: running a full slow test suite here instead.
+
+Routine four, a skill: a folder with front matter whose description says "use when", a short numbered body, a script for deterministic work, and an optional reference read only if unsure.
+
+Routine five, frequent intentional compaction: research into a file, review, clear; plan into a file, review, clear; implement with progress notes.
+
+Support part four. Reading route and lab.
+
+Core: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter seven, "Effective Agentic System Design Techniques", on agent memory architecture and context management. Supporting: Hunt and Thomas, The Pragmatic Programmer, chapter three, "The Basic Tools", sections fourteen, fifteen and seventeen, and chapter eight, section forty-two, "Ubiquitous Automation". Supporting: Richards and Ford, Fundamentals of Software Architecture, chapter three, "Modularity".
+
+Essays and docs: Anthropic, "Effective context engineering for AI agents"; Anthropic, "Equipping agents for the real world with Agent Skills"; the Claude Code docs on memory, skills and hooks; the AGENTS dot md format site; HumanLayer's ACE-FCA guide; Breunig, "How Long Contexts Fail". The rules also list "The Context Tax: When to Compact". Links are in the deck and the rules file.
+
+The lab is lab 05, context-engineering: make a real repository of yours agent-ready, following CS146S Fall 2026 weeks four and five. Five steps. One, score it on a written readiness checklist, committing the checklist first. Two, write CLAUDE dot md and AGENTS dot md, one generated from the other or importing it. Three, add a hook that runs lint and tests, post-edit or on stop, and one that blocks secret files. Four, write one skill for a workflow you repeat. Five, re-score, and run the same small task before and after, and compare.
+
+The measurable output: the readiness score before versus after; and for the fixed task, steps, tokens, and whether tests passed, before versus after. Commit transcripts and a 300-word reflection written without AI.
+
+Support part five. Self-test.
+
+Question one. Compute the token-turns of a 1,200-token memory file over a 40-turn session. What changes with prompt caching, and what breaks the cache? Pause.
+
+Question two. Name the four context failures in "How Long Contexts Fail" and one symptom of each. Define poisoning and clash with a coding example each. Pause.
+
+Question three. When would you use slash compact with a focus instruction rather than slash clear? Pause.
+
+Question four. Why does ACE-FCA compact intentionally between research, plan and implement? Pause.
+
+Question five. Which three lines in a CLAUDE dot md give the most value per token, and which three are waste? Pause.
+
+Question six. Explain progressive disclosure in skills. What exactly is in context before a skill is used, what loads when it is used, and why does the description matter most? Pause.
+
+Question seven. What does exit code 2 do in a PreToolUse hook, and in a Stop hook? Pause.
+
+Question eight. Why does a Stop hook need a guard such as stop-hook-active? Pause.
+
+Question nine. Give one rule that should be a hook and one that must stay a prompt rule. Why? Pause.
+
+Question ten. How does module coupling affect how much context an agent needs per change? Pause.
+
+Question eleven. In this repository, which file is the source of truth for CLAUDE dot md, and what fails if they drift? Pause.
+
+Question twelve. Score a repository you know on the agent-readiness checklist. Which single fix raises it most? Pause.
+
+Support part six. Glossary.
+
+Context engineering: curating the smallest set of high-signal tokens in the window, at every step.
+
+Attention budget: the view of context as finite, with diminishing returns per added token.
+
+Token-turns: prefix tokens multiplied by the number of turns they are paid for.
+
+Context poisoning: an error that enters the context and is cited again.
+
+Context distraction: history outweighing what the model learned in training.
+
+Context confusion: irrelevant content, such as unused tools, influencing the answer.
+
+Context clash: contradictory information in different parts of the context.
+
+Just-in-time retrieval: keeping paths and queries, and loading content only when a step needs it.
+
+Compaction: replacing history with a summary and continuing from it.
+
+Clearing: dropping old tool results or the whole session.
+
+Frequent intentional compaction: research, plan and implement each from a fresh context and a reviewed artefact.
+
+Structured notes: findings persisted to files rather than to the transcript.
+
+Memory file: CLAUDE dot md or AGENTS dot md, appended to the system prompt every session.
+
+Import: the at-path syntax that pulls another file into a memory file.
+
+Skill: a folder with a SKILL dot md and optional scripts, loaded by progressive disclosure.
+
+Progressive disclosure: description always, body when relevant, files when needed.
+
+Hook: a command the harness runs on an event, which can block with exit code 2.
+
+Stop-hook-active: the flag that tells a Stop hook it has already forced one continuation.
+
+Subagent: a separate context window for noisy work that returns a short result.
+
+Agent-ready repository: one with fast feedback, modular code, plain-text knowledge, automation and checked-in agent config.
+
+Support part seven. The whole topic in five lines.
+
+One. Context is an attention budget: keep out, take out, or put elsewhere.
+
+Two. Long contexts fail by poisoning, distraction, confusion and clash: reset rather than argue.
+
+Three. Compact intentionally at phase boundaries into reviewed artefacts.
+
+Four. Memory files ask, skills teach on demand, hooks enforce, subagents isolate.
+
+Five. Agent-ready repositories are just well-engineered repositories: fast feedback, modular code, plain-text knowledge, automation.
+
+Next class: put it together into workflows, plan, act, verify, and decide how much autonomy and how many agents a task deserves.

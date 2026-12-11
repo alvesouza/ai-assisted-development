@@ -1,0 +1,466 @@
+% =============================================================================
+% L01 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L01-how-llms-work.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L01-how-llms-work-gabarito "\def\buildkey{}\input{lista-L01-how-llms-work.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L01-check.py and Listas/check/L01/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L01 --- How LLMs work (for engineers)}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L01\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/01\_how-llms-work.md} and the deck
+\texttt{Aula/class-01/class-01-how-llms-work.tex}. Questions 1--6 are end-of-chapter exercises from G\'eron,
+\textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow} (1st ed., 2017), reproduced verbatim; the
+book is an epub with no fixed page numbers, so sources give chapter and exercise number. These chapters
+predate transformers: each solution answers the book's question first and then connects it to LLMs.
+Questions 7--11 are original exercises (no book on disk has exercises on transformers, sampling or
+serving costs); they open with an \emph{Origin} line. Every number in the solutions is reproduced by
+\texttt{Listas/check/L01-check.py}. Show your steps.\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{Overfitting, and why a model can ``know'' a famous problem but fail its variant.}
+\fonte{G\'eron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed. (2017),
+Ch.~1 ``The Machine Learning Landscape'', end-of-chapter Exercises, Exercise~15 (epub, no fixed page
+numbers); answer given in the book's Appendix~A.}
+
+If your model performs great on the training data but generalizes poorly to new instances, what is
+happening? Can you name three possible solutions?
+\resolespaco
+
+\begin{sol}
+\passo{diagnosis}{The model is \emph{overfitting}: it has fitted the training set, noise and accidents
+included, instead of the regularities that carry over to new instances. (A less likely reading is luck on
+the training data.) Training error is low and generalization error is high; the gap is the symptom.}
+\passo{three remedies}{(i) Get more training data (or more varied data), so accidental patterns stop being
+the cheapest fit. (ii) Simplify or constrain the model: fewer parameters or features, a simpler model
+family, or regularization (weight decay, dropout, early stopping). (iii) Reduce the noise in the training
+data (fix label errors, remove outliers).}
+\passo{connection to LLMs}{A large language model is trained by maximum likelihood on a huge corpus, so
+the same capacity/generalization vocabulary applies (Goodfellow ch~5). When a well-known problem and its
+solution occur many times in the corpus, the model can reproduce the memorized solution; a small variant
+(changed constraint, renamed API, different edge case) then gets the memorized answer, which is wrong.
+Engineering consequence: judge model-written code by tests on \emph{your} variant, never by how familiar
+the problem looks.}
+\resposta{Overfitting. Remedies: more (or more varied) data; a simpler or regularized model; cleaner
+training data. This agrees with the book's Appendix~A answer.}
+\refbib{G\'eron ch~1 (Overfitting the Training Data); \texttt{rules/01\_how-llms-work.md}, ``Generalization vs memorization''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Tuning on the test set, and benchmark contamination.}
+\fonte{G\'eron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed. (2017),
+Ch.~1, end-of-chapter Exercises, Exercise~18 (epub, no fixed page numbers); answer given in the book's
+Appendix~A.}
+
+What can go wrong if you tune hyperparameters using the test set?
+\resolespaco
+
+\begin{sol}
+\passo{mechanism}{Each tuning decision picks the configuration that scores best \emph{on the test set}.
+After many such choices the configuration is adapted to that particular sample, including its quirks:
+the test set has become part of training.}
+\passo{consequence}{The test error is then an optimistic (downward-biased) estimate of the
+generalization error; the model launched in production performs worse than measured. The remedy is a
+separate validation set (or cross-validation) for tuning, with the test set touched once at the end.}
+\passo{connection to LLMs}{Public coding benchmarks play the role of test sets. If benchmark problems
+(or their solutions) leak into the pre-training corpus, or a vendor iterates on a model while watching
+the benchmark, the reported score overstates performance on new code. This is \emph{benchmark
+contamination} (Unit~11). For your own team: keep a private, held-out task set to compare models and
+prompts, and do not tune prompts against it.}
+\resposta{You overfit the test set, so the measured generalization error is optimistic and the model
+may do worse in production than expected (same as Appendix~A).}
+\refbib{G\'eron ch~1 (Testing and Validating); \texttt{rules/01\_how-llms-work.md}, ``Generalization vs memorization'' and Unit~11 pointer.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{Shapes in a multilayer perceptron (the MLP inside every transformer block).}
+\fonte{G\'eron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed. (2017),
+Ch.~10 ``Introduction to Artificial Neural Networks'', end-of-chapter Exercises, Exercise~5 (epub, no
+fixed page numbers); answer given in the book's Appendix~A (it contains an error, see Step~4).}
+
+Suppose you have an MLP composed of one input layer with 10 passthrough neurons, followed by one hidden
+layer with 50 artificial neurons, and finally one output layer with 3 artificial neurons. All artificial
+neurons use the ReLU activation function.
+\begin{itemize}
+\item What is the shape of the input matrix $\mathbf{X}$?
+\item What about the shape of the hidden layer's weight vector $\mathbf{W}_h$, and the shape of its bias vector $\mathbf{b}_h$?
+\item What is the shape of the output layer's weight vector $\mathbf{W}_o$, and its bias vector $\mathbf{b}_o$?
+\item What is the shape of the network's output matrix $\mathbf{Y}$?
+\item Write the equation that computes the network's output matrix $\mathbf{Y}$ as a function of $\mathbf{X}$, $\mathbf{W}_h$, $\mathbf{b}_h$, $\mathbf{W}_o$ and $\mathbf{b}_o$.
+\end{itemize}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $m$: number of instances in a batch (one row of $\mathbf{X}$ per instance).
+\item $\mathrm{ReLU}(a)=\max(0,a)$, applied element-wise; adding a vector to a matrix adds it to every row (broadcasting).
+\item $d$, $d_{ff}$: model width and MLP width of a transformer block.
+\end{notacao}
+\passo{input}{Each instance has 10 features, so $\mathbf{X}$ is $m\times 10$.}
+\passo{hidden layer}{It maps 10 inputs to 50 neurons: $\mathbf{W}_h$ is $10\times 50$ and $\mathbf{b}_h$ has length 50.}
+\passo{output layer}{It maps 50 to 3: $\mathbf{W}_o$ is $50\times 3$, $\mathbf{b}_o$ has length 3, and $\mathbf{Y}$ is $m\times 3$.}
+\passo{equation}{Every artificial neuron applies ReLU, hidden and output alike:
+\begin{equation}
+\mathbf{Y}=\mathrm{ReLU}\big(\mathrm{ReLU}(\mathbf{X}\mathbf{W}_h+\mathbf{b}_h)\,\mathbf{W}_o+\mathbf{b}_o\big).
+\end{equation}
+The book's Appendix~A (1st ed.) prints $\mathbf{Y}=(\mathbf{X}\cdot\mathbf{W}_h+\mathbf{b}_h)\cdot\mathbf{W}_o+\mathbf{b}_o$,
+which drops both activations; without them the network collapses to a single linear map
+$\mathbf{X}(\mathbf{W}_h\mathbf{W}_o)+(\mathbf{b}_h\mathbf{W}_o+\mathbf{b}_o)$. The check script runs both
+formulas on random inputs and confirms they differ (the book's can output negatives, ReLU cannot).}
+\passo{connection to transformers}{The position-wise MLP of a transformer block is the same object:
+$d\to d_{ff}\to d$ with a non-linearity, applied to every token row. For $d=768$, $d_{ff}=3072$ it has
+$768\cdot3072+3072+3072\cdot768+768=4{,}722{,}432$ parameters; this MLP has $10\cdot50+50+50\cdot3+3=703$.}
+\resposta{$\mathbf{X}$: $m\times10$; $\mathbf{W}_h$: $10\times50$, $\mathbf{b}_h$: 50; $\mathbf{W}_o$: $50\times3$,
+$\mathbf{b}_o$: 3; $\mathbf{Y}$: $m\times3$; $\mathbf{Y}=\mathrm{ReLU}(\mathrm{ReLU}(\mathbf{X}\mathbf{W}_h+\mathbf{b}_h)\mathbf{W}_o+\mathbf{b}_o)$.
+Shapes agree with Appendix~A; its equation omits the ReLUs.}
+\refbib{G\'eron ch~10 (Multi-Layer Perceptron); \texttt{rules/01\_how-llms-work.md}, ``Transformer block''; \texttt{Listas/check/L01-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Output layers: from spam/ham to a vocabulary of tokens.}
+\fonte{G\'eron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed. (2017),
+Ch.~10, end-of-chapter Exercises, Exercise~6 (epub, no fixed page numbers); answer given in the book's
+Appendix~A.}
+
+How many neurons do you need in the output layer if you want to classify email into spam or ham? What
+activation function should you use in the output layer? If instead you want to tackle MNIST, how many
+neurons do you need in the output layer, using what activation function? Answer the same questions for
+getting your network to predict housing prices as in Chapter 2.
+
+\begin{refmaterial}
+Chapter 2's task (G\'eron, Ch.~2 ``End-to-End Machine Learning Project''): ``Your model should learn from
+this data and be able to predict the median housing price in any district, given all the other metrics.''
+The book calls it ``a typical regression task, since you are asked to predict a value''. MNIST is the
+data set of handwritten digits 0--9 (10 classes).
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{spam or ham}{Binary classification: one output neuron with the logistic (sigmoid) activation,
+read as $P(\text{spam})$.}
+\passo{MNIST}{Ten mutually exclusive classes: 10 output neurons with softmax, one probability per digit,
+summing to 1.}
+\passo{housing prices}{Regression of one value: one output neuron with no activation (identity), so the
+output can take any real value.}
+\passo{connection to LLMs}{A language model's last layer is the MNIST case scaled up: one logit per token
+in the vocabulary (tens of thousands to a few hundred thousand outputs) and a softmax over them gives
+$p(x_t\mid x_{<t})$. Sampling (Question~7) then picks one token from that distribution.}
+\resposta{Spam/ham: 1 neuron, logistic. MNIST: 10 neurons, softmax. Housing price: 1 neuron, no activation.
+Agrees with Appendix~A.}
+\refbib{G\'eron ch~10; \texttt{rules/01\_how-llms-work.md}, ``Transformer block'' (linear map to vocabulary logits) and ``Sampling''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Encoder--decoder vs plain sequence-to-sequence.}
+\fonte{G\'eron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed. (2017),
+Ch.~14 ``Recurrent Neural Networks'', end-of-chapter Exercises, Exercise~2 (epub, no fixed page
+numbers); answer given in the book's Appendix~A.}
+
+Why do people use encoder--decoder RNNs rather than plain sequence-to-sequence RNNs for automatic translation?
+\resolespaco
+
+\begin{sol}
+\passo{the problem}{A plain sequence-to-sequence RNN emits an output at each step as it reads, so it must
+start translating after the first word. Translation needs the whole sentence: word order differs between
+languages and the meaning of early words often depends on later ones (``Je vous en prie'' is ``You are
+welcome'', not ``I you in pray'').}
+\passo{the fix}{An encoder--decoder reads the entire input first (encoder), compresses it into a state,
+and only then generates the output (decoder), each output step conditioned on the whole input.}
+\passo{connection to LLMs}{A decoder-only transformer gets the same benefit without a separate encoder:
+the whole prompt is processed in the \emph{prefill} pass, and every generated token attends to all prompt
+tokens (the causal mask only hides \emph{future} tokens). It also removes the RNN's bottleneck of one
+fixed-size state: attention reads every earlier position directly, at a cost quadratic in length.}
+\resposta{Because a good translation depends on the whole sentence; the encoder--decoder reads all of it
+before producing any output, while a plain seq2seq RNN would translate word by word. Agrees with Appendix~A.}
+\refbib{G\'eron ch~14 (Encoder--Decoder for machine translation); \texttt{rules/01\_how-llms-work.md}, ``Transformer block'', ``Context window''; deck slide ``Prefill, decode and the KV cache''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Variable-length inputs and outputs.}
+\fonte{G\'eron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed. (2017),
+Ch.~14, end-of-chapter Exercises, Exercise~5 (epub, no fixed page numbers); answer given in the book's
+Appendix~A.}
+
+How can you deal with variable-length input sequences? What about variable-length output sequences?
+\resolespaco
+
+\begin{sol}
+\passo{inputs}{Either tell the network each sequence's true length (TensorFlow~1's \texttt{sequence\_length}
+argument, so steps past the end are ignored), or pad shorter sequences to a common length with a filler
+value and mask the padding.}
+\passo{outputs}{If the output length is known in advance (e.g.\ one label per input frame), pass it as
+above. If not, let the model emit an \emph{end-of-sequence} token and ignore everything after it (or
+always emit a fixed length and discard the tail).}
+\passo{connection to LLMs}{Batched inference pads prompts and uses an attention mask so padding receives
+no attention. Generation stops at the model's end-of-turn token, at a stop sequence, or at the caller's
+\texttt{max\_tokens} cap; a reply cut by the cap ends mid-thought (the API reports the stop reason).
+The context window bounds input + output together.}
+\resposta{Inputs: give the true lengths or pad and mask. Outputs: give the length if known; otherwise
+generate until an end-of-sequence token (or pad and drop what follows it). Agrees with Appendix~A.}
+\refbib{G\'eron ch~14 (Handling Variable-Length Input/Output Sequences); \texttt{rules/01\_how-llms-work.md}, ``Context window''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Temperature, top-$k$ and top-$p$ by hand.}
+\origem{original exercise on sampling from logits, built on \texttt{rules/01\_how-llms-work.md} ``Sampling''
+and the deck slide ``From logits to a token: sampling''.}
+
+After the prefix \texttt{def f(xs):\textbackslash n\ \ \ \ for x in xs:\textbackslash n\ \ \ \ \ \ \ \ } a model
+outputs these logits for four candidate tokens (all other tokens have negligible probability):
+\texttt{return} $2.0$, \texttt{yield} $1.0$, \texttt{pass} $0.5$, \texttt{raise} $-1.0$.
+\begin{enumerate}[label=(\alph*)]
+\item Compute the probabilities at temperature $\tau=1$, $\tau=0.5$ and $\tau=2$ (4 decimals).
+\item With $\tau=1$, which tokens survive top-$k$ with $k=2$, and top-$p$ with $p=0.9$? Give the
+renormalized probabilities in each case.
+\item What happens as $\tau\to0$? Give three reasons why two API calls at ``temperature 0'' can still
+return different code.
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $z_i$: logit of token $i$; $\tau>0$: temperature; $p_i=\exp(z_i/\tau)/\sum_j\exp(z_j/\tau)$.
+\end{notacao}
+\passo{$\tau=1$}{$e^{2}=7.3891$, $e^{1}=2.7183$, $e^{0.5}=1.6487$, $e^{-1}=0.3679$, sum $12.1239$, so
+$p=(0.6095,\ 0.2242,\ 0.1360,\ 0.0303)$ for (\texttt{return}, \texttt{yield}, \texttt{pass}, \texttt{raise}).}
+\passo{$\tau=0.5$ and $\tau=2$}{At $\tau=0.5$ the logits double: $e^{4},e^{2},e^{1},e^{-2}=54.5982,7.3891,2.7183,0.1353$,
+sum $64.8408$, $p=(0.8420,\,0.1140,\,0.0419,\,0.0021)$: sharper. At $\tau=2$ they halve:
+$2.7183,1.6487,1.2840,0.6065$, sum $6.2576$, $p=(0.4344,\,0.2635,\,0.2052,\,0.0969)$: flatter.}
+\passo{top-$k$, $k=2$}{Keep \texttt{return}, \texttt{yield}; renormalize: $0.6095/0.8337=0.7311$ and $0.2689$.}
+\passo{top-$p$, $p=0.9$}{Cumulative mass in descending order: $0.6095,\ 0.8337,\ 0.9697$. The smallest set with mass
+$\ge0.9$ has three tokens (\texttt{return}, \texttt{yield}, \texttt{pass}); renormalized
+$(0.6285,\ 0.2312,\ 0.1402)$. \texttt{raise} is cut.}
+\passo{$\tau\to0$ and non-determinism}{As $\tau\to0$ all mass goes to the arg-max (greedy decoding: always
+\texttt{return}). Served APIs still vary: (1) batching with other requests changes the order of floating-point
+reductions, and floating-point addition is not associative, so near-tied logits can flip; (2) parallel GPU
+kernels are not bit-reproducible across runs or hardware; (3) the model behind an alias can be updated
+silently. Also, some current models do not accept a \texttt{temperature} parameter at all. Conclusion:
+treat outputs as samples and let tests decide.}
+\resposta{(a) $\tau=1$: $(0.6095,0.2242,0.1360,0.0303)$; $\tau=0.5$: $(0.8420,0.1140,0.0419,0.0021)$;
+$\tau=2$: $(0.4344,0.2635,0.2052,0.0969)$. (b) top-2: \texttt{return} $0.7311$, \texttt{yield} $0.2689$;
+top-$p$ 0.9: \texttt{return} $0.6285$, \texttt{yield} $0.2312$, \texttt{pass} $0.1402$. (c) greedy in the limit;
+batching/floating-point order, non-deterministic kernels, silent model updates.}
+\refbib{\texttt{rules/01\_how-llms-work.md}, ``Sampling''; \texttt{Listas/check/L01-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Causal self-attention on three tokens.}
+\origem{original exercise on scaled dot-product attention with a causal mask, built on
+\texttt{rules/01\_how-llms-work.md} ``Transformer block'' and the deck slide ``Self-attention (Vaswani et al., 2017)''.}
+
+One attention head with $d_k=2$ sees three tokens with
+\[
+Q=K=\begin{pmatrix}1&0\\0&1\\1&1\end{pmatrix},\qquad V=\begin{pmatrix}1&0\\0&2\\1&1\end{pmatrix}
+\]
+(row $t$ belongs to token $t$). Compute $\mathrm{softmax}\big(QK^\top/\sqrt{d_k}+M\big)V$ with the causal mask
+$M$. (a) Give the attention weights of tokens 2 and 3 and the three output rows (4 decimals). (b) What
+would change for token 1 without the mask, and why must training use the mask? (c) In generation, which
+rows are recomputed when token 4 arrives if a KV cache is used?
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $S=QK^\top/\sqrt{d_k}$: score matrix; $M_{ts}=0$ if $s\le t$, $-\infty$ if $s>t$; $A$: row-wise softmax of $S+M$; $O=AV$.
+\end{notacao}
+\passo{scores}{$QK^\top=\begin{pmatrix}1&0&1\\0&1&1\\1&1&2\end{pmatrix}$, divided by $\sqrt2$:
+$S=\begin{pmatrix}0.7071&0&0.7071\\0&0.7071&0.7071\\0.7071&0.7071&1.4142\end{pmatrix}$.}
+\passo{mask and softmax}{Row 1 keeps only $s=1$: weight 1. Row 2: $\mathrm{softmax}(0,0.7071)=(0.3302,\,0.6698)$.
+Row 3 sees all: $\mathrm{softmax}(0.7071,0.7071,1.4142)=(0.2483,\,0.2483,\,0.5035)$.}
+\passo{outputs}{$O_1=V_1=(1,0)$; $O_2=0.3302(1,0)+0.6698(0,2)=(0.3302,\,1.3395)$;
+$O_3=0.2483(1,0)+0.2483(0,2)+0.5035(1,1)=(0.7517,\,1.0000)$.}
+\passo{without the mask}{Token 1 would weight $(0.4011,\,0.1978,\,0.4011)$ and output $(0.8022,\,0.7967)$:
+it would read tokens 2 and 3. In training, the target for position $t$ is token $t{+}1$; without the mask the
+model could copy the answer from the input and learn nothing usable at generation time, when the future
+does not exist yet.}
+\passo{KV cache}{Keys and values of tokens 1--3 do not change when token 4 arrives (the mask means earlier
+rows never depend on later tokens). With the cache, only token 4's query, key and value are computed, and
+one new row of scores $q_4K^\top$ over 4 keys: $O(t)$ work per new token instead of recomputing the whole
+$t\times t$ matrix. This is why output tokens are generated sequentially and dominate latency.}
+\resposta{(a) Weights: token 2 $(0.3302,0.6698)$, token 3 $(0.2483,0.2483,0.5035)$; outputs $(1,0)$,
+$(0.3302,1.3395)$, $(0.7517,1.0000)$. (b) Token 1 would attend to future tokens, output $(0.8022,0.7967)$;
+the mask prevents copying the target. (c) Only token 4's row (its $q,k,v$ and one row of scores).}
+\refbib{Vaswani et al.\ (2017); \texttt{rules/01\_how-llms-work.md}, ``Transformer block''; deck ``Prefill, decode and the KV cache''; \texttt{Listas/check/L01-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{What a call costs and how long it takes.}
+\origem{original exercise on the token cost model and prompt caching, built on
+\texttt{rules/01\_how-llms-work.md} ``Cost model'' and \texttt{rules/05\_context-engineering.md} ``Standing cost $\times$ turns''.}
+
+Use these \emph{hypothetical} prices, in USD per million tokens: input 3, output 15, cache write 3.75, cache
+read 0.30. Time to first token (TTFT) is 0.8~s for a 40,000-token prompt and decode speed is 50 output tokens/s.
+\begin{enumerate}[label=(\alph*)]
+\item One call sends 40,000 input tokens and receives 2,000 output tokens. Cost and wall time?
+\item Which change slows the call more: doubling the prompt to 80,000 tokens (TTFT becomes 1.6~s) or doubling
+the output to 4,000 tokens? Explain with the decode mechanism.
+\item An agent session has 30 turns; each turn resends the same 20,000-token prefix (system prompt, tool
+definitions, memory file). Compare the prefix cost without caching and with caching (one cache write, then reads).
+\item Someone puts the current time at the top of the system prompt. What does the prefix cost now, and why?
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item MTok: one million tokens; prices are per MTok. Latency $\approx\text{TTFT}+n_{\text{out}}/\text{decode speed}$.
+\end{notacao}
+\passo{(a)}{Cost $=40{,}000\times3/10^6+2{,}000\times15/10^6=0.12+0.03=$ USD 0.15. Time $=0.8+2000/50=40.8$~s.}
+\passo{(b)}{Longer prompt: $1.6+40=41.6$~s. Longer output: $0.8+4000/50=80.8$~s. The prompt is processed in
+one parallel prefill pass; output tokens are produced one at a time, each needing a full forward pass, so
+output length dominates wall time.}
+\passo{(c)}{No cache: $30\times20{,}000\times3/10^6=$ USD 1.80. With cache: one write
+$20{,}000\times3.75/10^6=0.075$ plus 29 reads $29\times20{,}000\times0.30/10^6=0.174$, total USD 0.249,
+a saving of $1-0.249/1.80=86.2\%$.}
+\passo{(d)}{The cache is a prefix match: a byte that changes at the start invalidates everything after it.
+Every turn becomes a cache write: $30\times0.075=$ USD 2.25, more than not caching at all. Volatile content
+goes at the end of the prompt, never in the prefix.}
+\resposta{(a) USD 0.15, 40.8~s. (b) Doubling output (80.8~s vs 41.6~s). (c) USD 1.80 vs USD 0.249 (86\% less).
+(d) USD 2.25: the changing timestamp breaks the prefix cache on every turn.}
+\refbib{\texttt{rules/01\_how-llms-work.md}, ``Cost model''; \texttt{rules/context.md} \#14--\#15; \texttt{Listas/check/L01-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Cross-entropy and perplexity of a code completion.}
+\origem{original exercise on the training objective, built on \texttt{rules/01\_how-llms-work.md}
+``Autoregressive language model'' and Goodfellow et al.\ ch~5 (maximum likelihood).}
+
+Two models score the same four-token continuation. The probabilities they assign to the actual next tokens are
+model A: $(0.5,\,0.25,\,0.8,\,0.1)$; model B: $(0.6,\,0.3,\,0.7,\,0.4)$.
+(a) Compute each model's average cross-entropy (natural log) and perplexity. (b) Which token contributes most
+to A's loss? (c) Does lower perplexity on this text mean B writes more correct code? Explain.
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $\mathcal L=-\frac1T\sum_{t=1}^T\ln p_\theta(x_t\mid x_{<t})$; perplexity $\mathrm{PPL}=e^{\mathcal L}$; $T=4$.
+\end{notacao}
+\passo{model A}{$-\ln p=(0.6931,\,1.3863,\,0.2231,\,2.3026)$, mean $\mathcal L_A=1.1513$, $\mathrm{PPL}_A=e^{1.1513}=3.1623$
+(the product of the probabilities is $0.01$, so $\mathrm{PPL}=0.01^{-1/4}=\sqrt{10}$).}
+\passo{model B}{$-\ln p=(0.5108,\,1.2040,\,0.3567,\,0.9163)$, $\mathcal L_B=0.7469$, $\mathrm{PPL}_B=2.1105$.}
+\passo{largest term}{Token 4 for A: $-\ln0.1=2.3026$, half of A's total loss: one surprising token dominates.}
+\passo{interpretation}{Perplexity is ``on average, as uncertain as a uniform choice among PPL tokens''. It
+measures how well the model predicts \emph{this} text, i.e.\ likelihood, not truth: a model can assign high
+probability to plausible but wrong code (an API that does not exist, a subtle off-by-one). Correctness is
+measured by executing tests (pass@$k$, Unit~07), not by likelihood.}
+\resposta{(a) A: $\mathcal L=1.1513$, PPL $=3.1623$; B: $\mathcal L=0.7469$, PPL $=2.1105$. (b) A's fourth token
+($2.3026$). (c) No: lower perplexity means better prediction of this text, not correct code.}
+\refbib{Goodfellow et al.\ ch~5 (Maximum Likelihood Estimation); \texttt{rules/01\_how-llms-work.md}; \texttt{Listas/check/L01-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q11
+\questao{Failure modes, mapped to mechanisms.}
+\origem{original exercise on engineering failure modes, built on \texttt{rules/01\_how-llms-work.md} ``Failure
+modes an engineer must predict'' and the deck slide ``Failure modes, mapped to mechanisms''.}
+
+For each incident name the failure mode, the mechanism that produced it, and one engineering control.
+\begin{enumerate}[label=(\alph*)]
+\item The model calls \texttt{pandas.DataFrame.to\_markdown\_table()}, which does not exist.
+\item Asked to use a library's 3.0 API (released last month), the model writes 2.x calls.
+\item A 120-page spec is pasted; the one constraint on page 61 is ignored, while those on pages 1 and 120 are followed.
+\item You write ``I think the bug is in the parser, right?'' and the model agrees and edits the parser; the bug was in the lexer.
+\item The model is asked how many \texttt{r}s are in \texttt{strawberry\_rrr\_config} and miscounts.
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\passo{(a) hallucination}{Mechanism: the model maximizes likelihood; \texttt{to\_markdown\_table} is a plausible
+continuation of pandas naming. Control: run the code (an import/attribute error surfaces at once) and ground the
+model with the current API docs or a type checker.}
+\passo{(b) knowledge cutoff}{Mechanism: the training corpus predates 3.0 and 2.x is heavily represented. Control:
+pin the version and paste the 3.0 migration notes into the context; tests against the installed version.}
+\passo{(c) position effect / context rot}{Mechanism: retrieval is best at the start and end of long inputs and
+degrades in the middle (Liu et al.), and performance degrades with input length (Chroma). Control: send only the
+relevant section, put critical constraints at the start or end, restate them next to the task.}
+\passo{(d) sycophancy}{Mechanism: preference post-training rewards agreeable answers, so the model follows the
+user's framing. Control: ask neutrally (``where is the bug? cite the failing line''), ask for the strongest
+counter-hypothesis, and require a failing test before the fix.}
+\passo{(e) tokenization artefact}{Mechanism: the model sees subword tokens, not characters, so character counts
+are not directly observable. Control: have it write and run code (\texttt{s.count("r")}) for character-level work.}
+\resposta{(a) hallucination; (b) knowledge cutoff; (c) lost in the middle / context rot; (d) sycophancy;
+(e) tokenization; each with the control above (run code, paste current docs, trim and place context, ask neutral
+questions, delegate character work to code).}
+\refbib{\texttt{rules/01\_how-llms-work.md}, ``Failure modes'' and ``Tokenization''; Liu et al., \textit{Lost in the Middle}; Chroma, \textit{Context Rot}.}
+\end{sol}
+
+\end{document}

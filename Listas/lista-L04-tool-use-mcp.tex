@@ -1,0 +1,449 @@
+% =============================================================================
+% L04 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L04-tool-use-mcp.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L04-tool-use-mcp-gabarito "\def\buildkey{}\input{lista-L04-tool-use-mcp.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L04-check.py and Listas/check/L04/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L04 --- Tool use and the Model Context Protocol}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L04\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/04\_tool-use-mcp.md} and the deck
+\texttt{Aula/class-04/class-04-tool-use-mcp.tex}. Questions 1--2 are the end-of-chapter questions of Biswas \& Talukdar,
+\textit{Building Agentic AI Systems} (2025), Ch.~5, reproduced verbatim (the book prints short answers). The other
+books of this unit have no exercises on tools or MCP (\textit{Design Patterns} has none at all), so Questions 3--10
+are original exercises, marked with an \emph{Origin} line. Numbers and programs: \texttt{python
+Listas/check/L04-check.py --mcp-python <interpreter with mcp>=2>}; the tool logic needs only the standard library, the
+MCP server and the raw stdio probe were run with \texttt{mcp} 2.3.0.\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{Tools and their docstrings.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~5 ``Enabling Tool Use and Planning in
+Agents'', Questions, Question~1, printed p.~135 [PDF p.~160]; answer given in the book (same page).}
+
+What is the purpose of tools in AI agents, and how do docstrings help in tool definition?
+\resolespaco
+
+\begin{sol}
+\passo{purpose}{The model can only produce text. Tools let it act and observe: read files, query services, run
+code. The model emits a structured call (name + JSON arguments); the host executes it and returns the result. The
+host, not the model, runs anything, so it is also the security boundary.}
+\passo{what the docstring becomes}{In most SDKs the function's docstring becomes the tool \emph{description} and the
+signature becomes the input JSON Schema. These are all the model knows about the tool: it chooses \emph{whether} to
+call it from the description and \emph{how} from the schema. A good description says what the tool does, when to use
+it (and when not), what each parameter means with an example, and what the output looks like.}
+\passo{cost}{Descriptions are part of the prompt prefix and are paid on every turn (Question~5), so they should be
+complete but not padded.}
+\resposta{Tools give the model actions and observations beyond text; docstrings are turned into the description
+(and the signature into the schema) the model reads to decide when and how to call each tool. Agrees with the book,
+which does not mention that descriptions also cost tokens on every turn.}
+\refbib{Biswas ch~5; \texttt{rules/04\_tool-use-mcp.md}, ``Tool calling'', ``Tool design principles''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Reasoning in tool selection, and its limits.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~5, Questions, Question~4, printed
+p.~135 [PDF p.~160]; answer given in the book (same page).}
+
+What role does reasoning play in tool selection for LLM agents, and what are its limitations?
+\resolespaco
+
+\begin{sol}
+\passo{role}{Selection is two decisions made by the model from text: which tool (matching the current sub-goal to
+tool names and descriptions) and which arguments (filling the schema from the context). Reasoning between calls
+updates the choice from observations (ReAct).}
+\passo{limitations}{(1) It is only as good as the descriptions: overlapping or vague tools are confused
+(\texttt{get\_data} vs \texttt{fetch\_info}). (2) Accuracy drops as the toolset grows: more definitions, more
+distraction and more cost. (3) Arguments can be hallucinated (an ID never seen, a wrong date format). (4) Multi-tool
+compositions (search, then filter, then update) are where errors compound. (5) Recovery depends on the error text the
+tool returns. Mitigations are on the tool side: fewer task-shaped namespaced tools, examples in descriptions,
+validation with actionable errors, and evaluation of selection on a task set.}
+\resposta{The model picks the tool and fills its arguments from names, descriptions and context; limits: ambiguous
+descriptions, large toolsets, hallucinated arguments, compounding multi-step errors, poor recovery from bad errors.
+Agrees with the book's answer and adds the tool-design mitigations.}
+\refbib{Biswas ch~5; \texttt{rules/04\_tool-use-mcp.md}, ``Tool design principles'', ``Common pitfalls''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{From a REST API to a task-shaped toolset.}
+\origem{original exercise on toolset design, built on \texttt{rules/04\_tool-use-mcp.md} ``Tool design principles''
+(fewer task-shaped tools; namespacing; meaningful outputs) and the deck slide ``Tool design for agents''.}
+
+An issue tracker's REST API was wrapped one tool per endpoint: \texttt{GET /users}, \texttt{GET /users/\{id\}},
+\texttt{GET /projects}, \texttt{GET /issues}, \texttt{GET /issues/\{id\}}, \texttt{POST /issues},
+\texttt{PATCH /issues/\{id\}}, \texttt{POST /issues/\{id\}/comments}, \texttt{GET /labels}. The agent's tasks are: find
+issues on a topic, file a bug (avoiding duplicates), and update or comment on an issue. (a) Why is this toolset
+poor? (b) Propose a toolset of at most four tools. (c) Write the JSON Schema of the search tool.
+\resolespaco
+
+\begin{sol}
+\passo{(a)}{Nine definitions on every turn; the agent must chain calls to do one task (\texttt{GET /users} to turn
+``alice'' into an ID, then \texttt{GET /issues} with that ID); outputs are raw payloads full of opaque IDs; and the
+tool names do not match the tasks, so selection is guesswork.}
+\passo{(b)}{\texttt{tracker\_search\_issues(query, state, limit, cursor, response\_format)}; \texttt{tracker\_get\_issue(number,
+include\_comments)}; \texttt{tracker\_create\_issue(title, body, labels, assignee)} (it resolves names to IDs itself and
+reports likely duplicates); \texttt{tracker\_update\_issue(number, state?, labels?, assignee?, comment?)}. Names are
+namespaced, take people's names and issue numbers rather than UUIDs, and return readable text.}
+\passo{(c) schema}{}
+\begin{lstlisting}[language=json]
+{"name": "tracker_search_issues",
+ "description": "Search issues whose title contains `query`. Use before filing a new issue (to avoid duplicates) or to list work on a topic. Returns one line per issue and a footer with the total and a cursor for the next page.",
+ "input_schema": {"type": "object",
+  "properties": {
+   "query": {"type": "string", "description": "Words from the title, e.g. \"login timeout\""},
+   "state": {"type": "string", "enum": ["open", "closed", "all"], "default": "open"},
+   "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
+   "cursor": {"type": "string", "description": "Value printed at the end of the previous page"},
+   "response_format": {"type": "string", "enum": ["concise", "detailed"], "default": "concise"}},
+  "required": ["query"]}}
+\end{lstlisting}
+\resposta{(a) too many, API-shaped, chain-requiring tools with opaque outputs; (b) four namespaced task tools
+(search, get, create, update); (c) the schema above (its implementation is Question~9).}
+\refbib{Anthropic, \textit{Writing effective tools for agents}; Wood, \textit{APIs don't make good MCP tools}; \texttt{rules/04\_tool-use-mcp.md}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Errors an agent can recover from.}
+\origem{original exercise on actionable tool errors, built on \texttt{rules/04\_tool-use-mcp.md} ``Tool design principles''
+(actionable errors) and self-check question~7.}
+
+A tool \texttt{create\_issue(title, labels)} answers every bad call with \texttt{"invalid input"}. Rewrite the error for
+each case: (a) \texttt{title} is empty; (b) \texttt{labels=["bugg"]} where the existing labels are \texttt{bug},
+\texttt{perf}, \texttt{docs}; (c) \texttt{labels="bug"} (a string, not a list); (d) the API rate limit is hit;
+(e) an issue with the same title already exists. State the rule you applied.
+\resolespaco
+
+\begin{sol}
+\passo{rule}{An error names the field, what was received, what is valid (with an example), and the next action.
+It never returns a stack trace or an HTTP status alone.}
+\passo{rewrites}{(a) \texttt{Error: title is empty. Pass a one-line summary, e.g. title="Login fails on Safari 18".}
+(b) \texttt{Error: unknown label 'bugg'. Valid labels: bug, perf, docs. Did you mean 'bug'?}
+(c) \texttt{Error: labels must be a list of strings, e.g. labels=["bug"]; got the string "bug".}
+(d) \texttt{Error: rate limit reached (60 requests/min). Retry after 20 s; do not loop on this call.}
+(e) \texttt{Not created: issue \#214 "Login fails on Safari 18" (open) has the same title. Add a comment to \#214 with
+tracker\_update\_issue, or pass a more specific title.}}
+\resposta{Five specific, actionable messages as above; (e) is not even an ``error'' but a redirection to the right tool.}
+\refbib{\texttt{rules/04\_tool-use-mcp.md}, ``Tool design principles''; Anthropic, \textit{Writing effective tools for agents}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{The standing cost of a toolset.}
+\origem{original exercise on tool-definition token economics, built on \texttt{rules/04\_tool-use-mcp.md} ``Token
+economics'', ``Common pitfalls'' (changing the tool list mid-conversation) and the deck slide ``The context cost of tools''.}
+
+Five MCP servers are connected: GitHub (40 tools, about 350 tokens per definition), a database (8, 250), browser
+automation (25, 300), docs search (3, 200), an issue tracker (30, 320). Hypothetical prices in USD per million tokens:
+input 3, cache write 3.75, cache read 0.30. A session has 50 turns and a 200,000-token window.
+(a) Tokens of tool definitions per turn, share of the window, and token-turns per session. (b) Cost of the definitions
+over the session without caching and with prefix caching. (c) The task needs only the tracker (as 6 task-shaped tools of
+about 400 tokens) and docs search: cost without caching and saving in tokens. (d) A server is added at turn 26: what
+happens to the cache and the cost? (e) How does presenting tools as code APIs change the picture?
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $D$: definition tokens per turn; $T=50$ turns; prices per million tokens (MTok).
+\end{notacao}
+\passo{(a)}{$D=40\cdot350+8\cdot250+25\cdot300+3\cdot200+30\cdot320=14{,}000+2{,}000+7{,}500+600+9{,}600=33{,}700$ tokens,
+$16.85\%$ of the window before any message; $33{,}700\times50=1{,}685{,}000$ token-turns.}
+\passo{(b)}{No cache: $1{,}685{,}000\times3/10^6=$ USD 5.055. Cache: one write $33{,}700\times3.75/10^6=0.126375$ plus 49
+reads $49\times33{,}700\times0.30/10^6=0.49539$, total USD 0.621765.}
+\passo{(c)}{$6\cdot400+600=3{,}000$ tokens per turn; $3{,}000\times50\times3/10^6=$ USD 0.45 even without caching; $91.1\%$
+fewer definition tokens, and less confusion between near-duplicate tools.}
+\passo{(d)}{Tool definitions sit at the start of the prefix, so changing them invalidates the cache from that point:
+a second write. Cost $2\times0.126375+48\times33{,}700\times0.30/10^6=$ USD 0.73803 (plus the new server's own tokens).
+Decide the toolset at session start.}
+\passo{(e)}{With code execution, the agent sees a file tree of tool modules and reads a definition only when it needs
+it, then calls tools from code; large intermediate results stay in the execution environment. Standing cost drops to
+roughly the size of the directory listing (progressive disclosure, Unit~05).}
+\resposta{(a) 33,700 tokens/turn, 16.85\%, 1,685,000 token-turns; (b) USD 5.055 vs 0.621765; (c) USD 0.45, 91\% fewer
+tokens; (d) cache rewritten, USD 0.73803; (e) definitions load on demand.}
+\refbib{\texttt{rules/04\_tool-use-mcp.md}, ``Token economics''; \texttt{rules/context.md} \#15; Anthropic, \textit{Code execution with MCP}; \texttt{Listas/check/L04-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{MCP on the wire: lifecycle, primitives, transports.}
+\origem{original exercise on the MCP architecture, built on \texttt{rules/04\_tool-use-mcp.md} ``MCP architecture'' and
+the deck slides ``MCP architecture'', ``MCP primitives and who controls them'', ``Transports and authorization''.}
+
+(a) Write the JSON-RPC messages a client sends to start a session with a stdio server and call its tool
+\texttt{issues\_search} with \texttt{\{"query": "login", "limit": 500\}}. (b) Which of the three server primitives
+is controlled by the model, which by the application, which by the user? (c) Compare the two standard transports on
+deployment and security.
+\resolespaco
+
+\begin{sol}
+\passo{(a) messages (one JSON object per line on the server's stdin)}{}
+\begin{lstlisting}[language=json]
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0.1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issues_search","arguments":{"query":"login","limit":500}}}
+\end{lstlisting}
+\passo{observed}{Sent by \texttt{Listas/check/L04/stdio\_probe.py} to the Question~9 server: \texttt{initialize}
+returned protocol version \texttt{2025-06-18}, server name \texttt{issues} and capabilities \texttt{prompts},
+\texttt{resources}, \texttt{tools}; \texttt{tools/list} returned \texttt{["issues\_search"]}; the call returned a normal
+result whose text is \texttt{Error: limit must be 1-50; got 500. Use cursor to page instead of a larger limit.}
+The notification has no \texttt{id} and gets no reply; a tool's own failure is reported \emph{inside} a result, so the
+model can read it, not as a JSON-RPC protocol error.}
+\passo{(b)}{\emph{Tools}: model-controlled (the model decides to call them). \emph{Resources}: application-controlled
+(the host decides what data, addressed by URI, to attach as context). \emph{Prompts}: user-controlled (templates the
+user invokes, e.g.\ as slash commands).}
+\passo{(c)}{\emph{stdio}: the host starts the server as a local subprocess; no network exposure, but the server runs
+with the user's privileges and sees whatever environment it is given. \emph{Streamable HTTP}: a remote service shared
+by many clients; it needs authorization (OAuth 2.1 in the spec), TLS, least-privilege tokens and rate limits.}
+\resposta{(a) \texttt{initialize}, \texttt{notifications/initialized}, \texttt{tools/list}, \texttt{tools/call} as above
+(observed replies quoted); (b) tools: model, resources: application, prompts: user; (c) local subprocess with user
+privileges vs remote endpoint that must authenticate and authorize.}
+\refbib{MCP specification (lifecycle, server features, transports); \texttt{rules/04\_tool-use-mcp.md}; \texttt{Listas/check/L04/stdio\_probe.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Tools as design patterns.}
+\origem{original exercise on the GoF reading of tools, built on \texttt{rules/04\_tool-use-mcp.md} ``Design-pattern
+view (GoF)'' and Gamma et al., \textit{Design Patterns}, Intent sections of Adapter [PDF p.~157], Facade [PDF p.~208],
+Proxy [PDF p.~233] and Command [PDF p.~263] (the on-disk printing has no page numbers).}
+
+Name the GoF pattern each component illustrates and justify it with the pattern's intent:
+(a) an MCP server that puts OAuth, per-user rate limits and audit logging in front of an existing internal API,
+exposing the same operations; (b) a tool \texttt{deploy\_preview(branch)} that runs build, container push, DNS update
+and health check; (c) a tool that wraps a SOAP service so the agent can call it with JSON arguments; (d) the tool call
+itself, as the host receives it, when the host logs it, asks the user to approve it, and can replay it in a test.
+
+\begin{refmaterial}
+Intents, quoted from \textit{Design Patterns}: \textbf{Adapter} ``Convert the interface of a class into another interface
+clients expect. Adapter lets classes work together that couldn't otherwise because of incompatible interfaces.''
+\textbf{Facade} ``Provide a unified interface to a set of interfaces in a subsystem. Facade defines a higher-level
+interface that makes the subsystem easier to use.'' \textbf{Proxy} ``Provide a surrogate or placeholder for another
+object to control access to it.'' \textbf{Command} ``Encapsulate a request as an object, thereby letting you
+parameterize clients with different requests, queue or log requests, and support undoable operations.''
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{(a) Proxy}{Same interface as the real API, placed in front of it to \emph{control access} (authentication,
+throttling, logging).}
+\passo{(b) Facade}{One higher-level entry point over a subsystem of several interfaces; the agent sees one task, not
+four APIs.}
+\passo{(c) Adapter}{Converts an incompatible interface (SOAP/XML) into the one the client (the agent, via JSON
+Schema) expects; the operations are unchanged.}
+\passo{(d) Command}{The request is reified as data (name + arguments + id), which is exactly what lets the host log,
+queue, approve, replay and (for reversible tools) undo it.}
+\resposta{(a) Proxy; (b) Facade; (c) Adapter; (d) Command.}
+\refbib{Gamma et al.\ ch~4 (Adapter, Facade, Proxy), ch~5 (Command); \texttt{rules/04\_tool-use-mcp.md}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{A stdio server that hangs.}
+\origem{original exercise on debugging a stdio MCP server, built on \texttt{rules/04\_tool-use-mcp.md} ``Running MCP
+servers in practice'' (logs go to stderr) and self-check question~9.}
+
+This server works when its function is called from a test, and in the MCP Inspector it lists its tool, but in Claude
+Code the session reports the server as failed or the first call never returns.
+\begin{lstlisting}[language=Python]
+from mcp.server.mcpserver import MCPServer
+from issues_tool import issues_search
+print("issues server starting, store has", 120, "issues")
+mcp = MCPServer("issues")
+@mcp.tool()
+def search(query: str) -> str:
+    print(f"debug: search({query!r})")
+    return issues_search(query)
+mcp.run()
+\end{lstlisting}
+(a) Find the bug and explain the mechanism. (b) Fix it. (c) Name two other checks before blaming the host.
+\resolespaco
+
+\begin{sol}
+\passo{(a) mechanism}{With the stdio transport, stdout \emph{is} the JSON-RPC channel: every line must be a JSON-RPC
+message. Both \texttt{print} calls write plain text there, so the client reads a line that is not JSON and fails the
+parse (or waits for a reply that is now out of step). The probe in \texttt{Listas/check/L04/stdio\_probe.py} observed
+it with \texttt{mcp} 2.3.0 on Windows: a print before \texttt{run()} put \texttt{debug: starting} on the wire (it was
+buffered and arrived after the first replies), and a print inside a tool put \texttt{debug: in tool} on the wire.}
+\passo{(b) fix}{Log to stderr: \texttt{logging.basicConfig(stream=sys.stderr, level=logging.INFO)} and
+\texttt{log.info(...)}, or \texttt{print(..., file=sys.stderr)}. The host shows stderr in its MCP logs.}
+\passo{(c) other checks}{The command and working directory the host uses (relative imports such as
+\texttt{issues\_tool} fail when the host starts the process from another directory: use absolute paths or
+\texttt{-{}-directory}); environment variables (\texttt{-e KEY=...} in \texttt{claude mcp add}, since the host does
+not inherit your shell's); \texttt{claude mcp list} health check and \texttt{/mcp} for the error; SDK major version
+(the rules' example imports \texttt{FastMCP} from \texttt{mcp.server.fastmcp}, which \texttt{mcp} 2.x renamed to
+\texttt{MCPServer} in \texttt{mcp.server.mcpserver}; pin \texttt{mcp<2} for v1 code).}
+\resposta{The \texttt{print} calls write to stdout, which is the protocol stream; log to stderr instead. Also check the
+start command and directory, the environment, and the SDK version.}
+\refbib{MCP specification, stdio transport; \texttt{rules/04\_tool-use-mcp.md}, ``Running MCP servers in practice''; \texttt{Listas/check/L04/stdio\_probe.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Implement a task-shaped search tool and expose it over MCP.}
+\origem{original exercise on implementing a tool, built on \texttt{rules/04\_tool-use-mcp.md} ``Tool design principles''
+(pagination, truncation, \texttt{response\_format}, actionable errors) and ``Code patterns'' (server wrapping an API).}
+
+Implement \texttt{issues\_search(query, state="open", limit=10, cursor=None, response\_format="concise")} (the schema of
+Question~3) over an in-memory tracker of 120 issues. Requirements: readable one-line results without internal UUIDs;
+a footer with the total and the cursor for the next page; actionable errors for an empty query, a bad state, a limit
+outside 1--50 and a bad cursor; a helpful message for no matches. Then expose it as an MCP tool and check the schema
+the SDK generates.
+\resolespaco
+
+\begin{sol}
+\passo{core function (from \texttt{Listas/check/L04/issues\_tool.py})}{}
+\begin{lstlisting}[language=Python]
+def issues_search(query: str, state: str = "open", limit: int = 10, cursor: str | None = None,
+                  response_format: str = "concise") -> str:
+    """Search issues whose title contains `query` (case-insensitive). ..."""
+    if not query.strip():
+        return "Error: query is empty. Pass words from the issue title, e.g. query=\"login\"."
+    if state not in STATES:
+        return f"Error: state must be one of {', '.join(STATES)}; got '{state}'."
+    if not 1 <= limit <= MAX_LIMIT:
+        return f"Error: limit must be 1-{MAX_LIMIT}; got {limit}. Use cursor to page instead of a larger limit."
+    if response_format not in ("concise", "detailed"):
+        return f"Error: response_format must be 'concise' or 'detailed'; got '{response_format}'."
+    try:
+        start = int(cursor) if cursor else 0
+    except ValueError:
+        return f"Error: cursor '{cursor}' is not valid. Use the cursor value printed at the end of a previous page."
+    hits = [i for i in ISSUES if query.lower() in i["title"].lower() and state in ("all", i["state"])]
+    if not hits:
+        return f"No {state if state != 'all' else ''} issues match '{query}'. Try fewer words or state=\"all\".".replace("  ", " ")
+    page = hits[start:start + limit]
+    lines = []
+    for i in page:
+        line = (f"#{i['number']} [{i['state']}] {i['title']} (labels: {', '.join(i['labels'])}; "
+                f"assignee: {i['assignee'] or 'none'})")
+        if response_format == "detailed":
+            line += f"\n    {i['body'][:200]}...\n    https://tracker.example/issues/{i['number']}"
+        lines.append(line)
+    end = start + len(page)
+    footer = f"Showing {start + 1}-{end} of {len(hits)}."
+    if end < len(hits):
+        footer += f" More results: call again with cursor=\"{end}\"."
+    return "\n".join(lines + [footer])
+\end{lstlisting}
+\passo{observed behaviour}{\texttt{issues\_search("login")} starts with \texttt{\#7 [open] Login fails on build 7 (labels:
+bug; assignee: bob)} and ends with \texttt{Showing 1-10 of 12. More results: call again with cursor="10".}; the next
+page returns 2 lines and \texttt{Showing 11-12 of 12.}; \texttt{limit=500} and \texttt{state="Open"} return the errors
+above; five \texttt{export} hits take 376 characters concise and 1601 detailed. Self-test: \texttt{issues\_tool: all
+assertions passed}.}
+\passo{MCP wiring (\texttt{server.py}, mcp 2.3.0)}{\texttt{mcp = MCPServer("issues"); mcp.tool()(issues\_search);
+mcp.run()}. The generated input schema has properties \texttt{cursor, limit, query, response\_format, state}, required
+\texttt{["query"]}, default \texttt{limit} 10, and the description is the docstring: observed in
+\texttt{server.py -{}-selftest}.}
+\resposta{The function above (validated, paginated, readable, with a concise/detailed switch), exposed with one
+decorator; the SDK derives the schema from the signature and the description from the docstring.}
+\refbib{\texttt{rules/04\_tool-use-mcp.md}; \texttt{Listas/check/L04/issues\_tool.py}, \texttt{server.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{MCP server, CLI or skill? And where does the config go?}
+\origem{original exercise on choosing the integration mechanism, built on \texttt{rules/04\_tool-use-mcp.md} ``MCP vs CLI
+vs skill'' and ``Running MCP servers in practice'', and the deck slide ``MCP server, CLI or skill?''.}
+
+Choose MCP server, CLI through bash, or skill for each case, with a reason: (a) the agent must create pull requests on
+GitHub from a developer laptop where \texttt{gh} is installed and authenticated; (b) the agent must query the production
+read replica, whose credentials it must never see; (c) the team's 12-step release procedure, with scripts; (d) a
+company-wide documentation search used from three different AI tools. Then: (e) the team wants (b) available in
+everyone's sessions for this repository; give the \texttt{claude mcp add} scope, where the config is stored, and where the
+token goes.
+\resolespaco
+
+\begin{sol}
+\passo{(a) CLI}{\texttt{gh} is known to the model, composable with pipes and has zero standing context cost; an MCP
+server would add dozens of definitions for no gain.}
+\passo{(b) MCP server}{It holds the credentials server-side and exposes only task-shaped, read-only queries with
+row limits: the agent gets capability without the secret (least privilege).}
+\passo{(c) skill}{Procedural know-how: a \texttt{SKILL.md} whose one-line description is always in context and whose
+body and scripts load only when a release is requested.}
+\passo{(d) MCP server (remote, Streamable HTTP)}{One implementation usable from any MCP host, with auth and audit at
+one place.}
+\passo{(e) scope}{\texttt{claude mcp add -s project <name> ...} writes the server to \texttt{.mcp.json} at the repository
+root, committed so the team shares it (each user approves it on first use). The token goes in an environment variable
+referenced by the config, never in \texttt{.mcp.json}.}
+\resposta{(a) CLI; (b) MCP server; (c) skill; (d) remote MCP server; (e) project scope, \texttt{.mcp.json} in the repo,
+secret in an environment variable.}
+\refbib{\texttt{rules/04\_tool-use-mcp.md}, ``MCP vs CLI vs skill'', ``Running MCP servers in practice''.}
+\end{sol}
+
+\end{document}

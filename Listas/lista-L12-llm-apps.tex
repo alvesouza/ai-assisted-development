@@ -1,0 +1,587 @@
+% =============================================================================
+% L12 --- Building LLM-powered applications: exercise list with answer key (one source, two PDFs).
+%
+% Build (from Listas/, each command twice):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L12-llm-apps.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L12-llm-apps-gabarito "\def\buildkey{}\input{lista-L12-llm-apps.tex}"
+% Check: pdffonts on both PDFs -> Type 1 + uni=yes only.
+% Numbers: python Listas/check/L12-check.py ; programs: Listas/check/L12/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L12 --- Building LLM-powered applications}
+\newcommand{\espacoresol}{4cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L12\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+\newcommand{\bloco}[3]{\bigskip\noindent
+  {\large\bfseries\color{blue!55!black}Block #1 --- #2}\hfill\textit{(#3)}\par
+  \noindent\rule{\linewidth}{0.3pt}\smallskip}
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\medskip\needspace{5\baselineskip}\noindent
+  \textbf{Question \thequestao.}~#1\par}
+\newcommand{\fonte}[1]{\par\noindent{\small\textit{Source:} #1}\par\smallskip}
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+\newcommand{\passo}[2]{\par\smallskip\noindent\textbf{Step --- #1.}~#2}
+\newcommand{\intuicao}[1]{\par\smallskip\noindent\textit{Intuition.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}}
+
+% ====================== CODE ======================
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,rulecolor=\color{black!30},xleftmargin=0.5em,xrightmargin=0.5em,
+  showstringspaces=false,upquote=true}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,required,sealed,interface,
+  async,await,readonly,decimal,namespace,using,get,set}}
+
+% =============================================================================
+\begin{document}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Eleven questions on Class 12 (\texttt{rules/12\_llm-apps.md},
+deck \texttt{Aula/class-12/class-12-llm-apps.tex}). Questions 1--6 are real exercises: five
+Self-Assessment Questions from Richards \& Ford, \emph{Fundamentals of Software Architecture} (the book
+prints the questions in its appendix and gives no answers) and one chapter-end question from Biswas \&
+Talukdar, \emph{Building Agentic AI Systems} (answers printed in the book); their statements are copied
+verbatim, and the use case Question 6 refers to is reproduced in a \emph{Referenced material} block.
+DDIA and \emph{Machine Learning Design Patterns}, the other books of the unit, have no exercises, so
+Questions 7--11 are original exercises (marked \emph{Origin}) on the topics they cover: call vs workflow vs
+agent, hybrid retrieval, embeddings, structured output and prompt caching. Every number in the solutions
+is reproduced by \texttt{Listas/check/L12-check.py}, which also runs the program of Question 10
+(\texttt{Listas/check/L12/structured\_output.py}). Difficulty: Questions 1--3 basic, 4--9 medium,
+10--11 hard. Show your steps.\par}
+
+% =============================================================================
+\bloco{1}{Architecture characteristics of an LLM feature}{Questions 1--6}
+
+% ---------------------------------------------------------------- Q1
+\questao{The three criteria of an architecture characteristic.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix
+``Self-Assessment Questions'', Chapter 4, Question 1, printed p.~374 [PDF p.~394]; no answer given in the
+book (answered here from ch.~4, printed pp.~56--57 [PDF pp.~76--77]).}
+What three criteria must an attribute meet to be considered an architecture characteristic?
+\resolespaco
+\begin{sol}
+\passo{1 --- the definition}{FSA ch.~4 (p.~56) states that an architecture characteristic meets three
+criteria: it (i) \emph{specifies a nondomain design consideration}, (ii) \emph{influences some
+structural aspect of the design}, and (iii) \emph{is critical or important to application success}.}
+\passo{2 --- what each criterion excludes}{(i) separates \emph{how} the system must operate (performance,
+``prevent technical debt'') from \emph{what} it must do, which belongs to the requirements; (ii) a concern
+handled by ordinary coding hygiene is not architectural --- the book's example: calling a third-party
+payment processor needs only standard security hygiene, while processing payments in-house may need a
+separate, isolated module; (iii) every supported characteristic adds complexity, so only those critical
+to success make the list.}
+\passo{3 --- applied to an LLM feature}{For an ``ask the docs'' assistant, \emph{latency under 30 s} is
+nondomain, forces structure (streaming, a timeout on every call, a cache) and is critical to adoption: it
+qualifies. ``Answers cite the policy section'' is a domain requirement, not a characteristic.}
+\par\textbf{Answer.} Nondomain design consideration; influences a structural aspect of the design;
+critical or important to the application's success.
+\refbib{FSA ch.~4, ``Architecture Characteristics Defined'', pp.~56--57; \texttt{rules/12\_llm-apps.md},
+``Reliability, scalability, maintainability''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Implicit and explicit characteristics.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix
+``Self-Assessment Questions'', Chapter 4, Question 2, printed p.~374 [PDF p.~394]; no answer given in the
+book (answered from ch.~4, printed p.~57 [PDF p.~77], and ch.~5, printed p.~70 [PDF p.~90]).}
+What is the difference between an implicit characteristic and an explicit one? Provide an example of each.
+\resolespaco
+\begin{sol}
+\passo{1 --- definitions}{FSA p.~57: \emph{implicit} characteristics ``rarely appear in requirements, yet
+they're necessary for project success'' --- availability, reliability and security underpin almost every
+system, and the architect must uncover them from domain knowledge. \emph{Explicit} characteristics
+``appear in requirements documents or other specific instructions''.}
+\passo{2 --- examples}{Explicit: the spec of an internal support chatbot says ``must serve 2{,}000
+concurrent agents'' (scalability, stated as a number of users, as in the Silicon Sandwiches kata, p.~70).
+Implicit: nobody writes ``the assistant must not leak one customer's tickets to another'', yet
+security/authorization is essential; nor ``bounded cost per request'', yet an LLM feature without token
+budgets fails (OWASP LLM10).}
+\par\textbf{Answer.} Explicit characteristics are stated in the requirements; implicit ones are not stated
+but are necessary, and the architect must infer them from domain knowledge.
+\refbib{FSA ch.~4, p.~57; ch.~5, pp.~65 and 70; \texttt{rules/12\_llm-apps.md} (budgets, OWASP LLM10).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{Why keep the list of ``-ilities'' short.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix
+``Self-Assessment Questions'', Chapter 5, Question 1, printed p.~374 [PDF p.~394]; no answer given in the
+book (answered from ch.~4, printed p.~63 [PDF p.~83], and ch.~5, printed pp.~65--66 [PDF pp.~85--86]).}
+Give a reason why it is a good practice to limit the number of characteristics (``-ilities'') an
+architecture should support.
+\resolespaco
+\begin{sol}
+\passo{1 --- the book's reason}{Each supported characteristic needs design effort and often structural
+support, and characteristics interact: improving one usually degrades another (security vs performance,
+p.~63). ``Supporting too many architecture characteristics leads to greater and greater complexity before
+the architect and developers have even started addressing the problem domain'' (p.~65); the generic
+architecture that tries to support everything is an anti-pattern (the Vasa case study, p.~66).}
+\passo{2 --- in an LLM application}{Asking for maximum accuracy, minimum latency, minimum cost and full
+auditability at once pulls in opposite directions: reranking and larger models raise accuracy but cost
+latency and money; caching cuts cost but complicates freshness. Picking the top three (FSA's advice,
+p.~66) tells the team which way to resolve each trade-off.}
+\par\textbf{Answer.} Every extra characteristic adds complexity and trades off against the others, so a
+long list produces an unwieldy, generic design; keep the list short and decide the trade-offs.
+\refbib{FSA ch.~4, ``Trade-Offs and Least Worst Architecture'', p.~63; ch.~5, pp.~65--66.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Translating ``time to market''.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix
+``Self-Assessment Questions'', Chapter 5, Question 3, printed p.~374 [PDF p.~394]; no answer given in the
+book (answered from ch.~5, Table 5-1, printed p.~67 [PDF p.~87]).}
+If a business stakeholder states that time-to-market (i.e., getting new features and bug fixes pushed out
+to users as fast as possible) is the most important business concern, which architecture characteristics
+would the architecture need to support?
+\resolespaco
+\begin{sol}
+\passo{1 --- the translation table}{FSA Table 5-1 maps the domain concern \emph{time to market} to
+\emph{agility, testability, deployability}, and adds that ``agility does not equal time to market. Rather,
+it is agility + testability + deployability''. Focusing on one ingredient alone fails.}
+\passo{2 --- why all three}{Agility: the code can be changed quickly. Testability: a change can be shown
+correct quickly (for an LLM feature, an eval suite that runs in CI, Class 11). Deployability: a change can
+reach users quickly and safely (a pipeline, flags, rollback; Class 13). Missing any one blocks the flow:
+fast edits that cannot be verified or shipped do not reach the market.}
+\par\textbf{Answer.} Agility, testability and deployability (together).
+\refbib{FSA ch.~5, Table 5-1, p.~67.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Scalability vs elasticity.}
+\fonte{Richards \& Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix
+``Self-Assessment Questions'', Chapter 5, Question 4, printed p.~374 [PDF p.~394]; no answer given in the
+book (answered from ch.~5, printed pp.~70--71 [PDF pp.~90--91]).}
+What is the difference between scalability and elasticity?
+\resolespaco
+\begin{sol}
+\passo{1 --- definitions}{FSA p.~70: \emph{scalability} is ``the ability to handle a large number of
+concurrent users without serious performance degradation''; \emph{elasticity} is ``the ability to handle
+bursts of requests''. Scalability is about sustained level, elasticity about sudden change.}
+\passo{2 --- the book's example}{A hotel reservation system has a steady load: scalable, not necessarily
+elastic. A concert ticket system is flooded when tickets go on sale: it needs elasticity, and usually
+scalability too (p.~71).}
+\passo{3 --- LLM serving}{A stateless serving function (MLDP Design Pattern 16) scales horizontally; but
+an LLM feature is also bounded by the provider's rate limits (HTTP 429), so elasticity needs queueing,
+backoff and a degraded fallback for bursts, not only more instances.}
+\par\textbf{Answer.} Scalability: performance holds as the steady number of users or requests grows.
+Elasticity: the system absorbs sudden bursts of requests.
+\refbib{FSA ch.~5, pp.~70--71; \texttt{rules/12\_llm-apps.md}, ``Stateless serving''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Agents collaborating on enterprise knowledge retrieval.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems}, 1st ed. (2025), ch.~10 ``Common Use Cases
+and Applications'', Questions, Question 4, printed p.~236 [PDF p.~261]; answer in the book's chapter-end
+Answers, printed p.~237 [PDF p.~262]. Referenced use case: printed pp.~226--228 [PDF pp.~251--253].}
+Using the enterprise knowledge management use case from the chapter, explain how different agents
+collaborate to solve complex information retrieval problems.
+\begin{refmaterial}
+(Biswas \& Talukdar, ch.~10, pp.~226--228, verbatim.) \emph{Problem statement.} Large organizations struggle
+with knowledge fragmentation across departments, making it difficult for employees to access and utilize
+institutional knowledge effectively. Traditional search systems and documentation fail to capture context
+and connections between different pieces of information. To solve the problem, create a multi-agent
+system that can understand, organize, and retrieve corporate knowledge while maintaining context and
+handling complex queries that span multiple domains and documents.
+Here's the agentic system approach:
+\begin{itemize}[leftmargin=1.4em]
+\item Query understanding agent:
+\begin{itemize}[leftmargin=1.2em,itemsep=0pt]
+\item Processes natural language questions
+\item Identifies implicit context and requirements
+\item Breaks down complex queries into subtasks
+\end{itemize}
+\item Knowledge navigation agent:
+\begin{itemize}[leftmargin=1.2em,itemsep=0pt]
+\item Maps relationships between different knowledge sources
+\item Maintains context across multiple documents
+\item Tracks information provenance
+\end{itemize}
+\item Response synthesis agent:
+\begin{itemize}[leftmargin=1.2em,itemsep=0pt]
+\item Combines information from multiple sources
+\item Adapts response detail level to user role
+\item Maintains consistency across multiple interactions
+\end{itemize}
+\end{itemize}
+The agents collaborate through the following means:
+\begin{itemize}[leftmargin=1.4em]
+\item A shared understanding of organizational context
+\item Continuous learning from user interactions
+\item Dynamic adaptation to different user roles and needs
+\end{itemize}
+\emph{Environment and external systems.} The knowledge management system interfaces with multiple corporate
+systems and data sources:
+\begin{itemize}[leftmargin=1.4em]
+\item Internal systems:
+\begin{itemize}[leftmargin=1.2em,itemsep=0pt]
+\item Document management system: SharePoint, Confluence, and internal wikis
+\item Communication platforms: Slack and MS Teams
+\item Project management tools: Jira and Asana project documentation
+\item Email servers: Archived email threads and attachments
+\item Code repositories: GitHub and GitLab documentation and discussions
+\item HR systems: Training materials and policy documents
+\item Customer relationship management: Customer interaction histories and support tickets
+\end{itemize}
+\item External APIs and services:
+\begin{itemize}[leftmargin=1.2em,itemsep=0pt]
+\item Industry news APIs: Bloomberg or Reuters for market updates
+\item Research databases: Academic papers and patent databases
+\item Regulatory databases: Compliance documentation and legal updates
+\item Cloud storage: Google Drive or OneDrive for shared documents
+\item Translation services: For multilingual document processing
+\item Web monitoring: Social media and competitor websites
+\end{itemize}
+\item Access control layer:
+\begin{itemize}[leftmargin=1.2em,itemsep=0pt]
+\item Role-based access management system
+\item Security classification database
+\item User authentication service
+\item Audit logging system
+\item Compliance monitoring tools
+\end{itemize}
+\end{itemize}
+\emph{Why this is better.} Traditional knowledge management systems rely on exact keyword matches and
+predefined categories. An agentic approach offers several advantages:
+\begin{itemize}[leftmargin=1.4em]
+\item Natural language understanding of complex queries
+\item Context-aware information retrieval
+\item Dynamic connection of related information
+\item Personalized responses based on user role and expertise
+\end{itemize}
+\end{refmaterial}
+\resolespaco
+\begin{sol}
+\passo{1 --- the division of labour}{The \emph{query understanding agent} turns a question into
+subtasks and makes implicit context explicit (``last quarter's policy for contractors'' $\to$ which
+policy, which period, which role). The \emph{knowledge navigation agent} retrieves across the sources
+(wikis, tickets, repositories, email), links related documents and keeps provenance for each piece. The
+\emph{response synthesis agent} merges the evidence into one answer at the detail level of the user's
+role and stays consistent across turns.}
+\passo{2 --- how they collaborate}{They share organizational context, learn from user interactions and
+adapt to roles (the three ``means'' listed in the use case). Complex questions that span domains succeed
+because each subtask is retrieved separately and the provenance travels with the evidence to synthesis.}
+\passo{3 --- comparison with the book's answer}{The book's answer (p.~237) names the same three agents and
+roles and the same shared context and learning from interactions; the steps above agree with it.}
+\passo{4 --- engineering reading (Class 12)}{The use case is a RAG system split into stages: query
+rewriting/decomposition, hybrid retrieval with provenance (citations), and grounded generation. Two
+cautions from the unit: the access control layer must filter retrieved chunks in code \emph{before} they
+reach any model (authorization never lives in the prompt), and a fixed workflow of these three steps is
+easier to evaluate than three free-running agents --- move to an agent only if an eval shows the fixed
+path fails (Question 7).}
+\par\textbf{Answer.} Query understanding decomposes the question and surfaces implicit context; knowledge
+navigation retrieves across sources and tracks provenance; response synthesis combines the evidence for the
+user's role; they share organizational context and learn from interactions.
+\refbib{Biswas \& Talukdar ch.~10, pp.~226--228 and Answers p.~237; \texttt{rules/12\_llm-apps.md}, RAG and
+tool calling (``Authorization lives in your code'').}
+\end{sol}
+
+% =============================================================================
+\needspace{10\baselineskip}\bloco{2}{Building the feature}{Questions 7--11}
+
+% ---------------------------------------------------------------- Q7
+\questao{Single call, workflow or agent?}
+\origem{original exercise on choosing the application shape, built on \texttt{rules/12\_llm-apps.md}
+(learning goal 1, ``Tool calling in apps'') and deck slide ``Call, workflow or agent?''.}
+For each feature, choose a single LLM call, a fixed workflow (code decides the steps) or an agent (the
+model decides the steps), and justify the choice in two sentences. Say what would make you move one step
+to the right.
+\begin{enumerate}[label=(\alph*)]
+\item Classify each incoming support ticket into one of six fixed queues.
+\item For every merged PR: summarize the diff, translate the summary into Portuguese, and post it to the
+release-notes channel.
+\item ``Why did checkout latency jump last night?'': the assistant may query logs, metrics, recent deploys
+and runbooks as it sees fit, read-only.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a)}{\emph{Single call.} The input and output are fixed (one ticket $\to$ one of six labels, an
+enumeration in a structured output); a single call is cheap, fast and easy to evaluate with accuracy on a
+labelled set. Move right only if an eval shows a sub-step (e.g.\ language detection first) improves accuracy.}
+\passo{(b)}{\emph{Workflow (prompt chaining).} The steps and their order are known in advance; code calls
+summarize, then translate, then posts, with a check between steps (non-empty, length limit). The model never
+chooses whether to post. An agent would add cost and an unpredictable path for no gain.}
+\passo{(c)}{\emph{Agent, bounded.} The path cannot be predicted: which logs or metrics to read depends on
+what the previous query showed. Give it read-only tools, a step budget (the deck's \texttt{max\_steps}),
+truncated tool outputs and an ``I could not determine'' exit; any remediation stays with a human (Class 13).}
+\par\textbf{Answer.} (a) single call; (b) workflow; (c) agent with read-only tools and a step budget.
+Move right only when an eval shows the simpler shape fails.
+\refbib{\texttt{rules/12\_llm-apps.md}, learning goals and ``Tool calling in apps''; deck ``Call, workflow or
+agent?'' and ``The tool-calling loop, with a budget''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Hybrid search with reciprocal rank fusion, and recall@$k$.}
+\origem{original exercise on hybrid retrieval, built on \texttt{rules/12\_llm-apps.md} (``RAG'': hybrid
+search, RRF, two-stage evaluation) and deck slides ``Hybrid search and reciprocal rank fusion'' and
+``Retrieval-augmented generation''.}
+A user asks ``\texttt{ERR\_4012} when refreshing the token''. The gold chunk is \texttt{d7}. The two
+retrievers return (rank 1 first):
+\begin{center}\small
+\begin{tabular}{lccccc}
+\toprule
+Rank & 1 & 2 & 3 & 4 & 5\\
+\midrule
+Lexical (BM25) & d3 & d7 & d1 & d9 & d2\\
+Dense (embeddings) & d1 & d3 & d5 & d2 & d8\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[label=(\alph*)]
+\item Fuse the rankings with $\mathrm{RRF}(d)=\sum_r 1/(k+\mathrm{rank}_r(d))$, $k=60$ (a document absent
+from a ranking contributes nothing). Give every score to 7 decimals and the fused order.
+\item Is the gold chunk in the top 3 of the lexical, dense and fused rankings? In the top 5? Why did the
+dense retriever miss it, and what does this say about how many fused candidates to pass to a reranker?
+\item Over five queries, the fused system put the gold chunk at ranks 1, 2, 4, ``not in top 5'' and 3.
+Compute recall@1, recall@3 and recall@5.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $\mathrm{rank}_r(d)$: position of document $d$ in ranking $r$ (1 = best); $k=60$: RRF constant.
+\item recall@$k$: share of queries whose gold chunk is among the first $k$ results.
+\end{notacao}
+\passo{(a) scores}{Documents in both lists add two terms:
+$\mathrm{RRF}(d3)=\tfrac{1}{61}+\tfrac{1}{62}=0.0325225$,
+$\mathrm{RRF}(d1)=\tfrac{1}{63}+\tfrac{1}{61}=0.0322665$,
+$\mathrm{RRF}(d2)=\tfrac{1}{65}+\tfrac{1}{64}=0.0310096$. Documents in one list only:
+$d7=\tfrac{1}{62}=0.0161290$, $d5=\tfrac{1}{63}=0.0158730$, $d9=\tfrac{1}{64}=0.0156250$,
+$d8=\tfrac{1}{65}=0.0153846$. Fused order: d3, d1, d2, d7, d5, d9, d8 (no ties).}
+\passo{(b) hits}{Lexical: d7 at rank 2, a hit at 3 and at 5. Dense: absent, a miss at both. Fused: rank 4,
+a miss at 3 and a hit at 5. The query hinges on an exact identifier, \texttt{ERR\_4012}; embeddings encode
+meaning and blur rare tokens, BM25 matches them exactly --- the reason hybrid search exists. RRF rewards
+agreement, so a document found by only one retriever (score $\approx 1/(k+r)$) falls below every document
+both retrievers rank, even mediocrely. Therefore pass a generous fused top-$k$ (e.g.\ 20, as in the deck)
+to a reranker rather than the fused top-3 straight to the model.}
+\passo{(c) recall}{Gold ranks $\{1,2,4,\varnothing,3\}$: recall@1 $=1/5=0.2$; recall@3 $=3/5=0.6$ (ranks 1,
+2, 3); recall@5 $=4/5=0.8$.}
+\par\textbf{Answer.} (a) d3 0.0325225, d1 0.0322665, d2 0.0310096, d7 0.0161290, d5 0.0158730, d9 0.0156250,
+d8 0.0153846. (b) Lexical hit at 3 and 5; dense miss; fused miss at 3, hit at 5. (c) 0.2, 0.6, 0.8.
+\refbib{\texttt{rules/12\_llm-apps.md}, ``RAG'' (hybrid search, RRF, evaluate in two stages); deck slide
+``Hybrid search and reciprocal rank fusion''. Checked by \texttt{Listas/check/L12-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Cosine similarity and changing the embedding model.}
+\origem{original exercise on embeddings, built on \texttt{rules/12\_llm-apps.md} (``Embeddings (MLDP DP 2)''),
+deck slide ``Chunking and embeddings'' and its pitfall on mixing embedding models.}
+A toy embedding model A maps the query to $\mathbf q=(1,2,2)$ and three chunks to $\mathbf d_1=(2,1,2)$,
+$\mathbf d_2=(0,3,4)$, $\mathbf d_3=(4,0,3)$.
+\begin{enumerate}[label=(\alph*)]
+\item Rank the chunks by cosine similarity, with exact values.
+\item Rank them by raw dot product. Why do the rankings differ, and which one should the index use for
+unnormalized vectors?
+\item The team switches to model B but re-embeds only the chunks; the query is still embedded by A.
+Model B is stylized as the same geometry in other coordinates: it maps $(x_1,x_2,x_3)\mapsto
+(x_3,x_1,x_2)$. Recompute the three cosines between $\mathbf q$ (from A) and the chunks (from B), and
+then between query and chunks both from B. Conclude.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $\cos(\mathbf u,\mathbf v)=\mathbf u\cdot\mathbf v/(\lVert\mathbf u\rVert\lVert\mathbf v\rVert)$;
+$P(\mathbf x)=(x_3,x_1,x_2)$: the stylized model B.
+\end{notacao}
+\passo{(a) cosines}{$\lVert\mathbf q\rVert=3$, $\lVert\mathbf d_1\rVert=3$, $\lVert\mathbf d_2\rVert=5$,
+$\lVert\mathbf d_3\rVert=5$. Dot products: $\mathbf q\cdot\mathbf d_1=2+2+4=8$, $\mathbf q\cdot\mathbf
+d_2=0+6+8=14$, $\mathbf q\cdot\mathbf d_3=4+0+6=10$. Cosines: $8/9=0.8889$, $14/15=0.9333$,
+$10/15=0.6667$. Order: $d_2, d_1, d_3$.}
+\passo{(b) dot product}{Order by $8, 14, 10$: $d_2, d_3, d_1$. The dot product rewards long vectors:
+$d_3$ beats $d_1$ only because $\lVert\mathbf d_3\rVert=5>3$. Use cosine (or normalize all vectors to unit
+length, after which dot product and cosine coincide).}
+\passo{(c) mixed models}{$P(\mathbf d_1)=(2,2,1)$, $P(\mathbf d_2)=(4,0,3)$, $P(\mathbf d_3)=(3,4,0)$.
+With $\mathbf q$ from A: $\cos=8/9=0.8889$, $10/15=0.6667$, $11/15=0.7333$; order $d_1, d_3, d_2$ --- the
+best chunk $d_2$ drops to last. With the query also from B, $P$ permutes coordinates, so it preserves dot
+products and norms: the cosines are again $8/9$, $14/15$, $2/3$ and the order $d_2,d_1,d_3$ returns.}
+\par\textbf{Answer.} (a) $d_2$ 0.9333, $d_1$ 0.8889, $d_3$ 0.6667. (b) $d_2,d_3,d_1$; length bias; use
+cosine or unit vectors. (c) Mixed: $d_1$ 0.8889, $d_3$ 0.7333, $d_2$ 0.6667 (wrong); both from B: the
+original cosines. Vectors from different models are not comparable: re-embed queries and the whole corpus
+together, build the new index side by side and switch atomically.
+\refbib{\texttt{rules/12\_llm-apps.md}, ``Embeddings'' and pitfall ``Mixing vectors from two embedding
+models''; deck ``Chunking and embeddings'', ``Data evolution and reliability''. Checked by
+\texttt{Listas/check/L12-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Validate structured output, and evolve its schema.}
+\origem{original exercise on structured outputs and schema evolution, built on \texttt{rules/12\_llm-apps.md}
+(``Structured outputs'', ``Encoding and evolution (DDIA ch 4)'', code pattern ``Validated structured
+answer''), deck slide ``Structured output: force a schema, then validate anyway'', and Kleppmann,
+\textit{Designing Data-Intensive Applications}, ch.~4, printed p.~112 [PDF p.~134].}
+A RAG endpoint asks the model for JSON with fields \texttt{answer} (non-empty string), \texttt{citations}
+(non-empty list of chunk ids) and \texttt{confidence} (number in $[0,1]$). For this request the retrieved
+chunks were \texttt{docs/auth.md\#L40} and \texttt{docs/errors.md\#L12}. The model returned:
+\begin{lstlisting}
+R1 {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": 0.8}
+R2 ```json
+   {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": 0.8}
+   ```
+R3 {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": "0.8"}
+R4 {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": true}
+R5 {"answer": "Refresh the token.", "citations": ["docs/billing.md#L3"], "confidence": 0.8}
+R6 {"answer": "Refresh the token.", "citations": ["docs/errors.md#L12"], "confidence": 1,
+    "follow_up": ["Rotate the key?"]}
+R7 {"answer": "Refresh the token.", "citations": [], "confidence": 0.8}
+\end{lstlisting}
+\begin{enumerate}[label=(\alph*)]
+\item Write \texttt{parse(raw, allowed\_sources)} in Python with the standard library only (no Pydantic):
+it returns a frozen dataclass or raises \texttt{ValueError}. Unknown extra fields must be ignored.
+\item State, for R1--R7, whether \texttt{parse} accepts or rejects it, and why. Which rejection would a
+naive \texttt{isinstance(conf, (int, float))} check miss?
+\item What should the endpoint do after a rejection?
+\item Version 2 of the prompt adds a field, and a teammate proposes renaming \texttt{confidence} to
+\texttt{score} in the same release. Using DDIA's definitions of backward and forward compatibility, say
+which readers break and how to make the change safely.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) code}{File \texttt{Listas/check/L12/structured\_output.py} (run, output below):}
+\begin{lstlisting}[language=Python]
+import json
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Answer:
+    answer: str
+    citations: list[str]
+    confidence: float
+
+def parse(raw: str, allowed_sources: set[str]) -> Answer:
+    data = json.loads(raw)            # JSONDecodeError is a ValueError
+    if not isinstance(data, dict):
+        raise ValueError("top level must be a JSON object")
+    for key in ("answer", "citations", "confidence"):
+        if key not in data:
+            raise ValueError(f"missing field: {key}")
+    text, cites, conf = data["answer"], data["citations"], data["confidence"]
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("answer must be a non-empty string")
+    if not isinstance(cites, list) or not cites or not all(isinstance(c, str) for c in cites):
+        raise ValueError("citations must be a non-empty list of strings")
+    # bool is a subclass of int in Python: reject it explicitly
+    if isinstance(conf, bool) or not isinstance(conf, (int, float)) or not 0 <= conf <= 1:
+        raise ValueError("confidence must be a number in [0, 1]")
+    unknown = set(cites) - allowed_sources
+    if unknown:
+        raise ValueError(f"cited passages that were not retrieved: {sorted(unknown)}")
+    return Answer(text, cites, float(conf))
+\end{lstlisting}
+\passo{(b) outcomes (observed)}{Running the file printed:}
+\begin{lstlisting}
+R1 accepted Answer(answer='Refresh the token.', citations=['docs/auth.md#L40'], confidence=0.8)
+R2 rejected: JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+R3 rejected: ValueError: confidence must be a number in [0, 1]
+R4 rejected: ValueError: confidence must be a number in [0, 1]
+R5 rejected: ValueError: cited passages that were not retrieved: ['docs/billing.md#L3']
+R6 accepted Answer(answer='Refresh the token.', citations=['docs/errors.md#L12'], confidence=1.0)
+R7 rejected: ValueError: citations must be a non-empty list of strings
+\end{lstlisting}
+\noindent R2 is not JSON (Markdown fence); R3 is a string; R4 is a boolean --- \texttt{True} is an \texttt{int} in
+Python, so without the explicit \texttt{bool} test it would pass as confidence 1.0; R5 cites a chunk that
+was not retrieved (a fabricated or injected citation); R6 is valid and its extra field is ignored; R7 has
+no citation.
+\passo{(c) after a rejection}{Do not repair with regexes. Use the provider's structured output or a forced
+tool call so R2-style text cannot occur; on a violation, retry once with the validation error in the
+prompt, then fail closed (``cannot answer now''); log the raw output, the error, prompt version and model
+id so the failure becomes an eval case.}
+\passo{(d) evolution}{DDIA (p.~112): \emph{backward} compatibility = newer code reads data written by older
+code; \emph{forward} compatibility = older code reads data written by newer code. Adding an optional field
+is safe both ways: the old \texttt{parse} ignores \texttt{follow\_up} (R6 shows it), and new code treats it
+as optional when reading logged v1 answers. Renaming \texttt{confidence} breaks forward compatibility: every
+old reader (deployed services, log consumers, dashboards) raises ``missing field: confidence''. Safe path:
+add \texttt{score} alongside \texttt{confidence}, migrate readers, remove the old field only after no reader
+needs it; version the prompt and schema and log both versions with each response.}
+\par\textbf{Answer.} Accept R1 and R6; reject R2--R5 and R7. Retry once with the error, then fail closed.
+Add fields, never rename or repurpose them in one step.
+\refbib{\texttt{rules/12\_llm-apps.md}, ``Structured outputs'', ``Encoding and evolution''; DDIA ch.~4,
+p.~112. Program run by \texttt{Listas/check/L12-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q11
+\questao{Prompt caching: prefix order and cost.}
+\origem{original exercise on prompt caching, built on \texttt{rules/12\_llm-apps.md} (``Caching, streaming,
+batching'', ``Observability and reproducibility'') and deck slides ``Cost and latency: caching, streaming,
+budgets'' and ``Observability: log what an eval needs''. Prices are illustrative.}
+An assistant sends, per request, a stable prefix of $P=20{,}000$ tokens (tool definitions, system prompt,
+reference documents) and a variable part of $V=500$ tokens (the user's name and question). Assume input
+tokens cost 3 USD per million; writing a prefix into the cache costs $1.25\times$ the base price and reading
+it costs $0.1\times$. All $N=1{,}000$ requests arrive while the cache entry is alive. Ignore output tokens.
+\begin{enumerate}[label=(\alph*)]
+\item Cost of the 1{,}000 requests without caching.
+\item Cost with the stable prefix first and marked cacheable (only the first request writes the cache).
+Saving in percent.
+\item A developer moves the user's name to the start of the prompt, keeping the cache marker. Cost now?
+\item With a cache-hit rate $h$ (the rest are writes), find the $h$ at which caching costs the same as no
+caching.
+\item Which fields would you log per request so that (b)--(d) can be audited in production and a bad answer
+from last week can be reproduced?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $p=3\times10^{-6}$ USD per input token; $P$, $V$: prefix and variable tokens; $N$: requests;
+$w=1.25$, $r=0.1$: write and read multipliers; $h$: cache-hit rate.
+\end{notacao}
+\passo{(a)}{$C_0=N(P+V)p=1000\times20{,}500\times3\times10^{-6}=61.5$ USD.}
+\passo{(b)}{First request: $(wP+V)p=(25{,}000+500)\,p=0.0765$ USD. Each of the other 999:
+$(rP+V)p=(2{,}000+500)\,p=0.0075$ USD, total $7.4925$. $C_1=0.0765+7.4925=7.569$ USD. Saving
+$1-7.569/61.5=0.8769$, i.e.\ 87.7\%.}
+\passo{(c)}{The cache matches on an exact prefix. With the name first, no two users share a prefix, so
+every request is a cache write: $C_2=N(wP+V)p=1000\times25{,}500\times3\times10^{-6}=76.5$ USD --- 24\%
+\emph{more} than no caching. (Caching per user would also put personal data in the cached prefix.)}
+\passo{(d) break-even}{Per request: $h(rP+V)+(1-h)(wP+V)=P+V \iff h\,r+(1-h)\,w=1 \iff
+h=\dfrac{w-1}{w-r}=\dfrac{0.25}{1.15}=0.2174$. Below a 21.7\% hit rate, caching loses money.}
+\passo{(e) logging}{Per request: request id, timestamp, prompt version, schema version, model id, index
+version, retrieved chunk ids and scores, input tokens split into cache-write, cache-read and uncached, output
+tokens, latency (time to first token and total), cost, validation result, user feedback --- with identifiers,
+not raw personal data. The token split audits (b)--(d); the versions and chunk ids reproduce an answer.}
+\par\textbf{Answer.} (a) 61.5 USD; (b) 7.569 USD, saving 87.7\%; (c) 76.5 USD; (d) $h=0.2174$; (e) versions,
+model id, chunk ids, token split by cache status, latency, cost, validation result.
+\refbib{\texttt{rules/12\_llm-apps.md}, ``Caching, streaming, batching'', ``Observability and reproducibility'',
+pitfall ``Putting user-specific data in the cached prefix''; deck slides on cost and observability. Checked
+by \texttt{Listas/check/L12-check.py}.}
+\end{sol}
+
+\end{document}

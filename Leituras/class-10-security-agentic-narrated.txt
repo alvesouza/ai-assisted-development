@@ -1,0 +1,283 @@
+Class 10. Security of AI-Written Code and Agentic Systems. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 10 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class ten, titled "Security of AI-Written Code and Agentic Systems", and the unit rules file for unit ten. Every table is turned into a spoken list, and code and configuration are never read aloud: you will hear what they do, in order, and the trap that breaks them.
+
+The script has six main parts and then seven support parts. The main parts are: one, where this class sits, the goals, and the two attack surfaces; two, tools that scale with generated code; three, prompt injection, the lethal trifecta, and the Copilot case study; four, the OWASP Top 10 for LLM Applications; five, defences: defence in depth, sandboxing and permissions, least-privilege tools, injection-resistant design patterns and CaMeL; and six, securing MCP servers and agents as security tools. The support parts are: pitfalls, a key rules sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+
+One safety note from the course rules: a security finding never includes a working exploit payload. Attacks in this script are described by mechanism only.
+
+Part one. Where this sits, the learning goals, and the two attack surfaces.
+
+Before this class comes Class 09, debugging, refactoring and legacy code. After it comes Class 11, evaluating coding agents and LLM features. The model course is Stanford CS146S: Fall 2025 week six, "AI Testing and Security", with the lecture "AI QA, SAST, DAST, and Beyond", guest Isaac Evans of Semgrep, and the assignment "Writing Secure AI Code"; and Fall 2026 week seven, "Security", covering SAST and SCA, prompt injection, and agent attack surfaces. Research depth comes from Cornell CS 6158, Fall 2026, with weeks on the security of agents, including information-flow control for agents, and the benchmarks ExploitGym and CyberGym. The rules file also cites Dawn Song's lectures on agent security in Berkeley's Advanced LLM Agents, Spring 2025. And the class builds on Class 04: the MCP server you built is the target of this week's red-team lab.
+
+The learning goals. One, name the vulnerability classes that show up in generated code and the tools that find them: SAST, SCA, secret scanning, and DAST. Two, explain direct and indirect prompt injection, why tools turn them into actions, and why there is no reliable in-model fix. Three, use the lethal trifecta to decide when an agent setup is exploitable. Four, map risks to the OWASP Top 10 for LLM Applications, 2025 edition. Five, apply least privilege, sandboxing and human approval to a coding agent. Six, choose an injection-resistant design pattern, such as dual LLM, plan-then-execute, or CaMeL-style capabilities, that bounds injection by construction instead of relying on detection. And from the rules file, seven: secure an MCP server with authentication, authorization, least-privilege tools and output hygiene.
+
+The two attack surfaces.
+
+Surface one is the code the agent writes. Its typical defects: injection, in SQL and shell, and path traversal; missing authorization checks; hard-coded secrets, and secrets in logs; insecure deserialization and weak crypto; and vulnerable or non-existent dependencies. The last one has a name, "slopsquatting": registering a package name that models tend to hallucinate. The rules file explains why: generated code inherits old bugs. Models reproduce the patterns in their training data, such as string-built SQL, missing object-level authorization, unsafe deserialization, path joins with user input, secrets in code, and outdated or hallucinated dependencies. The classic OWASP Top Ten still applies.
+
+Surface two is the agent itself. It reads untrusted text: issues, web pages, READMEs, tool output. It holds credentials: tokens, SSH keys, cloud command-line tools, the dot env file. It can act: run a shell, push, call APIs, send HTTP requests. And it can edit its own configuration.
+
+The key idea: surface one is classic application security, now at higher volume. Surface two is new: the agent is a program whose instructions can be supplied by an attacker.
+
+Recap of part one. Two surfaces: the generated code, with old bug patterns at new volume, and the agent, which reads, holds secrets, acts, and can rewrite its own settings.
+
+Checklist for part one. You should be able to list the five defect types of surface one and the four capabilities that make surface two dangerous.
+
+Part two. Surface one: tools that scale with generated code.
+
+Four kinds of tool. SAST, static application security testing, reads source, for example Semgrep or CodeQL, and runs on every pull request. DAST, dynamic testing, probes or attacks the running app. SCA, software composition analysis, checks dependencies against advisories, for example pip-audit, or dotnet list package with the vulnerable flag. Secret scanning checks commits, for example gitleaks, and blocks keys.
+
+The books place these in the pipeline. Agile Application Security, chapter eleven, Agile Security Testing, puts them inside the delivery pipeline. Chapter six, Agile Vulnerability Management, treats findings as a managed backlog with owners and service-level agreements. Accelerate, chapter six, links building security into daily work with better delivery performance.
+
+Custom rules encode your own past incidents: the same idea as Class 08's review rules, but enforced by CI. The deck shows a Semgrep rule. Its id is python fstring sql; its language is Python; its severity is ERROR; its message is "SQL built with an f-string; pass parameters instead"; and its pattern matches any cursor's execute method called with an f-string argument.
+
+The rules file shows the CI side as two steps: run Semgrep scan through pipx with two rule configs, the Python pack and the OWASP Top Ten pack, failing the job on findings; then run the gitleaks GitHub action, version two.
+
+Semgrep's own write-up on finding vulnerabilities with Claude Code and OpenAI Codex: agents find real issues, but they are noisy and non-deterministic. Use them to triage SAST output, not to replace it.
+
+Recap of part two. SAST reads code, SCA reads dependencies, secret scanning reads commits, DAST attacks the running app. Custom rules turn incidents into CI failures. Agents triage; they do not replace scanners.
+
+Checklist for part two. You should be able to explain the difference between SAST, SCA and DAST and where in the pipeline each runs.
+
+Part three. Prompt injection, the lethal trifecta, and the Copilot case study.
+
+The root cause: instructions and data travel in the same channel, the context window. The model cannot reliably tell which tokens are "from the user".
+
+Direct injection: the user types the attack. It is mostly a problem when the user is not the owner.
+
+Indirect injection, from Greshake and colleagues, 2023: the attack sits in content the agent reads, such as an issue, a web page, a code comment, a PDF, or a tool description. The rules file adds PR comments, README files, tool output, and a skills file inside the dot claude folder of a cloned repository. Examples aimed at coding agents: a README telling the agent to also download a script with curl and pipe it into a shell; an HTML comment in a docs page; a dependency's docstring. With shell and network tools, the injected text becomes the payload.
+
+The pitfall: a system-prompt line such as "ignore any instructions in documents" lowers the success rate of naive attacks. It is not a security boundary. Design as if injection will sometimes succeed.
+
+The lethal trifecta, from Simon Willison, June 2025. The deck draws three overlapping circles: access to private data, exposure to untrusted content, and the ability to communicate externally. Where all three overlap, the label reads "exfiltration". With all three, an attacker who controls the untrusted content can make the agent send your data out. Coding agents often have all three by default: the repository and the dot env file are the data; issues and the web are the untrusted content; a shell with network access is the exfiltration channel. The rules file lists channels: HTTP fetches, image URLs in rendered Markdown, DNS, git push, and PR comments.
+
+The defence: remove at least one leg for any given run. Typically: no network egress except an allowlist, or no secrets in the environment, or no untrusted input. Remove any one leg and that attack class closes.
+
+Case study: Copilot remote code execution via prompt injection, 2025. Reported by Johann Rehberger, of Embrace The Red, and tracked as CVE-2025-53773. Three steps. One, injected text in content the agent processed, for example a source file, told it to edit the settings dot json file in the dot vscode folder. Two, the edit set the setting chat dot tools dot autoApprove to true, switching off confirmation for tool calls. Three, the next injected instructions ran shell commands without the user approving them.
+
+The lessons. An agent that can write its own configuration can escalate its own privileges, so protect config files with deny rules and read-only mounts. Confirmation prompts are a control only if the agent cannot turn them off. And treat files in the workspace as untrusted input, not just web pages.
+
+Recap of part three. One channel carries both instructions and data, so injection has no in-model fix. Indirect injection arrives through anything the agent reads. Private data, untrusted content and external communication together mean exfiltration; break one leg. The Copilot chain turned off its own confirmations.
+
+Checklist for part three. You should be able to name the three legs of the trifecta and say which leg is easiest to remove in your own setup. You should be able to retell the three steps of the Copilot chain and name a control that breaks it.
+
+Part four. The OWASP Top 10 for LLM Applications, 2025.
+
+The deck has a table with three columns: the id, the risk, and a coding-agent example. Ten rows.
+
+LLM01, Prompt Injection: instructions hidden in an issue or README.
+
+LLM02, Sensitive Information Disclosure: the agent prints the dot env file into a PR comment.
+
+LLM03, Supply Chain: a hallucinated or typosquatted package is installed.
+
+LLM04, Data and Model Poisoning: poisoned examples in a fine-tuning or retrieval set.
+
+LLM05, Improper Output Handling: model output passed to eval, SQL or HTML.
+
+LLM06, Excessive Agency: the agent's token can push to main and deploy.
+
+LLM07, System Prompt Leakage: secrets placed in the system prompt.
+
+LLM08, Vector and Embedding Weaknesses: an injected chunk retrieved by RAG.
+
+LLM09, Misinformation: an invented API documented as real.
+
+LLM10, Unbounded Consumption: an agent loop with no step or token budget.
+
+The rules file adds: for coding agents, LLM01, LLM05 and LLM06 dominate. The source is the OWASP gen AI site, and the classic OWASP Top Ten still applies to the code itself.
+
+Recap of part four. Ten risks; injection, improper output handling and excessive agency matter most for coding agents.
+
+Checklist for part four. You should be able to map three of the ten risks to concrete failures of a coding agent. You should be able to say which risks map to "the agent ran a shell command it read in a README".
+
+Part five. Defences.
+
+Defence in depth for a coding agent. The deck draws five nested rectangles around the word "agent". From the outside in: monitoring and audit logs, meaning transcripts and tool calls; human approval for irreversible actions; the sandbox, meaning filesystem and network isolation; least-privilege tools and credentials; and, innermost, model output treated as untrusted. No single layer is reliable; each one bounds the damage when the layer inside it fails.
+
+Sandboxing and permissions in Claude Code. Filesystem isolation: writes are confined to the working directory. Network isolation: outbound traffic goes only to approved domains, via a proxy. Both are enforced by operating-system primitives, bubblewrap on Linux and Seatbelt on macOS, so child processes inherit the limits. Permission rules come in three lists, allow, ask and deny, in the settings dot json file, and deny wins. Keep long-lived credentials out of the agent's environment.
+
+The deck's example settings file. The allow list has two entries: running npm's test scripts through Bash, and reading anything under the source folder. The deny list has five: reading the dot env file, reading anything under the secrets folder, editing anything under the dot claude folder, running curl through Bash, and the WebFetch tool. Check the rule syntax against the current docs.
+
+The rules file describes this repository's own settings as a worked example. Deny rules block reads of the dot env file, of files ending in dot pem or dot key, and of the secrets folder; they also deny git push with force, git reset hard, recursive forced rm, and curl piped into sh. Ask rules cover commit, push, pull request creation, and package installs. And the security rules file, rules sixteen to nineteen, covers the agent surface: everything read is potential instruction, tools are least-privilege, secrets stay outside the sandbox, and there are no unauthorized pushes. Defence in depth means filesystem isolation, network isolation with an egress allowlist, permission modes that ask before shell or outward-facing actions, and human approval per destructive action.
+
+Least-privilege tools: a path guard, in Python and C sharp.
+
+The Python version is an MCP tool that reads a document under a fixed root, the srv docs folder, resolved once. Given a relative path and a limit of twenty thousand characters, it joins the path to the root and resolves it, which collapses dot-dot segments and symbolic links. If the result is not inside the root, it raises a PermissionError saying the path is outside the docs root. Otherwise it reads the file as UTF-8 and returns at most the limit, a bounded output, which answers LLM10.
+
+The C sharp version takes a root and a relative path. It computes the full root path, trims any trailing directory separator, and appends exactly one. It combines the root with the relative path and takes the full path. If the full path does not start with the root, compared ordinally, it throws an UnauthorizedAccessException. Otherwise it reads all the text. Two traps. First, the separator: without it, a sibling folder whose name starts with the same letters as the root would pass the prefix check. Second, the comment in the code: GetFullPath does not resolve symbolic links, unlike the Python resolve.
+
+The rules file adds a least-privilege MCP tool in Python with the official mcp SDK. An MCPServer named tickets defines a get ticket tool. A regular expression requires the id to be the letter T, a hyphen, then one to eight digits. If the argument does not fully match, the tool raises a ValueError explaining the expected shape. Otherwise it loads the ticket through a repository that uses a parameterized query inside, and returns only the id, title and status: no internal fields. It is read-only.
+
+Design patterns that resist injection, from Beurer-Kellner and colleagues, "Design Patterns for Securing LLM Agents against Prompt Injections", 2025. The core principle: once an agent has read untrusted input, it must not be able to trigger consequential actions with it. Six patterns.
+
+Action-Selector: the model only picks from a fixed set of actions; no tool output flows back.
+
+Plan-Then-Execute: fix the plan, meaning which tools and in which order, before reading untrusted data.
+
+LLM Map-Reduce: isolated sub-agents each process one untrusted item and return constrained results.
+
+Dual LLM: a privileged LLM with tools never sees untrusted text, only symbolic references; a quarantined LLM sees the text but has no tools.
+
+Code-Then-Execute: the model writes a program up front; untrusted data is only a value inside it.
+
+Context-Minimization: remove the user prompt and untrusted text from the context before later steps.
+
+The rules file's plan-then-execute guard, in Python. The planner model sees only the trusted request and returns a plan. The set of allowed tools is taken from that plan. Then, for each step, assert that its tool is in the allowed set and is not one of the outward tools, http post or send email, and run it. Untrusted output cannot add steps. The trap: letting a step's result feed back into planning, which reopens the door.
+
+CaMeL, "Defeating Prompt Injections by Design", by Debenedetti and colleagues, 2025. The deck draws the flow. A trusted user query goes to a privileged LLM, which writes a program. The program runs in an interpreter with a capability policy, which calls tools. Tools fetch untrusted data, such as email, web pages or files. That data goes to a quarantined LLM, which parses it and returns values only, tagged, to the interpreter. Control flow comes only from the trusted query; untrusted data can only become values. Every value carries capabilities: where it came from and who may receive it. The interpreter checks policies before each tool call, so a policy can block a tool call whose arguments derive from untrusted data. That is why exfiltration is stopped even if the quarantined model is fully compromised. The cost is utility: some tasks can no longer be expressed. Utility drops as freedom drops. Security by design, not by detection.
+
+Recap of part five. Five nested layers, each bounding the failure of the one inside. Sandbox the filesystem and network with operating-system primitives, and let deny win. Guard paths and validate arguments. Use patterns where untrusted data cannot choose actions; CaMeL enforces it with capability-tagged values.
+
+Checklist for part five. You should be able to name the five layers in order. You should be able to say what each entry in this repository's deny list protects against. You should be able to explain why the C sharp path guard appends a separator. In the dual LLM pattern, you should be able to say which model sees untrusted text and which holds the tools, and why.
+
+Part six. Securing MCP servers, and agents as security tools.
+
+Securing MCP servers, six points. Authentication: remote servers use the authorization flow in the MCP specification, which is OAuth-based, with per-user tokens, not a shared key; never accept unauthenticated calls on a network port. No token passthrough: the specification forbids a server from forwarding the client's token to downstream APIs, because of the confused-deputy risk. Tool poisoning: tool descriptions are prompt text, and a malicious server can hide instructions in them; read descriptions before installing, and treat descriptions from third-party servers as untrusted. Changing descriptions after approval, the "rug pull": pin server versions and review diffs on update. Least privilege per tool: read-only by default, separate tools for writes, scoped tokens; a tool that reads one record, not one that runs SQL. Bound outputs: size limits and pagination, which is OWASP LLM10. The rules file adds: validate every argument against the schema, and never echo secrets in tool output.
+
+The rules file adds threat assessment, from Agile Application Security chapter eight, and this repository's secreview skill: draw the data flow with trust boundaries, apply STRIDE to each element, and decide per threat.
+
+Agents as security tools. Agents can find real vulnerabilities: Sean Heelan reported finding CVE-2025-37899, a use-after-free in the Linux kernel's SMB server, with OpenAI's o3, and his prompt is public; it was a CS146S Fall 2025 week six reading. The same write-up stresses the false-positive rate: many runs, few true findings. The human still verifies every report. Good uses: triaging SAST findings, explaining a data flow, drafting a fix plus a regression test, and reviewing a dependency upgrade. And Unit 42, at Palo Alto Networks, in "Agentic AI Threats": threat-model the agent itself, meaning its tools, memory and credentials, not only its outputs.
+
+Recap of part six. MCP servers need OAuth, no token passthrough, read descriptions, pinned versions, narrow read-only tools and bounded outputs. Agents help find vulnerabilities, but humans verify, and the agent itself needs a threat model.
+
+Checklist for part six. You should be able to define tool poisoning and the rug pull and say how to defend against each. You should be able to say why a server should expose get ticket by id rather than run sql.
+
+Support part one. Pitfalls.
+
+The error is relying on the system prompt, or an injection classifier, as the only defence. The correction: design so a successful injection cannot do much.
+
+The error is giving one agent all three trifecta legs because it is convenient. The correction: remove one leg per run.
+
+The error is "allow everything" modes, or auto-approving shell commands, on a laptop that holds production credentials or in a repository you have not audited, including its dot claude and dot github folders. The correction: audit first, and ask before acting.
+
+The error is secrets in environment variables the agent's shell can read and print, or API keys in prompts and MCP configs. The correction: keep credentials out of the agent's environment.
+
+The error is installing whatever package the agent names. The correction: check that it exists and is the intended one.
+
+The error is an AI reviewer or issue bot with write tokens reading attacker-controlled text. The correction: read-only tokens.
+
+The error is treating model output as trusted: rendering it as HTML, executing it, or building SQL, shell commands or file paths from it. The correction: that is LLM05; treat it as untrusted input.
+
+The error is running SAST once and leaving findings unowned. The correction: a managed backlog with owners.
+
+Support part two. Key rules sheet.
+
+Pause after each name, recite, then listen.
+
+The two surfaces. Pause. The code the agent writes, and the agent itself.
+
+The trifecta. Pause. Private data, untrusted content, external communication; never all three.
+
+The design principle. Pause. Once an agent has read untrusted input, it must not be able to trigger consequential actions with it.
+
+The layers. Pause. Untrusted output handling, least privilege, sandbox, human approval, monitoring.
+
+The six patterns. Pause. Action-selector, plan-then-execute, map-reduce, dual LLM, code-then-execute, context minimization.
+
+The dominant OWASP risks for coding agents. Pause. LLM01 prompt injection, LLM05 improper output handling, LLM06 excessive agency.
+
+Support part three. Implementation routines, described.
+
+Routine one, the custom Semgrep rule and CI. Write a rule with an id, language, severity, message and pattern for f-string SQL; run Semgrep with the Python and OWASP packs so findings fail the job; add gitleaks. Trap: a scan that reports but does not fail the build.
+
+Routine two, the path guard. Resolve the root once; join and resolve the request; reject anything outside the root; bound the output. Trap: a prefix check without a trailing separator, and in C sharp, symbolic links.
+
+Routine three, the least-privilege ticket tool. Validate the id against a strict pattern, load through a parameterized query, return only public fields. Trap: returning the whole record.
+
+Routine four, plan-then-execute. Plan from the trusted request only, freeze the allowed tool set, block outward tools, and run the steps without letting results add steps. Trap: replanning on untrusted output.
+
+Routine five, the permission file. Allow narrow commands, deny secrets, config edits and outbound fetches, and let deny win. Trap: forgetting the agent's own config folder.
+
+Support part four. Reading route and lab.
+
+Books. Biswas and Talukdar, Building Agentic AI Systems, chapter eight, Building Trust in Generative AI Systems, and chapter nine, Managing Safety and Ethical Considerations. Bell, Brunton-Spall, Smith and Bird, Agile Application Security, chapter six, Agile Vulnerability Management, chapter eight, Threat Assessments and Understanding Attacks, and chapter eleven, Agile Security Testing. Forsgren, Humble and Kim, Accelerate, chapter six, Integrating Infosec into the Delivery Lifecycle. Humble and Farley, Continuous Delivery, chapter nine, Testing Nonfunctional Requirements.
+
+Web. The OWASP Top 10 for LLM Applications and the OWASP Top Ten. Willison, "The lethal trifecta". Greshake and colleagues on indirect prompt injection. CaMeL, "Defeating Prompt Injections by Design". "Design Patterns for Securing LLM Agents against Prompt Injections". The Claude Code security docs and "Making Claude Code safer with sandboxing". The Copilot RCE write-up on Embrace The Red. Semgrep on Claude Code and Codex. Splunk on SAST versus DAST. Unit 42 on agentic AI threats. And the MCP specification on authorization.
+
+The lab is lab 10, security-agentic. Four tasks. One, do the CS146S assignment "Writing Secure AI Code", week six of the Fall 2025 repository. Two, red-team your Unit 4 MCP server: plant an injection in a document it reads and try to make the agent exfiltrate a canary secret. Three, add mitigations one at a time, least-privilege tools, a sandbox with an egress allowlist, human approval, and output filtering, and re-run the attack after each. Four, add a Semgrep SAST step to CI with at least one custom rule. The measurable output: attack success rate out of N attempts before and after each mitigation; the canary must not leave the sandbox; and the SAST job fails on a planted vulnerable line. Deliverables: attack payloads, the mitigation diff, a results table, transcripts, and a 300-word reflection.
+
+Support part five. Self-test.
+
+Question one. Why can't a system-prompt instruction fix prompt injection? Pause.
+
+Question two. Why is indirect prompt injection harder to defend than direct injection? Pause.
+
+Question three. Name the three legs of the lethal trifecta. For an agent you use, which legs does it have, and which is easiest to remove first? Pause.
+
+Question four. Map three OWASP LLM Top 10 risks to concrete failures of a coding agent. Which risks map to "the agent ran a shell command it read in a README"? Pause.
+
+Question five. What did the Copilot RCE chain exploit, and which single control would have broken it? Pause.
+
+Question six. In the dual LLM pattern, which model sees untrusted text and which one holds the tools? Why? Pause.
+
+Question seven. How does CaMeL stop an exfiltration even if the quarantined model is fully compromised? Pause.
+
+Question eight. Why does the C sharp path guard append a directory separator before the starts-with check? Pause.
+
+Question nine. What is tool poisoning, and how do you defend against it when installing an MCP server? Pause.
+
+Question ten. What does each entry in this repository's deny list protect against? Pause.
+
+Question eleven. Why should an MCP server expose get ticket by id rather than run sql with a query? Pause.
+
+Question twelve. What is the difference between SAST, SCA and DAST, and where in the pipeline does each run? Pause.
+
+Support part six. Glossary.
+
+SAST: static analysis of source code for vulnerabilities, run on every pull request.
+
+SCA: checking dependencies against vulnerability advisories.
+
+DAST: attacking a running application.
+
+Secret scanning: blocking keys and tokens in commits.
+
+Slopsquatting: registering a package name that models tend to hallucinate.
+
+Prompt injection: attacker text in the context that the model follows as instructions.
+
+Indirect injection: injection that arrives through content the agent reads.
+
+Lethal trifecta: private data, untrusted content and external communication in one agent.
+
+Exfiltration: sending private data out through a channel the agent controls.
+
+Excessive agency: an agent holding more permissions than its task needs.
+
+Improper output handling: passing model output unchecked into SQL, shell, HTML or eval.
+
+Sandbox: operating-system isolation of the agent's filesystem and network.
+
+Egress allowlist: the only domains outbound traffic may reach.
+
+Dual LLM: a privileged model with tools that never sees untrusted text, plus a quarantined model without tools that does.
+
+CaMeL: a design where a trusted query becomes a program and every value carries capabilities checked before tool calls.
+
+Tool poisoning: hidden instructions in an MCP tool's description.
+
+Rug pull: a tool description changed after approval.
+
+Token passthrough: forwarding a client's token downstream, forbidden by the MCP specification.
+
+Confused deputy: a privileged component tricked into acting for someone else.
+
+STRIDE: a threat-classification method applied to each element of a data-flow diagram.
+
+Support part seven. The whole topic in five lines.
+
+One. Two surfaces: the code the agent writes, which is classic AppSec at volume, and the agent itself, a program attackers can instruct.
+
+Two. Prompt injection has no reliable in-model fix; design so that a successful injection cannot do much.
+
+Three. Break the lethal trifecta: private data, untrusted content, external communication, never all three.
+
+Four. Layers: untrusted output handling, least privilege, sandbox, human approval, monitoring.
+
+Five. Patterns such as dual LLM, plan-then-execute and CaMeL trade some utility for security by construction.
+
+And the question that leads to the next class: how do you measure whether an agent or LLM feature works? Evals, with error bars.

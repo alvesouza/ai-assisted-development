@@ -91,10 +91,10 @@ draw the data flow with trust boundaries, STRIDE each element, decide per threat
 Least-privilege MCP tool with argument validation (Python, official `mcp` SDK):
 
 ```python
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer   # mcp>=2 (was FastMCP in mcp 1.x)
 import re
 
-mcp = FastMCP("tickets")
+mcp = MCPServer("tickets")
 TICKET_ID = re.compile(r"^T-\d{1,8}$")
 
 @mcp.tool()

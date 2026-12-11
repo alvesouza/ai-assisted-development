@@ -103,13 +103,13 @@ servers need auth and least privilege; pin versions of third-party servers.
 
 ## Code patterns
 
-FastMCP server (official Python SDK, `pip install mcp`) wrapping an API with task-shaped tools:
+MCPServer (official Python SDK `mcp` 2.x; called FastMCP in 1.x) wrapping an API with task-shaped tools:
 
 ```python
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer   # mcp>=2 (was FastMCP in mcp 1.x)
 import httpx, os
 
-mcp = FastMCP("weather")
+mcp = MCPServer("weather")
 API = "https://api.weather.example/v1"          # placeholder: use the API you chose in Lab 04
 
 @mcp.tool()

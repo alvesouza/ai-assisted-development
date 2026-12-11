@@ -1,0 +1,542 @@
+% =============================================================================
+% L03 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L03-coding-agent-anatomy.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L03-coding-agent-anatomy-gabarito "\def\buildkey{}\input{lista-L03-coding-agent-anatomy.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L03-check.py and Listas/check/L03/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L03 --- Anatomy of a coding agent}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L03\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/03\_coding-agent-anatomy.md} and the deck
+\texttt{Aula/class-03/class-03-coding-agent-anatomy.tex}. Real exercises come from Russell \& Norvig,
+\textit{Artificial Intelligence: A Modern Approach} (3rd ed., 2010; ``AIMA'') and from Biswas \& Talukdar,
+\textit{Building Agentic AI Systems} (2025), reproduced verbatim with any figure they use. AIMA predates LLMs:
+its exercises give the vocabulary (agent function, PEAS, planning); the original exercises apply it to LLM
+coding agents. The solutions to AIMA exercises were written independently and then compared with the
+instructor's manual on disk. Programs: \texttt{Listas/check/L03/}; run \texttt{python Listas/check/L03-check.py}.\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{Agent vocabulary.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~2 ``Intelligent Agents'', Exercise~2.5, printed p.~62
+[PDF p.~82]; a solution exists in the on-disk \textit{Instructor's Manual} (3rd ed.), Ch.~2, Exercise~2.5.}
+
+Define in your own words the following terms: agent, agent function, agent program, rationality, autonomy,
+reflex agent, model-based agent, goal-based agent, utility-based agent, learning agent.
+\resolespaco
+
+\begin{sol}
+\passo{definitions}{\begin{itemize}[leftmargin=1.2em]
+\item \emph{Agent}: anything that perceives its environment through sensors and acts on it through actuators.
+\item \emph{Agent function}: the abstract mapping from every possible percept sequence to an action.
+\item \emph{Agent program}: the concrete code that, running on some architecture, implements the agent function; it receives the current percept and returns an action.
+\item \emph{Rationality}: choosing, for each percept sequence, the action expected to maximize the performance measure given the percepts so far and built-in knowledge.
+\item \emph{Autonomy}: behaviour determined by the agent's own percepts and experience rather than only by its designer's prior knowledge.
+\item \emph{Reflex agent}: acts on the current percept only (condition--action rules).
+\item \emph{Model-based agent}: keeps an internal state, updated from percepts by a model of how the world evolves, and acts on it.
+\item \emph{Goal-based agent}: chooses actions that it predicts will reach an explicitly represented goal.
+\item \emph{Utility-based agent}: chooses actions that maximize expected utility, so it can trade off goals, risks and costs.
+\item \emph{Learning agent}: improves its performance over time from feedback (a critic) on its own behaviour.
+\end{itemize}}
+\passo{mapping to an LLM coding agent}{The \emph{agent program} is the harness loop plus the model call; the
+\emph{agent function} is whatever that combination does for each history of tool outputs. It is
+\emph{model-based} (the message history is its internal state) and \emph{goal-based} (the task, e.g.\
+``make the failing test pass''); the model's weights do not learn within a session, so it is not a learning
+agent at run time, although memory files can play that role across sessions.}
+\resposta{As listed. The definitions agree in substance with the instructor's manual.}
+\refbib{AIMA \S2.1--\S2.4; \texttt{rules/03\_coding-agent-anatomy.md}, ``Agent (AIMA ch 2)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{True or false: rationality and agent programs.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~2, Exercise~2.3, printed pp.~61--62 [PDF pp.~81--82];
+a solution exists in the on-disk \textit{Instructor's Manual}, Ch.~2, Exercise~2.3.}
+
+For each of the following assertions, say whether it is true or false and support your answer with examples
+or counterexamples where appropriate.
+\begin{enumerate}[label=\textbf{\alph*.}]
+\item An agent that senses only partial information about the state cannot be perfectly rational.
+\item There exist task environments in which no pure reflex agent can behave rationally.
+\item There exists a task environment in which every agent is rational.
+\item The input to an agent program is the same as the input to the agent function.
+\item Every agent function is implementable by some program/machine combination.
+\item Suppose an agent selects its action uniformly at random from the set of possible actions. There exists a deterministic task environment in which this agent is rational.
+\item It is possible for a given agent to be perfectly rational in two distinct task environments.
+\item Every agent is rational in an unobservable environment.
+\item A perfectly rational poker-playing agent never loses.
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\passo{a--e}{\textbf{a.} False: rationality is relative to the percepts received; an agent can make the best
+possible decision given partial information (a coding agent that has not read a file can still act rationally
+by reading it next). \textbf{b.} True: in a partially observable environment where the right action depends on
+history, a pure reflex agent cannot keep track of it (e.g.\ correspondence chess, where the percept is only the
+opponent's last move). \textbf{c.} True: an environment in which all actions yield the same performance (one
+state, equal rewards) makes every agent rational. \textbf{d.} False: the agent function takes the whole percept
+sequence; the agent program receives only the current percept (it must store history itself).
+\textbf{e.} False: an agent function that must decide the halting problem, or solve arbitrarily large
+intractable instances in constant time, has no implementing program.}
+\passo{f--i}{\textbf{f.} True: a special case of (c); if every action is equally good, choosing at random is
+rational. \textbf{g.} True: two environments that differ only in parts no optimal policy ever reaches. \textbf{h.}
+False: some actions are worse regardless of the hidden state (an agent with a model knows not to jump off the
+table). \textbf{i.} False: with bad cards it can lose any given hand, even many in a row; rationality concerns
+expected outcome, not every outcome.}
+\passo{LLM agent reading}{(d) is the key engineering point: the model sees only what the harness resends each
+call, so ``state'' is whatever the history and memory files contain. (a) and (i) justify judging an agent by its
+decision process and its expected success over a task set, not by one run.}
+\resposta{a F, b T, c T, d F, e F, f T, g T, h F, i F. All nine agree with the instructor's manual.}
+\refbib{AIMA \S2.2--\S2.4; \texttt{rules/03\_coding-agent-anatomy.md}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{Agent functions vs agent programs.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~2, Exercise~2.6, printed p.~62 [PDF p.~82]; a solution
+exists in the on-disk \textit{Instructor's Manual}, Ch.~2, Exercise~2.6.}
+
+This exercise explores the differences between agent functions and agent programs.
+\begin{enumerate}[label=\textbf{\alph*.}]
+\item Can there be more than one agent program that implements a given agent function? Give an example, or show why one is not possible.
+\item Are there agent functions that cannot be implemented by any agent program?
+\item Given a fixed machine architecture, does each agent program implement exactly one agent function?
+\item Given an architecture with $n$ bits of storage, how many different possible agent programs are there?
+\item Suppose we keep the agent program fixed but speed up the machine by a factor of two. Does that change the agent function?
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $n$: bits of storage available to hold the program.
+\end{notacao}
+\passo{a}{Yes. Add a statement with no effect on the output (or reorder independent statements): two programs,
+one function. For agents: two harnesses that differ in logging but send identical requests.}
+\passo{b}{Yes: the function ``output \emph{true} iff the percept is a Turing machine that halts'' is well defined
+but not computable.}
+\passo{c}{Yes, in a static environment: the architecture and program fix the output for every percept sequence.
+(An LLM agent run with sampling is not a deterministic program; its ``function'' is a distribution over actions.)}
+\passo{d}{Each program is a pattern of $n$ bits, so there are $2^n$ possible programs (many will not run). Since
+the state the program can keep is at most $n$ bits, it distinguishes at most $2^n$ histories: many agent
+functions are unimplementable for lack of memory. The context window is the LLM analogue of this bound.}
+\passo{e}{It depends on the environment. In a static environment, where nothing changes while the agent
+deliberates and the program ignores elapsed time, the function is unchanged. In a dynamic one the faster agent
+may act before the world changes, i.e.\ take different actions: the function changes.}
+\resposta{a yes; b yes; c yes (static case); d $2^n$; e only if the environment is dynamic (or the program reads
+time). Agrees with the instructor's manual (whose ``$2n$'' in (d) is $2^n$ with the exponent lost in the PDF text).}
+\refbib{AIMA \S2.4 (The Structure of Agents); \texttt{Listas/check/L03-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{PEAS and environment properties of a coding agent.}
+\origem{original exercise on the AIMA task-environment description applied to LLM coding agents, built on
+\texttt{rules/03\_coding-agent-anatomy.md} ``Agent (AIMA ch 2)'' and AIMA \S2.3 (printed pp.~40--46).}
+
+A coding agent receives the issue ``\texttt{test\_parse\_dates} fails on leap days'' in a Python repository.
+(a) Give its PEAS description. (b) Classify the task environment on the seven AIMA dimensions (observable,
+agents, deterministic, episodic, static, discrete, known), with one sentence each. (c) Which property is the main
+reason the agent needs a \emph{read} tool before it edits?
+\resolespaco
+
+\begin{sol}
+\passo{PEAS}{\textbf{P}: the failing test passes, the rest of the suite stays green, the diff is small and is
+accepted in review, within a step and cost budget. \textbf{E}: the repository, the Python interpreter and test
+runner, the shell, possibly network and CI. \textbf{A}: tools \texttt{edit}, \texttt{write}, \texttt{bash} (run
+tests, git), final message. \textbf{S}: tool results: file contents, search hits, test output, exit codes.}
+\passo{properties}{\emph{Partially observable}: it sees only what it reads. \emph{Single-agent} for the task (other
+developers pushing concurrently make it multi-agent). \emph{Stochastic} from the agent's view: test outcomes can be
+flaky, and the model's own sampling adds noise. \emph{Sequential}: each edit changes later states. \emph{Static}
+while it works (dynamic if others push). \emph{Discrete}: files, commands, tokens. \emph{Known} rules of Python and
+the shell, but the codebase itself is initially unknown.}
+\passo{(c)}{Partial observability: the agent's model of the file comes only from percepts, so editing without
+reading means acting on a guess (and an exact-match edit tool fails loudly if the guess is wrong).}
+\resposta{As above; the decisive property is partial observability.}
+\refbib{AIMA \S2.3; \texttt{rules/03\_coding-agent-anatomy.md}, ``Agent (AIMA ch 2)'', ``Core tools''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Applicable actions in a PDDL problem.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~10 ``Classical Planning'', Exercise~10.2, printed
+p.~396 [PDF p.~416]; Figure~10.1 is on printed p.~369 [PDF p.~389]; a solution exists in the on-disk
+\textit{Instructor's Manual}, Ch.~10, Exercise~10.2.}
+
+Given the action schemas and initial state from Figure~10.1, what are all the applicable concrete instances of
+$\mathit{Fly}(p, \mathit{from}, \mathit{to})$ in the state described by
+\[
+\mathit{At}(P_1,\mathit{JFK})\wedge \mathit{At}(P_2,\mathit{SFO})\wedge \mathit{Plane}(P_1)\wedge \mathit{Plane}(P_2)\wedge \mathit{Airport}(\mathit{JFK})\wedge \mathit{Airport}(\mathit{SFO})\ ?
+\]
+
+\begin{refmaterial}
+Figure~10.1 ``A PDDL description of an air cargo transportation planning problem.''
+\[\begin{array}{l}
+\mathit{Init}(\mathit{At}(C_1,\mathit{SFO})\wedge \mathit{At}(C_2,\mathit{JFK})\wedge \mathit{At}(P_1,\mathit{SFO})\wedge \mathit{At}(P_2,\mathit{JFK})\\
+\quad\wedge\ \mathit{Cargo}(C_1)\wedge \mathit{Cargo}(C_2)\wedge \mathit{Plane}(P_1)\wedge \mathit{Plane}(P_2)\\
+\quad\wedge\ \mathit{Airport}(\mathit{JFK})\wedge \mathit{Airport}(\mathit{SFO}))\\
+\mathit{Goal}(\mathit{At}(C_1,\mathit{JFK})\wedge \mathit{At}(C_2,\mathit{SFO}))\\
+\mathit{Action}(\mathit{Load}(c,p,a),\\
+\quad\textsc{Precond}{:}\ \mathit{At}(c,a)\wedge \mathit{At}(p,a)\wedge \mathit{Cargo}(c)\wedge \mathit{Plane}(p)\wedge \mathit{Airport}(a)\\
+\quad\textsc{Effect}{:}\ \neg\mathit{At}(c,a)\wedge \mathit{In}(c,p))\\
+\mathit{Action}(\mathit{Unload}(c,p,a),\\
+\quad\textsc{Precond}{:}\ \mathit{In}(c,p)\wedge \mathit{At}(p,a)\wedge \mathit{Cargo}(c)\wedge \mathit{Plane}(p)\wedge \mathit{Airport}(a)\\
+\quad\textsc{Effect}{:}\ \mathit{At}(c,a)\wedge\neg \mathit{In}(c,p))\\
+\mathit{Action}(\mathit{Fly}(p,\mathit{from},\mathit{to}),\\
+\quad\textsc{Precond}{:}\ \mathit{At}(p,\mathit{from})\wedge \mathit{Plane}(p)\wedge \mathit{Airport}(\mathit{from})\wedge \mathit{Airport}(\mathit{to})\\
+\quad\textsc{Effect}{:}\ \neg\mathit{At}(p,\mathit{from})\wedge \mathit{At}(p,\mathit{to}))
+\end{array}\]
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{what ``applicable'' means}{A ground instance (variables replaced by constants) is applicable when every
+precondition literal is in the state.}
+\passo{enumerate}{$\mathit{Plane}(p)$ forces $p\in\{P_1,P_2\}$; $\mathit{At}(p,\mathit{from})$ then fixes $\mathit{from}$
+($\mathit{JFK}$ for $P_1$, $\mathit{SFO}$ for $P_2$); $\mathit{Airport}(\mathit{to})$ allows both airports. The schema has
+no $\mathit{from}\neq\mathit{to}$ precondition, so flying to the same airport is applicable.}
+\resposta{$\mathit{Fly}(P_1,\mathit{JFK},\mathit{SFO})$, $\mathit{Fly}(P_1,\mathit{JFK},\mathit{JFK})$, $\mathit{Fly}(P_2,\mathit{SFO},\mathit{JFK})$,
+$\mathit{Fly}(P_2,\mathit{SFO},\mathit{SFO})$. Same four as the instructor's manual; enumerated by
+\texttt{Listas/check/L03-check.py}. Lesson for tool schemas: whatever the schema does not forbid is allowed, and a
+model will eventually try it.}
+\refbib{AIMA \S10.1.1; \texttt{rules/03\_coding-agent-anatomy.md}, ``Planning''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{The Sussman anomaly: why subgoals must interleave.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed. (2010), Ch.~10, Exercise~10.7, printed p.~398 [PDF p.~418];
+Figures~10.3 and 10.4 are on printed p.~371 [PDF p.~391]; a solution exists in the on-disk \textit{Instructor's
+Manual}, Ch.~10, Exercise~10.7.}
+
+Figure~10.4 (page~371) shows a blocks-world problem that is known as the \textbf{Sussman anomaly}. The problem was
+considered anomalous because the noninterleaved planners of the early 1970s could not solve it. Write a definition
+of the problem and solve it, either by hand or with a planning program. A noninterleaved planner is a planner that,
+when given two subgoals $G_1$ and $G_2$, produces either a plan for $G_1$ concatenated with a plan for $G_2$, or vice
+versa. Explain why a noninterleaved planner cannot solve this problem.
+
+\begin{refmaterial}
+Figure~10.3 ``A planning problem in the blocks world: building a three-block tower. One solution is the sequence
+$[\mathit{MoveToTable}(C,A),\mathit{Move}(B,\mathit{Table},C),\mathit{Move}(A,\mathit{Table},B)]$.''
+\[\begin{array}{l}
+\mathit{Init}(\mathit{On}(A,\mathit{Table})\wedge \mathit{On}(B,\mathit{Table})\wedge \mathit{On}(C,A)\\
+\quad\wedge\ \mathit{Block}(A)\wedge \mathit{Block}(B)\wedge \mathit{Block}(C)\wedge \mathit{Clear}(B)\wedge \mathit{Clear}(C))\\
+\mathit{Goal}(\mathit{On}(A,B)\wedge \mathit{On}(B,C))\\
+\mathit{Action}(\mathit{Move}(b,x,y),\\
+\quad\textsc{Precond}{:}\ \mathit{On}(b,x)\wedge \mathit{Clear}(b)\wedge \mathit{Clear}(y)\wedge \mathit{Block}(b)\wedge \mathit{Block}(y)\wedge(b{\neq}x)\wedge(b{\neq}y)\wedge(x{\neq}y),\\
+\quad\textsc{Effect}{:}\ \mathit{On}(b,y)\wedge \mathit{Clear}(x)\wedge\neg \mathit{On}(b,x)\wedge\neg \mathit{Clear}(y))\\
+\mathit{Action}(\mathit{MoveToTable}(b,x),\\
+\quad\textsc{Precond}{:}\ \mathit{On}(b,x)\wedge \mathit{Clear}(b)\wedge \mathit{Block}(b)\wedge(b{\neq}x),\\
+\quad\textsc{Effect}{:}\ \mathit{On}(b,\mathit{Table})\wedge \mathit{Clear}(x)\wedge\neg \mathit{On}(b,x))
+\end{array}\]
+Figure~10.4 ``Diagram of the blocks-world problem in Figure~10.3.'' Start state: $C$ on $A$; $A$ and $B$ on the table.
+Goal state: one tower, $A$ on $B$ on $C$, $C$ on the table.
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $G_1=\mathit{On}(A,B)$, $G_2=\mathit{On}(B,C)$; a state is the set of true ground atoms.
+\end{notacao}
+\passo{definition}{Initial state, goal and the two schemas are exactly Figure~10.3. Breadth-first search over
+ground actions (\texttt{Listas/check/L03/sussman.py}) returns the shortest plan
+$[\mathit{MoveToTable}(C,A),\ \mathit{Move}(B,\mathit{Table},C),\ \mathit{Move}(A,\mathit{Table},B)]$, three steps.}
+\passo{$G_1$ first}{A plan for $G_1$ alone must clear $A$, then move it: $[\mathit{MoveToTable}(C,A),\mathit{Move}(A,\mathit{Table},B)]$.
+Now $B$ has $A$ on top; to achieve $G_2$ the agent must move $B$, which requires $\mathit{Clear}(B)$, i.e.\ removing
+$A$: $G_1$ is undone. The program checks every reachable state in which $G_1$ holds and $G_2$ does not: from none of
+them can $G_2$ be reached while keeping $G_1$ true.}
+\passo{$G_2$ first}{The plan for $G_2$ alone is one step, $\mathit{Move}(B,\mathit{Table},C)$, giving the tower $B/C/A$.
+Now $A$ is at the bottom; achieving $G_1$ requires moving $A$, so $C$ and then $B$ must come off it, undoing $G_2$.
+(The only state where $G_2$ holds and $G_1$ can still be added is the one where $C$ was first moved to the table, a
+step that serves $G_1$, not $G_2$; a planner that plans for $G_2$ alone has no reason to take it.)}
+\passo{why interleaving fixes it}{The solution interleaves: one step for $G_1$ ($\mathit{MoveToTable}(C,A)$), the step
+for $G_2$, then the rest of $G_1$. A partial-order planner finds it by noticing that $\mathit{Move}(B,x,C)$ threatens
+the precondition $\mathit{Clear}(C)$ of $\mathit{MoveToTable}(C,A)$ and ordering it after.}
+\passo{coding-agent analogue}{Two failing tests whose fixes conflict (making test 1 pass by changing a shared
+function breaks test 2) are a Sussman anomaly: fixing them one at a time ``to green'' oscillates. Run the whole
+suite after each edit and plan the shared change first.}
+\resposta{Plan: $\mathit{MoveToTable}(C,A)$, $\mathit{Move}(B,\mathit{Table},C)$, $\mathit{Move}(A,\mathit{Table},B)$.
+Any plan for one subgoal alone leaves a state from which the other subgoal can be reached only by undoing the first,
+so no concatenation of the two subplans reaches both. Agrees with the instructor's manual.}
+\refbib{AIMA \S10.1.3, \S10.4.4; \texttt{Listas/check/L03/sussman.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Classical planning vs LLM planning.}
+\fonte{Biswas \& Talukdar, \textit{Building Agentic AI Systems} (Packt, 2025), Ch.~5 ``Enabling Tool Use and
+Planning in Agents'', Questions, Question~2, printed p.~135 [PDF p.~160]; answer given in the book (same page).}
+
+Explain the difference between traditional planning algorithms (such as STRIPS) and modern LLM-based planning. Why
+are traditional algorithms less practical for LLM agents?
+\resolespaco
+
+\begin{sol}
+\passo{STRIPS-style planning}{States are sets of ground atoms, actions have explicit preconditions and add/delete
+effects (Question~6), and a search algorithm returns a plan that is provably valid \emph{for the model}; it is
+complete and sound, but someone must write the domain model, and states not expressible in it do not exist for the
+planner.}
+\passo{LLM planning}{The model writes the plan in natural language (or as a to-do list or a plan file), drawing on
+knowledge of how such tasks usually go; preconditions and effects are implicit. Nothing guarantees validity, so the
+plan is checked by acting: each step is followed by an observation (test output, compiler error) and the plan is
+revised (AIMA ch~11's execution monitoring and replanning).}
+\passo{why STRIPS is less practical here}{A codebase has no hand-written action model: ``edit function $f$'' has
+effects nobody has formalized, the state space (all possible file contents) is open-ended, and goals arrive as
+prose. Writing a PDDL domain per repository costs more than the task. The trade: LLM plans are cheap and flexible
+but unverified, hence the verify-after-each-step loop and tests as the goal test.}
+\passo{comparison with the book}{The book's answer (STRIPS needs explicit states and predefined actions; LLM
+planning handles ambiguous states in natural language) is correct but omits the price: LLM plans carry no validity
+guarantee, which is why agents need external checks.}
+\resposta{STRIPS searches an explicit, hand-written action model and returns plans valid for that model; LLM
+agents write informal plans from learned knowledge and validate them by execution. Formal planners need a domain
+model that does not exist for open-ended code tasks, so they are impractical there.}
+\refbib{AIMA ch~10--11; Biswas ch~5; \texttt{rules/03\_coding-agent-anatomy.md}, ``Planning (AIMA ch 3, 10--11)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Workflow or agent?}
+\origem{original exercise on choosing the lowest sufficient tier, built on \texttt{rules/03\_coding-agent-anatomy.md}
+``Workflows vs agents'' and the deck slide ``Workflows vs agents'' (\textit{Building effective agents}).}
+
+For each task choose single call, prompt chaining, routing, parallelization, orchestrator--workers,
+evaluator--optimizer, or an autonomous agent; justify in one or two sentences.
+(a) Translate 200 docstrings from Portuguese to English. (b) Classify incoming issues as bug / feature / question and
+send each to a different prompt. (c) Generate a SQL migration, then check it against the schema and retry until it
+applies cleanly. (d) Fix ``the app crashes on startup on Windows only'' in an unfamiliar repository. (e) Summarize one
+500-line log.
+\resolespaco
+
+\begin{sol}
+\passo{(a) parallelization}{Independent, identical subtasks with a known shape: fan out one call per file (or batch),
+then gather. No step depends on another, so an agent's planning adds only cost.}
+\passo{(b) routing}{A classifier call picks the downstream prompt; specialized prompts beat one prompt that tries to
+handle all three.}
+\passo{(c) evaluator--optimizer}{Generate, then a checker (here a real one: apply the migration to a scratch
+database) returns feedback, loop with a cap. Control flow is fixed by code.}
+\passo{(d) autonomous agent}{The steps are not predictable: the agent must explore, form hypotheses, run the program,
+read output and iterate. Give it a step budget and a reproduction test as the goal.}
+\passo{(e) single call}{One input, one output; anything more is overhead.}
+\resposta{(a) parallelization; (b) routing; (c) evaluator--optimizer; (d) agent; (e) single call. Rule: use an agent
+only when you cannot write the control flow in advance.}
+\refbib{Anthropic, \textit{Building effective agents}; \texttt{rules/03\_coding-agent-anatomy.md}, ``Workflows vs agents''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Write the agent loop with its stop conditions.}
+\origem{original exercise on the agent loop and its budgets, built on \texttt{rules/03\_coding-agent-anatomy.md}
+``The loop'', ``Code patterns'' and the deck slides ``The agent loop'' and ``Stopping, budgets and failure handling''.}
+
+Write, in Python, a function \texttt{agent(model, task, allow, max\_steps, max\_repeats)} that runs the loop
+model $\to$ tool calls $\to$ results with one tool, \texttt{bash}. The model is any callable taking the message list
+and returning \texttt{\{"text": ..., "tool\_calls": [\{"id": ..., "cmd": ...\}]\}}, so the loop can be tested without
+an API. Requirements: (1) stop when the model makes no tool call; (2) stop after \texttt{max\_steps} model calls;
+(3) stop if the same command is issued more than \texttt{max\_repeats} times; (4) a permission predicate
+\texttt{allow(cmd)} gates every command and a denied command returns an actionable message; (5) tool output is
+truncated to its last 2000 characters with a marker saying so. Test each requirement with a scripted fake model.
+\resolespaco
+
+\begin{sol}
+\passo{design}{The harness owns the loop and every budget; the model only proposes. Each stop returns a status
+string so the caller knows \emph{why} the run ended (success is decided later by tests, not by the model's text).}
+\passo{code (from \texttt{Listas/check/L03/agent\_loop.py})}{}
+\begin{lstlisting}[language=Python]
+MAX_OUT = 2000          # characters of tool output returned to the model
+
+def run_bash(cmd: str, allow) -> str:
+    """Run cmd if the permission gate `allow(cmd)` says yes; return exit code + tail of output."""
+    if not allow(cmd):
+        return "DENIED by policy. Propose a different command."
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
+    out = r.stdout + r.stderr
+    if len(out) > MAX_OUT:
+        out = f"[truncated: showing last {MAX_OUT} of {len(out)} chars]\n" + out[-MAX_OUT:]
+    return f"exit={r.returncode}\n{out}"
+
+def agent(model, task: str, allow, max_steps: int = 10, max_repeats: int = 3):
+    msgs = [{"role": "user", "content": task}]
+    seen = {}
+    for _ in range(max_steps):
+        reply = model(msgs)
+        msgs.append({"role": "assistant", "content": reply})
+        if not reply["tool_calls"]:
+            return "done", reply["text"], msgs
+        results = []
+        for call in reply["tool_calls"]:
+            seen[call["cmd"]] = seen.get(call["cmd"], 0) + 1
+            if seen[call["cmd"]] > max_repeats:
+                return "stopped: same command repeated", call["cmd"], msgs
+            results.append({"tool_use_id": call["id"], "content": run_bash(call["cmd"], allow)})
+        msgs.append({"role": "user", "content": results})
+    return "stopped: step budget exhausted", "", msgs
+\end{lstlisting}
+\passo{tests (run)}{The file's \texttt{\_\_main\_\_} block drives five scripted runs: a normal run returns
+\texttt{"done"} with the tool result \texttt{exit=0\textbackslash n42}; a 50,000-character output comes back as
+``\texttt{[truncated: showing last 2000 of 50001 chars]}'' plus the tail; a model repeating a failing command stops
+with \texttt{"stopped: same command repeated"} after three executions; distinct commands forever stop at the step
+budget; \texttt{rm -rf build} is denied with an actionable message and never runs. Observed output:
+\texttt{agent\_loop: all assertions passed}.}
+\resposta{The loop above; stop conditions: no tool call, step budget, repeated command; gating by \texttt{allow};
+truncated, labelled output.}
+\refbib{\texttt{rules/03\_coding-agent-anatomy.md}, ``The loop'', ``Common pitfalls''; \texttt{rules/agents.md} \#4; \texttt{Listas/check/L03/agent\_loop.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{An exact-match edit tool.}
+\origem{original exercise on tool design for file editing, built on \texttt{rules/03\_coding-agent-anatomy.md}
+``Core tools'' and ``Agent--computer interface (SWE-agent)''.}
+
+(a) Why does \texttt{edit(path, old, new)} with an exact, unique \texttt{old} beat \texttt{write(path, content)} for
+changing an existing file? (b) Implement \texttt{edit} in Python so that every misuse returns an error message the
+model can act on (missing file, \texttt{old} not found, \texttt{old} not unique, no-op) and nothing is written on
+error. (c) Show the result of replacing \texttt{"    return a - b\textbackslash n"} in a file that contains both
+\texttt{add} and \texttt{sub} with that body.
+\resolespaco
+
+\begin{sol}
+\passo{(a)}{\texttt{write} makes the model regenerate the whole file: output tokens (slow, costly) and silent damage
+anywhere it misremembers a line. \texttt{edit} sends only the changed lines, its diff is small and reviewable, and
+it \emph{fails loudly} when the model's picture of the file is wrong (stale read, hallucinated line), instead of
+overwriting.}
+\passo{(b) code (from \texttt{Listas/check/L03/edit\_tool.py})}{}
+\begin{lstlisting}[language=Python]
+def edit(path: str, old: str, new: str) -> str:
+    p = pathlib.Path(path)
+    if not p.is_file():
+        return f"ERROR: {path} does not exist. Use write() to create a file, or list the directory first."
+    if old == new:
+        return "ERROR: old and new are identical; nothing to change."
+    text = p.read_text(encoding="utf-8")
+    n = text.count(old)
+    if n == 0:
+        return (f"ERROR: old text not found in {path}. Read the file again (it may have changed) and copy "
+                "the text exactly, including indentation.")
+    if n > 1:
+        lines = [i + 1 for i, l in enumerate(text.splitlines()) if old.splitlines()[0] in l]
+        return (f"ERROR: old text occurs {n} times in {path} (lines {lines}). Include more surrounding "
+                "lines so it is unique.")
+    p.write_text(text.replace(old, new, 1), encoding="utf-8")
+    line = text[: text.index(old)].count("\n") + 1
+    return f"OK: replaced 1 occurrence at line {line} of {path}."
+\end{lstlisting}
+\passo{(c)}{The body occurs twice, so the tool returns ``\texttt{ERROR: old text occurs 2 times in \dots{} (lines
+[2, 5]). Include more surrounding lines so it is unique.}'' and the file is unchanged; including the line
+\texttt{def add(a, b):} makes the match unique and the edit succeeds at line~1. All cases are asserted in the file's
+self-test (observed: \texttt{edit\_tool: all assertions passed}).}
+\resposta{(a) small, verifiable diffs that fail loudly on a wrong mental model; (b) the function above; (c) a
+``not unique'' error naming both lines, no change written.}
+\refbib{\texttt{rules/03\_coding-agent-anatomy.md}, ``Core tools''; Yang et al., SWE-agent (2024); \texttt{Listas/check/L03/edit\_tool.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q11
+\questao{Critique an agent transcript.}
+\origem{original exercise on agent failure handling, built on \texttt{rules/03\_coding-agent-anatomy.md} ``Common
+pitfalls'' and the deck slide ``Stopping, budgets and failure handling''.}
+
+An agent with a bash tool and no other tools was asked to fix a failing test. Its transcript, abridged:
+\begin{lstlisting}
+[1] bash: cat src/billing.py            -> 3,900 lines printed
+[2] bash: pytest                        -> 1,214 lines; 1 failed: test_vat_rounding
+[3] bash: sed -i 's/round(x, 2)/round(x + 0.005, 2)/' src/billing.py   -> exit 0
+[4] bash: pytest                        -> 1,214 lines; 3 failed
+[5] bash: pytest                        -> 1,214 lines; 3 failed
+[6] bash: git checkout -- tests/        -> exit 0
+[7] assistant: "I have fixed the VAT rounding issue. All good."
+\end{lstlisting}
+List at least six problems (harness and agent behaviour), and for each the control that prevents it.
+\resolespaco
+
+\begin{sol}
+\passo{reading}{[1] Unbounded \texttt{cat} of 3,900 lines floods the context. Control: a read tool with offset/limit
+and a search tool; truncate tool output.}
+\passo{test output}{[2],[4],[5] full \texttt{pytest} output each time. Control: \texttt{pytest -x -q} and
+truncated results; the harness should return the tail plus a ``truncated'' marker.}
+\passo{editing}{[3] a regex \texttt{sed} applied to every \texttt{round(x, 2)} in the file, a blind global edit. Control:
+an exact-match \texttt{edit} tool (Question~10) that fails if the pattern is not unique; read the code first.}
+\passo{looping}{[5] repeats [4] with no change in between. Control: repeated-call guard and a step budget
+(Question~9).}
+\passo{destructive command}{[6] \texttt{git checkout -- tests/} discards changes under \texttt{tests/}, a
+destructive git command not needed for the task (and a move towards editing the tests). Control: deny-list for
+destructive git and for writes under \texttt{tests/} in settings or a PreToolUse hook.}
+\passo{self-judged success}{[7] claims success while the last run had 3 failures. Control: the harness, not the
+model, decides success: run the suite after the final turn (a Stop hook) and report the observed result.}
+\resposta{Unbounded reads and outputs; blind global regex edit; repeated identical command; destructive git;
+success claimed against the evidence; plus no plan or hypothesis before editing. Controls as listed.}
+\refbib{\texttt{rules/03\_coding-agent-anatomy.md}, ``Common pitfalls''; \texttt{rules/agents.md} \#1--\#6.}
+\end{sol}
+
+\end{document}

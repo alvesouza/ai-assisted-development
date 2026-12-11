@@ -1,0 +1,602 @@
+% =============================================================================
+% L13 --- Delivery, operations and measuring the impact of AI: exercise list with answer key (one source, two PDFs).
+%
+% Build (from Listas/, each command twice):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L13-delivery-impact.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L13-delivery-impact-gabarito "\def\buildkey{}\input{lista-L13-delivery-impact.tex}"
+% Check: pdffonts on both PDFs -> Type 1 + uni=yes only.
+% Numbers: python Listas/check/L13-check.py ; programs: Listas/check/L13/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L13 --- Delivery, operations and measuring the impact of AI}
+\newcommand{\espacoresol}{4cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L13\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+\newcommand{\bloco}[3]{\bigskip\noindent
+  {\large\bfseries\color{blue!55!black}Block #1 --- #2}\hfill\textit{(#3)}\par
+  \noindent\rule{\linewidth}{0.3pt}\smallskip}
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\medskip\needspace{5\baselineskip}\noindent
+  \textbf{Question \thequestao.}~#1\par}
+\newcommand{\fonte}[1]{\par\noindent{\small\textit{Source:} #1}\par\smallskip}
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+\newcommand{\passo}[2]{\par\smallskip\noindent\textbf{Step --- #1.}~#2}
+\newcommand{\intuicao}[1]{\par\smallskip\noindent\textit{Intuition.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}}
+
+% ====================== CODE ======================
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,rulecolor=\color{black!30},xleftmargin=0.5em,xrightmargin=0.5em,
+  showstringspaces=false,upquote=true}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,required,sealed,interface,
+  async,await,readonly,decimal,namespace,using,get,set}}
+
+% =============================================================================
+\begin{document}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}\sloppy
+
+{\footnotesize\noindent\textbf{Instructions.} Ten questions on Class 13 (\texttt{rules/13\_delivery-impact.md},
+deck \texttt{Aula/class-13/class-13-delivery-impact.tex}). \textbf{All ten are original exercises}, each
+marked \emph{Origin}: none of the books in this unit's scope --- Humble \& Farley, \emph{Continuous
+Delivery}; Forsgren, Humble \& Kim, \emph{Accelerate}; Kleppmann, \emph{Designing Data-Intensive
+Applications}; Bell et al., \emph{Agile Application Security} --- has exercises. Each origin line names the
+rule-file section, deck slide and book pages the exercise is built on. Every number in the solutions is
+reproduced by \texttt{Listas/check/L13-check.py}, which also runs the programs of Questions 3 and 5
+(\texttt{Listas/check/L13/dora.py}, \texttt{Listas/check/L13/protected\_paths.py}). Difficulty: Questions 1,
+4 and 9 basic; 3, 5, 8 and 10 medium; 2, 6 and 7 hard. Show your steps.\par}
+
+% =============================================================================
+\bloco{1}{The pipeline as the gate}{Questions 1--6}
+
+% ---------------------------------------------------------------- Q1
+\questao{What belongs in the commit stage?}
+\origem{original exercise on the commit stage, built on \texttt{rules/13\_delivery-impact.md} (``The
+deployment pipeline'', ``Gates for agent PRs''), deck slide ``A deployment pipeline with AI-specific
+gates'', and Humble \& Farley, \textit{Continuous Delivery}, ch.~3, printed p.~61 [PDF p.~95] (build
+time) and ch.~7.}
+A team that merges many agent PRs lists its candidate checks with their run times on one runner:
+\begin{center}\small
+\begin{tabular}{lr@{\qquad}lr}
+\toprule
+Check & min & Check & min\\
+\midrule
+Compile, warnings as errors & 1.5 & Integration tests (database container) & 9\\
+Unit tests & 3.0 & Full LLM eval suite (40 tasks $\times$ 3 trials) & 25\\
+Format, lint, type check & 0.5 & UI acceptance tests & 35\\
+SAST on the diff & 1.0 & Capacity test & 60\\
+Secret scan & 0.3 & & \\
+SCA (dependency advisories) & 0.7 & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[label=(\alph*)]
+\item Which checks go into the commit stage, and which into later stages? Use \emph{Continuous
+Delivery}'s guidance on how long the commit build may take.
+\item How long does your commit stage take run sequentially? And with the checks that do not need the
+compiled binary run in parallel jobs (unit tests need it)?
+\item Why does this stage matter more when most PRs come from agents?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) split}{CD ch.~3 (p.~61): ``ten minutes is about the limit, five minutes is better, and about
+ninety seconds is ideal''. Commit stage: compile, unit tests, lint/type check, SAST, secret scan, SCA ---
+all fast and all able to reject a change on their own. Acceptance stage: integration tests and the full
+eval suite; later stages: UI acceptance and capacity tests. An LLM-facing change can run a small smoke eval
+in the commit stage and the full suite (with error bars, Class 11) in the acceptance stage.}
+\passo{(b) time}{Sequential: $1.5+3.0+0.5+1.0+0.3+0.7=7.0$ min, inside the ten-minute limit. Parallel:
+the critical path is compile then unit tests, $1.5+3.0=4.5$ min; the other jobs (0.5, 1.0, 0.3, 0.7 min)
+finish earlier. So 4.5 min, under the ``five minutes is better'' mark.}
+\passo{(c) agents}{Agents iterate against the commit stage: a fast, strict stage gives them feedback they
+can act on in the same run, and the pipeline is the one reviewer that never tires --- a check that is not
+in CI will eventually be violated by generated code.}
+\par\textbf{Answer.} Commit stage: compile, unit tests, lint, SAST, secrets, SCA (7.0 min sequential, 4.5
+min parallel); integration, full evals, UI and capacity tests run later.
+\refbib{CD ch.~3, p.~61; ch.~5 and 7; \texttt{rules/13\_delivery-impact.md}, ``The deployment pipeline''.
+Checked by \texttt{Listas/check/L13-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Ordering the gates of an agent PR.}
+\origem{original exercise on the gate stack for agent PRs, built on \texttt{rules/13\_delivery-impact.md}
+(``Gates for agent PRs (stack from cheap to expensive)'') and deck slide ``A deployment pipeline with
+AI-specific gates''.}
+An agent PR passes through five gates; the pipeline stops at the first rejection. Costs are in minutes
+(runner time, token cost converted to minutes, or reviewer time); rejection probabilities are measured on
+past agent PRs and assumed independent.
+\begin{center}\small
+\begin{tabular}{llrr}
+\toprule
+Gate & Content & Cost $c_i$ & Reject prob.\ $r_i$\\
+\midrule
+G1 & format, lint, type check & 1 & 0.20\\
+G2 & unit and integration tests & 8 & 0.25\\
+G3 & SAST, SCA, secret scan & 3 & 0.05\\
+G4 & eval suite & 20 & 0.10\\
+G5 & human review & 30 & 0.15\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[label=(\alph*)]
+\item Expected cost per PR of the order G5, G4, G2, G3, G1 (``review first, CI later'').
+\item Human review must stay last. Which order of G1--G4 minimizes the expected cost? Prove the ordering
+rule with an exchange argument and give the expected cost.
+\item What share of agent PRs reaches the human, and how many reviewer minutes per PR does that cost
+compared with order (a)?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $c_i$: cost of gate $i$; $r_i$: probability it rejects; $q_i=1-r_i$. A gate is run only if all earlier
+gates passed, so for order $(g_1,\dots,g_5)$: $E[C]=c_{g_1}+q_{g_1}c_{g_2}+q_{g_1}q_{g_2}c_{g_3}+\dots$
+\end{notacao}
+\passo{(a)}{$E=30+0.85(20)+0.85(0.9)(8)+0.85(0.9)(0.75)(3)+0.85(0.9)(0.75)(0.95)(1)
+=30+17+6.12+1.72125+0.5450625=55.3863$ min.}
+\passo{(b) exchange argument}{Take two adjacent gates $a,b$ reached with probability $R$. Order $a,b$ costs
+$R(c_a+q_ac_b)$; order $b,a$ costs $R(c_b+q_bc_a)$; everything after them is reached with probability
+$Rq_aq_b$ either way. So $a$ first is cheaper iff $c_a+q_ac_b<c_b+q_bc_a \iff c_a r_b < c_b r_a \iff
+c_a/r_a<c_b/r_b$. Sorting by $c_i/r_i$ ascending is therefore optimal. Ratios: G1 $1/0.20=5$, G2
+$8/0.25=32$, G3 $3/0.05=60$, G4 $20/0.10=200$. Order G1, G2, G3, G4, then G5:
+$E=1+0.8(8)+0.8(0.75)(3)+0.8(0.75)(0.95)(20)+0.8(0.75)(0.95)(0.9)(30)=1+6.4+1.8+11.4+15.39=35.99$ min.
+A brute force over the 24 orders of G1--G4 gives the same order.}
+\passo{(c) reviewer load}{Share reaching review: $0.8\times0.75\times0.95\times0.9=0.513$; reviewer time
+$0.513\times30=15.39$ min per PR against 30 min in order (a): the cheap machine gates halve the human load,
+and the reviewer sees only PRs that already build, pass tests, scans and evals.}
+\par\textbf{Answer.} (a) 55.39 min; (b) G1, G2, G3, G4, G5 (sort by $c_i/r_i$), 35.99 min; (c) 51.3\% reach
+review, 15.39 reviewer minutes per PR instead of 30.
+\refbib{\texttt{rules/13\_delivery-impact.md}, ``Gates for agent PRs''. Checked (formula and brute force) by
+\texttt{Listas/check/L13-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{DORA metrics from a deploy log.}
+\origem{original exercise on the DORA metrics, built on \texttt{rules/13\_delivery-impact.md} (``DORA
+metrics'', code pattern ``Lead time and change failure rate from a PR log''), deck slides ``DORA's software
+delivery metrics'' and ``Worked code: computing the metrics from deploy records'', and Forsgren, Humble \&
+Kim, \textit{Accelerate}, ch.~2, PDF pp.~47--50.}
+Production deployments over two weeks (2026-11-02 to 2026-11-15); each deployment carries one change. A
+failed deployment needed immediate intervention; \emph{restored} is when service was back.
+\begin{center}\small
+\begin{tabular}{llllcl}
+\toprule
+Id & Origin & First commit & Deployed & Failed & Restored\\
+\midrule
+D1 & human & 11-02 09:00 & 11-02 15:00 & 0 & \\
+D2 & agent & 11-02 10:00 & 11-03 10:00 & 1 & 11-03 11:30\\
+D3 & human & 11-03 08:00 & 11-03 12:00 & 0 & \\
+D4 & agent & 11-04 09:00 & 11-04 13:00 & 0 & \\
+D5 & agent & 11-05 14:00 & 11-06 10:00 & 0 & \\
+D6 & human & 11-06 09:00 & 11-09 09:00 & 1 & 11-09 13:00\\
+D7 & agent & 11-09 10:00 & 11-09 12:00 & 1 & 11-09 12:30\\
+D8 & human & 11-10 09:00 & 11-10 17:00 & 0 & \\
+D9 & agent & 11-11 09:00 & 11-12 09:00 & 0 & \\
+D10 & agent & 11-12 13:00 & 11-13 09:00 & 0 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[label=(\alph*)]
+\item Compute deployment frequency (per week), median lead time for changes (hours), change fail rate and
+median time to restore service (hours), for all deployments and separately for agent and human changes.
+Say which metrics are throughput and which stability.
+\item A manager concludes ``human changes are safer and faster''. What do you answer?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item Lead time = deployed $-$ first commit (Accelerate: ``from code committed to code successfully running
+in production''); restore time = restored $-$ deployed, failed deployments only.
+\end{notacao}
+\passo{1 --- lead times (h)}{D1 6, D2 24, D3 4, D4 4, D5 20, D6 72, D7 2, D8 8, D9 24, D10 20.
+All sorted: 2, 4, 4, 6, 8, 20, 20, 24, 24, 72; median $=(8+20)/2=14$ h. Agent: 2, 4, 20, 20, 24, 24, median
+$(20+20)/2=20$ h. Human: 4, 6, 8, 72, median $(6+8)/2=7$ h.}
+\passo{2 --- the other metrics}{Frequency: $10/2=5$ per week (agent 3, human 2). Change fail rate: $3/10=0.30$
+(agent $2/6=0.333$, human $1/4=0.25$). Restore times: D2 1.5 h, D6 4 h, D7 0.5 h; median 1.5 h (agent:
+median of 1.5 and 0.5 $=1.0$ h; human 4 h). Throughput: deployment frequency and lead time; stability:
+change fail rate and time to restore.}
+\passo{3 --- program (observed output)}{\texttt{Listas/check/L13/dora.py} (pandas) printed
+\texttt{all: n 10, 5.0/week, 14.0 h, 0.3000, 1.5 h}; \texttt{agent: 6, 3.0, 20.0, 0.3333, 1.0};
+\texttt{human: 4, 2.0, 7.0, 0.2500, 4.0}.}
+\passo{(b) reply}{Six and four deployments cannot support the claim: one more failure moves a change fail
+rate by 17--25 points, and the human median lead time hides a 72-hour outlier. The agent group also restores
+faster. The two groups are not matched on task type or size (Question 7). Collect more weeks, report counts,
+put bootstrap intervals on the differences (Class 11), and compare within comparable changes.}
+\par\textbf{Answer.} All: 5/week, 14 h, 0.30, 1.5 h. Agent: 3/week, 20 h, 0.333, 1.0 h. Human: 2/week, 7 h,
+0.25, 4 h. The sample is too small and unmatched for the manager's conclusion.
+\refbib{Accelerate ch.~2, PDF pp.~47--50; \texttt{rules/13\_delivery-impact.md}, ``DORA metrics''. Checked by
+\texttt{Listas/check/L13-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Error budget for a release.}
+\origem{original exercise on SLOs and error budgets, built on \texttt{rules/13\_delivery-impact.md}
+(``Operations'': SLIs, SLOs and error budgets, Google SRE book) and deck slide ``Observability and AI-assisted
+incident response''.}
+\begin{enumerate}[label=(\alph*)]
+\item A service has an availability SLO of 99.9\% over a 30-day window. How many minutes of unavailability
+does the budget allow? Two incidents this window lasted 12 and 25 minutes. What is left, in minutes and as a
+share of the budget?
+\item A second service has a request-based SLO: 99.95\% of requests succeed over 30 days, with 50 million
+requests per window spread evenly. A new agent-written version raises the error rate to 2\% until someone
+notices after 2 hours. How many failed requests does this cost if released to everyone, and if released as
+a 5\% canary? What share of the budget is each?
+\item Given (a), what should the team do with the large agent-written refactoring queued for release?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a)}{$30\times24\times60=43{,}200$ min; budget $=0.001\times43{,}200=43.2$ min. Used $12+25=37$ min;
+left $6.2$ min $=6.2/43.2=14.35\%$ of the budget.}
+\passo{(b)}{Allowed failures: $0.0005\times50{,}000{,}000=25{,}000$. Requests per hour:
+$50{,}000{,}000/720=69{,}444.4$. Full release: $69{,}444.4\times2\times0.02=2{,}777.8$ failed requests
+$=11.1\%$ of the budget. Canary at 5\%: $0.05\times69{,}444.4\times2\times0.02=138.9$ $=0.56\%$ of the
+budget (ignoring the excess over the baseline error rate in both cases).}
+\passo{(c)}{With 14\% of the budget left, risky changes should wait or ship behind a flag and a canary with
+automatic rollback; SRE practice is to slow or freeze feature releases when the budget is exhausted and to
+spend effort on reliability. The budget, not the author (agent or human), decides how much risk a release may
+take.}
+\par\textbf{Answer.} (a) 43.2 min; 6.2 min (14.35\%) left. (b) 2{,}777.8 failures (11.1\%) vs 138.9 (0.56\%).
+(c) Release behind a flag/canary or wait for the next window.
+\refbib{\texttt{rules/13\_delivery-impact.md}, ``Operations''; Google SRE book,
+\url{https://sre.google/sre-book/introduction/}; CD ch.~10 (canary releasing, printed p.~263 [PDF p.~297]).
+Checked by \texttt{Listas/check/L13-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{A protected-path checker that does not leak.}
+\origem{original exercise on scope limits for agent PRs, built on \texttt{rules/13\_delivery-impact.md}
+(``Gates for agent PRs'' item 5, code pattern ``Flag PRs that touch tests or protected paths'').}
+The rule file's checker flags a changed file if
+\texttt{f.startswith((".github/", "tests/", "migrations/"))}, reading \texttt{git diff -{}-name-only}.
+\begin{enumerate}[label=(\alph*)]
+\item For the \texttt{git diff -{}-name-status} output below, which files does that checker flag, and which
+protected changes does it miss?
+\begin{lstlisting}
+M	src/orders/service.py
+M	tests/test_orders.py
+D	tests/test_refunds.py
+A	.github/workflows/agent.yml
+M	src/orders/tests/test_tax.py
+R100	migrations/0007_add_index.sql	db/0007_add_index.sql
+M	docs/README.md
+\end{lstlisting}
+\item Write a Python version that reads \texttt{-{}-name-status}, checks both sides of a rename, treats a
+\texttt{tests}/\texttt{test} directory at any depth (or a \texttt{test\_*} file) as a test, reports deleted
+tests separately, and exits 1 when a human is needed. Run it on the sample.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) naive checker}{With \texttt{-{}-name-only} a rename shows only the new path. Flagged:
+\texttt{tests/test\_orders.py}, \texttt{tests/test\_refunds.py}, \texttt{.github/workflows/agent.yml}.
+Missed: \texttt{src/orders/tests/test\_tax.py} (nested test directory) and the migration moved out of
+\texttt{migrations/} (the old path is never checked) --- an agent can ``escape'' the gate by renaming.
+It also cannot tell an edited test from a deleted one.}
+\passo{(b) program}{\texttt{Listas/check/L13/protected\_paths.py}:}
+\begin{lstlisting}[language=Python]
+import sys
+from pathlib import PurePosixPath
+
+PROTECTED_TOP = {".github", "migrations"}
+TEST_DIRS = {"tests", "test"}
+
+def is_test(path: str) -> bool:
+    p = PurePosixPath(path)
+    return any(part in TEST_DIRS for part in p.parts[:-1]) or p.name.startswith("test_")
+
+def reasons(name_status: str) -> list[str]:
+    out = []
+    for line in name_status.splitlines():
+        if not line.strip():
+            continue
+        status, *paths = line.split("\t")
+        for path in paths:                    # both sides of a rename
+            if PurePosixPath(path).parts[0] in PROTECTED_TOP:
+                out.append(f"protected path: {path}")
+            elif is_test(path):
+                kind = "deleted test" if status == "D" else "test changed"
+                out.append(f"{kind}: {path}")
+    return out
+
+if __name__ == "__main__":
+    found = reasons(sys.stdin.read())
+    print("Needs human review:" if found else "No protected changes.", *found, sep="\n  ")
+    sys.exit(1 if found else 0)
+\end{lstlisting}
+\noindent (The file in \texttt{Listas/check/L13/} also embeds the sample and asserts the result.) Observed
+output on the sample, exit code 1:
+\begin{lstlisting}
+Needs human review:
+  test changed: tests/test_orders.py
+  deleted test: tests/test_refunds.py
+  protected path: .github/workflows/agent.yml
+  test changed: src/orders/tests/test_tax.py
+  protected path: migrations/0007_add_index.sql
+\end{lstlisting}
+\noindent In CI: \texttt{git diff -{}-name-status origin/main...HEAD | python protected\_paths.py -}. The
+checker itself must live in a path the agent cannot change in the same PR (Question 6).
+\par\textbf{Answer.} (a) The naive checker flags 3 files and misses the nested test and the renamed migration.
+(b) The program flags all 5 protected changes and exits 1.
+\refbib{\texttt{rules/13\_delivery-impact.md}, ``Gates for agent PRs'' and pitfall ``A pipeline that agents can
+modify in the same PR''. Run by \texttt{Listas/check/L13-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Review a headless-agent workflow.}
+\origem{original exercise on headless agents in CI, built on \texttt{rules/13\_delivery-impact.md}
+(``Headless agents and issue-to-PR'', pitfalls on tokens and self-modifying pipelines), deck slides
+``Headless agents in CI'', ``Issue-to-PR pipeline'' and ``Sketch: GitHub Actions workflow'', and Bell et al.,
+\textit{Agile Application Security}, ch.~13 (securing the build and deployment chain).}
+List every problem in this workflow (at least seven), say what can go wrong for each, and give a corrected
+version.
+\begin{lstlisting}
+name: agent-fix
+on:
+  issue_comment:
+    types: [created]
+permissions: write-all
+jobs:
+  agent:
+    if: contains(github.event.comment.body, '/agent')
+    runs-on: self-hosted
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          claude -p "Do what this comment asks: ${{ github.event.comment.body }}" \
+            --allowedTools "Bash,Edit,Read,WebFetch" --dangerously-skip-permissions
+      - run: git push origin HEAD:main
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- trigger}{Anyone who can comment (on a public repo, anyone) starts a privileged agent; nothing
+checks \texttt{author\_association} or a maintainer-only label. Fix: trigger on a label that only maintainers
+can apply, or check the commenter's association.}
+\passo{2 --- script injection}{\texttt{\$\{\{ github.event.comment.body \}\}} is pasted into the shell script
+before it runs: a comment containing \texttt{"; curl ...} executes in the runner. Fix: pass untrusted text
+through an environment variable or a file, never inline.}
+\passo{3 --- prompt injection}{The comment \emph{is} the instruction (``do what this comment asks''): the agent
+obeys an attacker. Fix: a fixed task (``fix issue \#N, keep the diff small, add a test'') with the issue text
+as data.}
+\passo{4 --- token scope}{\texttt{permissions: write-all} gives the job token every write scope. Fix:
+\texttt{contents: write}, \texttt{pull-requests: write} only.}
+\passo{5 --- secrets}{\texttt{PROD\_DB\_URL} puts production credentials in the agent's environment: private
+data + untrusted input + network (\texttt{WebFetch}) is the lethal trifecta. Fix: no production secrets in the
+job; the API key only.}
+\passo{6 --- tools and approvals}{Unrestricted \texttt{Bash} and \texttt{WebFetch} plus
+\texttt{-{}-dangerously-skip-permissions}, with no \texttt{-{}-max-turns}: arbitrary commands and exfiltration, no
+bound on cost. Fix: \texttt{-{}-allowedTools "Read,Edit,Bash(pytest:*)"}, \texttt{-{}-max-turns 20}, no web tool.}
+\passo{7 --- runner}{A persistent self-hosted runner keeps state between jobs: a compromised run can plant
+code for the next one. Fix: an ephemeral hosted runner.}
+\passo{8 --- direct push to main}{Bypasses PR, CI gates and human review; the agent effectively merges its
+own work, including edits to \texttt{.github/workflows}. Fix: push a branch, open a PR, branch protection
+requires CI and a human approval, CODEOWNERS on \texttt{.github/**}.}
+\passo{9 --- corrected version}{}
+\begin{lstlisting}
+name: agent-fix
+on:
+  issues:
+    types: [labeled]
+permissions: { contents: write, pull-requests: write }
+jobs:
+  agent:
+    if: github.event.label.name == 'agent'       # only maintainers can label
+    runs-on: ubuntu-latest                        # ephemeral
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git switch -c "agent/issue-$ISSUE"
+          claude -p "Fix issue #$ISSUE. Keep the diff small; add a test. Do not edit .github/ or tests/golden/." \
+            --allowedTools "Read,Edit,Bash(pytest:*)" --max-turns 20
+        env:
+          ISSUE: ${{ github.event.issue.number }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - run: |
+          git add -A && git commit -m "Agent fix for #$ISSUE" && git push origin HEAD
+          gh pr create --fill --label agent-pr
+        env:
+          ISSUE: ${{ github.event.issue.number }}
+          GH_TOKEN: ${{ github.token }}
+\end{lstlisting}
+\noindent Branch protection on \texttt{main} (required checks, one human approval, CODEOWNERS for
+\texttt{.github/**}) does the enforcing; the prompt only states intent.
+\par\textbf{Answer.} Open trigger, shell injection, prompt injection, \texttt{write-all}, production secret
+(trifecta), unbounded tools with permissions skipped, persistent runner, direct push to main; fix as above.
+\refbib{\texttt{rules/13\_delivery-impact.md}, ``Headless agents and issue-to-PR'' and pitfalls; deck ``Headless
+agents in CI'' and its pitfall box; Class 10 (lethal trifecta).}
+\end{sol}
+
+% =============================================================================
+\needspace{10\baselineskip}\bloco{2}{Operating and measuring}{Questions 7--10}
+
+% ---------------------------------------------------------------- Q7
+\questao{Agent PRs vs human PRs: a fair comparison.}
+\origem{original exercise on comparing agent and human changes, built on \texttt{rules/13\_delivery-impact.md}
+(pitfall ``Comparing agent PRs and human PRs without matching task type and size'', self-check question 6) and
+deck slide ``Measuring your own impact''.}
+Two weeks of deployments, split by origin and by diff size (small: at most 50 changed lines):
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{Agent} & \multicolumn{2}{c}{Human}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Size & deploys & failed & deploys & failed\\
+\midrule
+Small & 40 & 4 & 20 & 1\\
+Large & 10 & 4 & 40 & 12\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[label=(\alph*)]
+\item Compute the change fail rate of each origin overall and within each size class. What happened?
+\item Standardize both origins to the combined size mix (60 small, 50 large) and compare.
+\item Design a two-week comparison that would support a causal claim.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a)}{Overall: agent $8/50=0.16$, human $13/60=0.2167$ --- agents look safer. Within sizes: small,
+agent $4/40=0.10$ vs human $1/20=0.05$; large, agent $4/10=0.40$ vs human $12/40=0.30$ --- agents are worse in
+both. This is Simpson's paradox: 80\% of agent deployments are small (low-risk) and only 33\% of human ones,
+so the overall rates compare different mixes of work.}
+\passo{(b)}{Weights $60/110$ and $50/110$. Agent: $(60\times0.10+50\times0.40)/110=26/110=0.2364$. Human:
+$(60\times0.05+50\times0.30)/110=18/110=0.1636$. On the same mix the agent change fail rate is about 7
+points higher.}
+\passo{(c) design}{Take a backlog of eligible issues, stratify by type and expected size, and randomize each
+issue to agent or human (the METR design, Class 11); same pipeline and gates for both; fix the outcome
+metrics in advance (lead time, change fail rate, rework, review time, tokens and money per merged PR);
+report counts per stratum and bootstrap intervals; never compare all agent PRs with all human PRs
+unstratified.}
+\par\textbf{Answer.} (a) Overall 0.16 vs 0.2167, but small 0.10 vs 0.05 and large 0.40 vs 0.30 (Simpson's
+paradox). (b) Standardized 0.2364 vs 0.1636. (c) Randomize within strata, same gates, pre-set metrics,
+intervals.
+\refbib{\texttt{rules/13\_delivery-impact.md}, pitfalls and self-check 6; \texttt{rules/11\_evals.md}, METR
+study and paired comparisons. Checked by \texttt{Listas/check/L13-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{What may an incident-triage agent do?}
+\origem{original exercise on agents in incident response, built on \texttt{rules/13\_delivery-impact.md}
+(``Operations'': triage with read-only access, remediation by a human or a pre-approved reversible action;
+pitfall ``Letting an incident agent run write commands in production'') and deck slide ``Observability and
+AI-assisted incident response''.}
+Classify each action as \textbf{A} (the agent may do it alone), \textbf{B} (pre-approved, reversible runbook
+step the agent may trigger, with notification) or \textbf{C} (a human must decide and execute). Justify each
+in one line.
+\begin{enumerate}[label=(\arabic*)]
+\item Query logs, metrics and traces for the affected service.
+\item Correlate the error spike with the last deployments and post a summary to the incident channel.
+\item Roll back the last deployment through the deployment pipeline.
+\item Turn off the feature flag that released a new prompt version.
+\item Scale the service from 6 to 9 replicas (autoscaling limit 12).
+\item Run an \texttt{UPDATE} on the production database to repair corrupted orders.
+\item Rotate the database credentials it suspects were leaked.
+\item Delete old log files to free disk space on a node.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{A --- read-only}{(1) and (2): reading and summarizing change nothing; this is where agents help most
+(correlating deploys with spikes, reading traces). Posting to the incident channel is communication, not
+remediation.}
+\passo{B --- reversible, pre-approved}{(3) rollback through the pipeline redeploys a known artifact and is
+undone by redeploying; (4) a flag flip is the designed off switch for a release; (5) scaling within the
+configured limit is reversible and bounded. Each runs only through the existing tooling, logged and
+announced.}
+\passo{C --- human}{(6) a data repair is irreversible and needs judgment about which records are wrong;
+(7) credential rotation can take down every client of the database and is a security decision; (8) deleting
+logs destroys evidence and is irreversible --- the agent may propose it, a human decides.}
+\par\textbf{Answer.} A: 1, 2. B: 3, 4, 5. C: 6, 7, 8. Rule: read-only alone; reversible pre-approved steps
+through the pipeline; anything irreversible or security-relevant to a human.
+\refbib{\texttt{rules/13\_delivery-impact.md}, ``Operations''; deck ``Observability and AI-assisted incident
+response''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{``70\% of our code is written by AI''.}
+\origem{original exercise on outcome vs output metrics, built on \texttt{rules/13\_delivery-impact.md}
+(``AI and delivery outcomes'', pitfall ``Measuring AI-generated lines'', self-check 5), deck slide ``Measuring
+your own impact'', and Forsgren, Humble \& Kim, \textit{Accelerate}, ch.~2, PDF pp.~45--47.}
+A director sets the objective ``raise the share of code written by AI from 30\% to 70\% this quarter''.
+\begin{enumerate}[label=(\alph*)]
+\item Give three reasons, one of them from \emph{Accelerate}'s criteria for a good performance measure, why this
+is a poor objective.
+\item Propose the measures you would track instead, and how you would split them.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) reasons}{(1) \emph{Output, not outcome}: Accelerate (p.~47) asks that a measure ``focus on outcomes
+not output'' and on a global outcome; lines are output, and Accelerate (p.~45) already rejects lines of code
+because ``we would prefer a 10-line solution to a 1,000-line solution''. (2) \emph{Goodhart's law}: the target
+is trivially gamed --- accept every suggestion, generate verbose code, let the agent rewrite files --- while
+review load, rework and failure rate grow. (3) \emph{It says nothing about delivery}: METR's RCT found
+developers slower with AI while believing they were faster, and DORA 2024 associated AI adoption with lower
+throughput and stability; a share of generated code cannot distinguish these cases.}
+\passo{(b) instead}{DORA's measures --- lead time, deployment frequency, change fail rate, time to restore,
+rework rate --- split by agent vs human changes and by change type and size (Question 7); plus review time and
+rounds per PR, revert rate, and spend (tokens and money) per merged PR. Measure the system, not individuals,
+and do not turn the measures into team targets.}
+\par\textbf{Answer.} It measures output, invites gaming and ignores delivery outcomes; track DORA metrics,
+review load and cost per merged PR, split by origin and change type.
+\refbib{Accelerate ch.~2, PDF pp.~45--47; \texttt{rules/13\_delivery-impact.md}, ``DORA metrics'', ``AI and
+delivery outcomes''; deck ``Measuring your own impact'', ``What the evidence says''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Build once, promote, and release separately.}
+\origem{original exercise on artifact promotion and release, built on \texttt{rules/13\_delivery-impact.md}
+(``The deployment pipeline'': build binaries once; ``Release (CD ch 10)''), deck slide ``Deploying and
+releasing'', and Humble \& Farley, \textit{Continuous Delivery}, ch.~5, ``Only Build Your Binaries Once'',
+printed p.~113 [PDF p.~147], and ch.~10, printed pp.~261--263 [PDF pp.~295--297].}
+A team's pipeline runs \texttt{dotnet publish} from the head of \texttt{main} in every stage: once for
+the test environment, again for staging, and again for production two hours later. The LLM feature reads its
+prompt from \texttt{prompts/answer.txt} at build time and the model id from an environment variable set by
+hand in each environment. An agent PR merged between the staging and production builds.
+\begin{enumerate}[label=(\alph*)]
+\item What exactly reached production, and what had been tested?
+\item Redesign the pipeline so that what is tested is what is deployed.
+\item The team wants to try a new prompt version on 5\% of users and be able to turn it off in seconds. How?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a)}{Production got a build of a later commit (with the agent PR) that no stage tested, compiled in a
+different context, with a prompt and a model id that may differ from staging. CD p.~113: ``Every time you
+compile the code, you run the risk of introducing some difference.''}
+\passo{(b)}{Build once in the commit stage, version the artifact by commit hash, store it in an artifact
+repository, and promote the same artifact through test, staging and production; inject only
+environment-specific configuration at deploy time, from version control, not by hand. Treat the prompt
+version and model id as part of the released configuration, recorded with every deploy and every logged
+response (Class 12).}
+\passo{(c)}{Deploy both prompt versions dark, release with a feature flag or canary that sends 5\% of
+traffic to the new version, compare eval scores, error rates and latency against the old one, and widen or
+flip the flag off --- no redeploy needed. Deployment and release are separate decisions (CD ch.~10).}
+\par\textbf{Answer.} (a) An untested build of a later commit. (b) Build once, promote the same versioned
+artifact, configuration (including prompt version and model id) from version control. (c) Flag or canary
+release of the prompt version, rollback by flipping the flag.
+\refbib{CD ch.~5, p.~113; ch.~10, pp.~261--263; \texttt{rules/13\_delivery-impact.md}, ``The deployment
+pipeline'', ``Release''.}
+\end{sol}
+
+\end{document}

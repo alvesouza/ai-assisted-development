@@ -1,0 +1,329 @@
+Class 06. Agentic Workflows: Autonomy, Planning and Multi-Agent Work. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 06 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class six, on agentic workflows, and the unit rules file for unit six, "Agentic workflows: autonomy, planning and multi-agent work". Prompts, command lines, agent definitions and Python drivers appear on the slides; none is read aloud symbol by symbol. You hear what each does, in order, and the trap that breaks it. Tables become spoken lists.
+
+There are eight main parts. One, where this class sits, goals and motivation. Two, autonomy as a dial. Three, plan, act, verify, with the explore-plan-code-commit example. Four, tracer bullets, prototypes, verification and reflection. Five, subagent roles and a reviewer subagent. Six, orchestrator-workers, and orchestrating a large project in three steps. Seven, a headless fan-out driver, and long-running and background agents. Eight, choosing a workflow. Then the support parts: pitfalls, a key-rules sheet, implementation routines, reading route and lab, self-test, glossary, and the topic in five lines.
+
+Part one. Where this class sits, the goals, and the motivation.
+
+Class 05 covered context engineering: memory files, skills, hooks, compaction, and subagents as isolation. This class is about how to run agents on real work: autonomy levels, the plan, act, verify loop, reflection, subagents, parallel worktrees, background agents, and orchestrating several agents on one large project. Class 07 comes next: testing and verifying AI-written code, the verify step in depth.
+
+The model course is Stanford CS146S. Fall 2025, week four: "How to be an agent manager", with the assignment "Coding with Claude Code". Fall 2026, week four: planner, implementer and reviewer subagents; and week eight: background agents, fleets, and issue-to-pull-request.
+
+The key idea: your job shifts from writing every line to managing a worker that is fast, tireless and literal. Give it a plan, a sandbox, a check, and a budget.
+
+The learning goals, merged. One, run explore, or research, then plan, then implement, then verify or test, and name the artefact each phase produces. Two, choose an autonomy level from risk, reversibility and verifiability. Three, use reflection with external feedback, and explain why intrinsic self-correction, without feedback, is unreliable. Four, use subagents, planner, implementer, reviewer and scout, and know when delegation costs more than it saves. Five, orchestrate several agents on a large project: module split, contracts first, one worktree each, scoped tools, merge order, budgets; and run background or headless agents with budgets. Six, compare workflows on time, tokens, diff size and defects, which is Lab 06.
+
+The motivation: why one-shot prompting stops scaling. The deck contrasts two columns.
+
+"Build feature X" in one prompt. The agent guesses the design, and you discover it in a 900-line diff. Errors in early steps compound silently. Context fills with exploration, and quality drops late. And there is nothing to review except the final code.
+
+A managed workflow. Cheap checkpoints: research notes, a plan, small diffs. Each step ends in a check: tests, types, a run. Fresh context per phase. And review effort goes where leverage is highest.
+
+The pitfall: measuring a workflow by how fast code appeared. Measure time to an accepted, green pull request.
+
+Recap of part one. You are now a manager of a literal worker. Managed workflows create cheap checkpoints and measure the right thing.
+
+Checklist for part one. You should be able to list four failures of one-shot prompting, and state the right success metric for a workflow.
+
+Part two. Autonomy is a dial.
+
+The deck draws five levels from left to right, each a little darker than the last.
+
+Level one: suggest, and you apply.
+
+Level two: edit with approval per change.
+
+Level three: auto-accept edits, but approve shell commands.
+
+Level four: autonomous inside a sandbox, with a budget.
+
+Level five: a background agent that opens a pull request for review.
+
+Under the row runs an arrow labelled: more autonomy needs stronger automated verification and a sandbox.
+
+How to decide. Three questions. Verifiability: is there a strong automatic check? Reversibility: can git undo it? Blast radius: what can it touch? The rules put it this way: raise autonomy only as fast as verification allows. A task with a strong automated check, such as tests, a type checker, or an eval, tolerates more autonomy than one judged by taste.
+
+Irreversible actions, push, deploy, delete, send and pay, stay behind a human gate at every level.
+
+In Claude Code, the permission-mode flag sets the level. Its values are manual, acceptEdits, plan, auto, dontAsk, and bypassPermissions, plus allow and deny rules in the settings file. Use bypass only in a sandbox with no secrets.
+
+Recap of part two. Five levels. Choose by verifiability, reversibility and blast radius. Irreversible actions are always gated.
+
+Checklist for part two. You should be able to give a task where full autonomy is acceptable and one where it is not, and say what decides it.
+
+Part three. Plan, act, verify: execution monitoring.
+
+The deck draws a loop of four boxes. Plan step k, which names its files and its check. Act: a small diff. Verify: run the check. On pass, go to commit, and step k plus one, and loop back to plan. On fail, an arrow returns to the plan box, labelled: diagnose; fix, or replan if the plan's assumption was wrong.
+
+This is Russell and Norvig, chapter eleven, "Planning and Acting in the Real World". Plans fail on contact with the world, so an executing agent monitors outcomes and replans. Each plan step therefore carries its own check.
+
+A plan is a file. In this repository it lives in the dot agent plans folder, one file per slug, as rule three of the core rules requires. It holds steps, the files each step touches, and the check that proves it. It survives context resets and is reviewed like code.
+
+Worked example: explore, plan, code, commit. Four prompts, one per phase.
+
+Phase one, explore, with no edits. Read the billing folder and the billing tests. Explain how invoices are rounded today, and list every call site of the round money function. Do not change any file.
+
+Phase two, plan, written to a file and reviewed by you. Write a plan file for invoice rounding: steps, files per step, and the test that proves each step. Note anything in the spec you find ambiguous. Stop after writing.
+
+Phase three, code, one step at a time. Implement step one only. Run pytest quietly on the billing tests. Show me the diff and the test output. If a test fails for a reason the plan did not expect, stop and say so.
+
+Phase four, commit. Commit with a message that cites the plan step, and open a draft pull request.
+
+The pattern comes from Anthropic's "Claude Code best practices". Plan mode, set with the permission-mode flag, enforces the behaviour of steps one and two: read and propose, no edits. The rules add three points. Raise the thinking budget for the plan. Skipping explore and plan is the most common reason an agent solves the wrong problem. And there are variants: test-driven development, where you write tests, confirm they fail, commit them, then implement without touching them, which is Unit 07; and visual iteration against a screenshot target.
+
+Recap of part three. Every step has files and a check. Failure means diagnose, then fix or replan. The plan is a reviewed file.
+
+Checklist for part three. You should be able to say what artefact each phase of explore, plan, code, commit produces, and who reviews it.
+
+Part four. Tracer bullets, prototypes, verification, and reflection.
+
+From The Pragmatic Programmer, chapter two, section ten, "Tracer Bullets", and section eleven, "Prototypes and Post-it Notes".
+
+A tracer bullet is thin, end-to-end, and kept. It proves the architecture and grows by small verified increments.
+
+A prototype is throwaway and explores one risk.
+
+With agents, prototypes are nearly free. The discipline: label them, learn, delete them. Never let a prototype become the product by accident.
+
+What counts as verification. Evidence you can re-run: test output, the type checker, a build, a screenshot of the running app, a benchmark. Not evidence: the agent saying "done", "should work", or "all tests pass" without the output. Ask for the command and its output, and re-run it yourself on anything that merges.
+
+Reflection: when self-correction works. Three papers.
+
+Reflexion, by Shinn and colleagues, 2023. After a failed attempt, the agent writes a verbal reflection on feedback from the environment, for example failing tests, stores it, and retries with it in context. Its gains come with an external signal.
+
+"Large Language Models Cannot Self-Correct Reasoning Yet", by Huang and colleagues, 2023. Asking a model to review its own answer with no new information did not reliably improve results, and sometimes made them worse.
+
+Self-Debug, by Chen and colleagues, 2023. Models fix code better when they see execution results and explain the code line by line.
+
+The key idea: feedback must carry new information: a compiler error, a failing test, a linter, or a reviewer with a different context. "Double-check your work" is not a verifier. The rules state the corollary, from rule twenty of the agents rules: build loops around external feedback, such as compilers, tests, linters and evals, and do not prompt "double-check your work" as a substitute. Biswas and Talukdar, chapter four, "Reflection and Introspection", covers the agent-design side.
+
+Recap of part four. Tracer bullets are kept; prototypes are deleted. Verification is re-runnable evidence. Reflection works only with new information.
+
+Checklist for part four. You should be able to contrast a tracer bullet and a prototype when an agent writes both, and say what Reflexion uses that intrinsic self-correction lacks.
+
+Part five. Subagent roles, and a reviewer subagent.
+
+The deck draws a main session box, you plus the coordinator, with arrows to four workers. A scout, doing read-only search. A planner, which writes the plan file. An implementer, which edits and runs tests. And a reviewer, read-only, with fresh eyes.
+
+This is the coordinator, worker and delegator approach of Biswas and Talukdar, chapter six. A coordinator splits the work. Workers get a fresh context, a scoped toolset, and possibly a cheaper model, and they return a short result. Benefits: context isolation, parallelism, and cheaper models for reading.
+
+Costs: each worker re-reads context, lacks your implicit knowledge, and its summary can drop the one detail that mattered. Start with a roster of one.
+
+The rules give the rules of thumb from the agents rules file. Start with a roster of one, rule seven. Delegated tasks must be self-contained, rule ten. One level of nesting, rule nineteen. Keep verification in the main loop, rule twelve. No delegation for work a handful of tool calls finishes, rule seventeen.
+
+And a reviewer with the same context as the author shares its blind spots: give it the diff and the spec, not the transcript.
+
+Worked example: a reviewer subagent definition. Its front matter gives the name reviewer; a description saying: read-only review of a diff before merge, use after an implementer finishes a plan step or when asked "review this", cannot edit; the tools Read, Grep, Glob and Bash; and the model tier opus.
+
+The body says: you review; you have no edit tools and must not request them. The input is a diff range and the plan file. For every finding give the file and line, a concrete failure scenario, a severity of high, medium or low, and your confidence. Check: does the diff do what the plan step says, and nothing else? Are tests asserting behaviour, or only that code runs? Any secrets, unchecked input, or silent exception swallowing? If you find nothing, say what you checked.
+
+It lives in the dot claude agents folder. This repository ships real planner, implementer, reviewer and scout definitions there. The rules describe them: the planner writes only the plan file, on the opus tier; the implementer executes an accepted plan step by step, on sonnet; the reviewer does read-only review; and the scout does read-only search on haiku and returns file-and-line references. Together they are the planner, implementer, reviewer pattern of CS146S Fall 2026 week four. The model routing rules file explains the tier choice, and the route skill applies it; read it to answer why the scout sits on a smaller model than the planner.
+
+Recap of part five. Four roles, a thin coordinator, fresh contexts, scoped tools. Delegation has costs. A reviewer needs a different context.
+
+Checklist for part five. You should be able to say when a subagent costs more than it saves, with two concrete signs. You should be able to explain why the scout runs on a smaller model than the planner.
+
+Part six. Orchestrator-workers at scale, and orchestrating a large project.
+
+Anthropic's multi-agent research system. A lead agent plans, spawns parallel workers with explicit objectives, output formats, tool guidance and boundaries, then synthesizes their results. The lessons the post reports, four of them. It pays on breadth-first tasks with independent sub-questions. It uses many more tokens than a single agent, so the task must be worth it. Vague delegation produced duplicated or missing work, so briefs must be specific. And scale effort to complexity: simple questions should not spawn ten workers.
+
+The post also notes that most coding tasks have fewer truly parallelizable parts than research. Tightly coupled edits parallelize poorly. The next three steps show how to make a large coding project parallel anyway: by splitting it so the parts are independent. The rules put it plainly: the bottleneck is not how many agents run, but how cleanly the work splits and how fast you can verify and merge it.
+
+Step one of three: split, then fix contracts. The deck draws a main branch as a horizontal line. Early on, one commit is marked "contracts". From that commit, four branches fan out: feat-db, feat-api, feat-worker, and feat-ui, each with a couple of commits. They merge back into main one after another, numbered one, two, three and four, labelled "merge order".
+
+Decompose along module boundaries, following Richards and Ford, chapter three. One work item equals one module or one vertical slice, with a file set that overlaps no other item. Overlap means sequential work, not parallel.
+
+Write the split as a plan file. Per item: the goal, the files it owns, the files it may read, the interfaces it must not change, and its check command.
+
+Land shared contracts first. Interfaces, types, schemas and test fixtures go to main before fan-out. Agents code against frozen contracts, and a contract change goes back through the coordinator.
+
+Step two of three: worktrees and scoped tools. The deck shows four command lines, described here.
+
+One worktree and branch per agent, with interactive sessions in separate terminals. Either run claude with the w flag and a name like feat-api, and Claude Code creates the worktree for the session; or create it yourself with git worktree add, giving a sibling folder and a new branch such as feat-db, then run claude inside it.
+
+A background session: change into that worktree and run claude with the bg flag and a prompt such as "Do item 2 of the orders plan; touch only the db folder". It returns an id. claude agents lists background sessions, and claude attach with the id opens one.
+
+A headless worker with its own small toolset and a spend cap: claude with the p flag, taking the prompt from the plan item file for the worker; JSON output format; an mcp-config pointing to a queue server config, with strict-mcp-config; an allowed-tools list of Read, Grep, Glob, Edit, Bash restricted to dotnet test commands, and the queue MCP server; and a max-budget flag of 5 US dollars.
+
+Two lessons. Separate checkouts stop agents overwriting each other; conflicts move to merge time, where they are visible. And per-agent MCP config: the migration agent gets the database server and the UI agent gets the browser server, and neither pays for the other's tool definitions, as in Class 04. Subagent definitions, or an agents flag with JSON, give each a tool whitelist and a model tier.
+
+Step three of three: coordinator, merges, budgets.
+
+A thin coordinator. It owns the plan, hands out self-contained items, and reads short results. It keeps verification: it runs the checks itself and does not trust a worker's "done". And it does not re-read the workers' files, because that rebuilds the context it was saving.
+
+Integrate continuously. Each branch passes the full suite and lint before merge. Merge in dependency order; rebase the others after each merge and re-run their checks. A reviewer subagent, or the pull request review command, runs on each pull request, and a human approves.
+
+Budget and stop. Per-agent caps on steps, on spend, using the max-budget flag with headless mode, and on wall-clock time. A blocked agent writes its blocker into the plan file and stops, with no improvising outside its file set.
+
+Signs it is not paying off, three of them. Merge conflicts in most pull requests. Agents waiting on each other's interfaces. The review queue is longer than the coding time. Then run fewer agents in parallel.
+
+Recap of part six. Parallelism needs independence: split by module, freeze contracts, one worktree and toolset per agent, a thin coordinator that verifies, ordered merges, and budgets.
+
+Checklist for part six. You should be able to answer this: four agents must build a feature touching the API, the database schema, a worker and the UI; what do you land on main first, and how do you assign files? You should be able to say why parallel agents need separate worktrees and what still conflicts at merge time. You should be able to name three signals that more parallel agents have stopped paying off.
+
+Part seven. A headless fan-out driver, and long-running and background agents.
+
+Worked example: a headless fan-out driver in Python. The order of operations.
+
+Define run agent, taking a plan item file and a worktree folder. It runs claude as a subprocess with the p flag and the item file's text as the prompt, JSON output format, an allowed-tools list of Read, Grep, Glob, Edit and Bash restricted to pytest commands, and a max budget of 3 US dollars. It runs inside the worktree, captures output as text, times out after 1800 seconds, and returns the parsed JSON.
+
+Then map items to worktrees: the API item to the orders-api folder, the database item to the orders-db folder. Run them in a thread pool with one worker per item, collecting the results by item.
+
+Then, and this is the point, verification stays with the coordinator. For each item, run pytest quietly in its worktree yourself, and print the item, "green" or "RED", and the total cost from the agent's result.
+
+The trap: trusting the agent's own report of success instead of re-running the tests. The rules show the single-agent version of run agent: the same subprocess call without the budget flag, with the 1800-second timeout, returning the parsed JSON.
+
+Harnesses for long-running agents, from Anthropic's "Effective harnesses for long-running agents". An initializer session sets up the environment, a feature list with every feature initially failing, and a progress file. Each later coding session reads the progress file and the git log, picks one feature, implements it, tests it end to end, commits, and updates the progress file. Fresh sessions resume from files, not from memory.
+
+Background agents, CS146S Fall 2026 week eight. Ticket in, sandboxed cloud run, pull request out. Examples: Stripe's Minions; Spotify's background coding agent for fleet-wide migrations; Ramp; and Open SWE. Humans review pull requests, not keystrokes, and CI is the gate. What they need: a hermetic sandbox, scoped tokens, budgets, and a strong test suite.
+
+Recap of part seven. Fan out headless workers with budgets and tool lists, then verify every result yourself. Long-running agents resume from files. Background agents need sandboxes, scoped tokens and strong tests.
+
+Checklist for part seven. You should be able to describe the fan-out driver in four steps and name the step that must stay with the coordinator.
+
+Part eight. Choosing a workflow.
+
+The deck's table has three columns: the workflow, what it fits, and when it fails. Five rows.
+
+Single session. Fits a small, well-specified change. Fails when the task outgrows one context.
+
+Plan then execute. Fits a multi-file feature where design choices matter. Fails when the plan is not reviewed, or the steps lack checks.
+
+Planner plus implementer plus reviewer. Fits a risky change where independent review is wanted. Fails when the roles share context, or the overhead exceeds the task.
+
+Parallel worktrees. Fits separable modules with frozen contracts. Fails when file sets overlap or contracts move.
+
+Background agents. Fit many similar, well-tested changes. Fail with weak tests or no sandbox.
+
+The lab makes you measure three of these on the same feature instead of guessing.
+
+Recap of part eight. Match the workflow to the task's size, risk, separability and test strength.
+
+Checklist for part eight. You should be able to name, for each of the five workflows, one task it fits and one condition that breaks it.
+
+Support part one. Pitfalls.
+
+The error is letting the agent implement before you have read and agreed its plan. The correction: plan mode, a plan file, your review.
+
+The error is parallel agents in one working tree, overwriting each other's edits. The correction: one worktree per agent.
+
+The error is a background agent with network access, write tokens, and no budget or step cap. The correction: sandbox, scoped tokens, caps.
+
+The error is reflection loops with no new evidence; they polish confident wrong answers. The correction: feed back tests, compilers, linters.
+
+The error is more agents as the answer to slow review. Review throughput is the bottleneck; parallelism moves the queue, it does not shorten it. The correction: fewer agents, faster verification.
+
+The error is spawning a subagent to "review" with the same context and blind spots as the author. The correction: give the reviewer the diff and the spec, not the transcript.
+
+The error is measuring a workflow by how fast code appeared. The correction: time to an accepted, green pull request.
+
+Support part two. Key-rules sheet, for recall.
+
+The autonomy dial. Pause. Suggest; approve per change; auto-accept edits with shell approval; autonomous in a sandbox with a budget; background agent opening a pull request.
+
+The three deciding questions. Pause. Verifiability, reversibility, blast radius.
+
+The loop. Pause. Plan step with files and check; act with a small diff; verify; commit or replan.
+
+What counts as verification. Pause. Re-runnable evidence: test output, type checker, build, screenshot, benchmark.
+
+Self-correction. Pause. Works with external feedback; unreliable without new information.
+
+Delegation rules. Pause. Roster of one first; self-contained tasks; one level of nesting; verification in the main loop; no delegation for a handful of tool calls.
+
+Large-project recipe. Pause. Split by module; land contracts; one worktree and toolset per agent; thin coordinator; continuous integration in dependency order; budgets and a stop rule.
+
+Support part three. Implementation routines, described.
+
+Routine one, headless run: claude in print mode with the task, JSON output, an allowed-tools list, a budget, run in the worktree with a timeout; parse the JSON. Trap: no budget and no timeout.
+
+Routine two, fan-out: a thread pool over items and worktrees. Trap: verifying from the agents' reports instead of re-running tests.
+
+Routine three, the Lab 06 run record: a small data class per run with the workflow name, one of single, plan-then-execute, or planner plus implementer plus reviewer; wall-clock minutes; input tokens; output tokens; diff lines from git diff shortstat; and defects found afterwards. Trap: one run per workflow, which hides variance.
+
+Routine four, the reviewer subagent: read-only tools, input of diff range and plan, findings with location, scenario, severity and confidence, and a statement of what was checked when nothing was found.
+
+Support part four. Reading route and lab.
+
+Core: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter four, "Reflection and Introspection"; chapter six, "Exploring the Coordinator, Worker, and Delegator Approach"; and chapter seven, "Effective Agentic System Design Techniques", on sequential and parallel processing. Supporting: Hunt and Thomas, The Pragmatic Programmer, chapter two, section ten, "Tracer Bullets", and section eleven, "Prototypes and Post-it Notes". Supporting: Russell and Norvig, Artificial Intelligence: A Modern Approach, third edition, chapter eleven, "Planning and Acting in the Real World". For splitting work: Richards and Ford, Fundamentals of Software Architecture, chapter three, "Modularity".
+
+Essays, docs, papers and case studies: Anthropic's "Claude Code best practices", "How we built our multi-agent research system", and "Effective harnesses for long-running agents"; the Claude Code docs on subagents and on common workflows; Shinn and colleagues, Reflexion; Huang and colleagues, "Large Language Models Cannot Self-Correct Reasoning Yet"; and the Stripe Minions and Spotify background coding agent posts. Links are in the deck and the rules file.
+
+The lab is lab 06, agentic-workflows. One, do the CS146S assignment "Coding with Claude Code", from the week four assignment file. Two, build one feature three ways, from the same spec and starting commit: a, a single session; b, plan-then-execute with a reviewed plan file; c, planner plus implementer plus reviewer subagents. Three, for each, record wall time, input and output tokens or cost, diff size from git diff shortstat, and defects found afterwards by a fixed hidden test set and your own review.
+
+The measurable output: one table, three rows, four metrics. State the model and effort used, and repeat at least twice per workflow to see the variance. Commit transcripts and a 300-word reflection written without AI.
+
+Support part five. Self-test.
+
+Question one. What artefact does each phase of explore, plan, code, commit produce, and who reviews it? Pause.
+
+Question two. Give a task where full autonomy is acceptable and one where it is not. What decides it? Pause.
+
+Question three. What does Reflexion use that intrinsic self-correction lacks? Pause.
+
+Question four. When does a subagent cost more than it saves? Give two concrete signs. Pause.
+
+Question five. Four agents must build a feature touching the API, the schema, a worker and the UI. What do you land on main first, and how do you assign files? Pause.
+
+Question six. Why do parallel agents need separate worktrees, and what still conflicts at merge time? Pause.
+
+Question seven. Name three signals that running more agents in parallel has stopped paying off. Pause.
+
+Question eight. Contrast a tracer bullet and a prototype when an agent writes both. Pause.
+
+Question nine. In this repository's agent definitions, why is the scout on a smaller model than the planner? Pause.
+
+Support part six. Glossary.
+
+Autonomy level: how much an agent may do without approval, from suggest to background pull request.
+
+Blast radius: what an action can touch if it goes wrong.
+
+Plan mode: a permission mode where the agent reads and proposes but does not edit.
+
+Plan file: a reviewed file of steps, files per step and the check per step.
+
+Execution monitoring: checking each step's outcome and replanning on mismatch.
+
+Tracer bullet: a thin, end-to-end implementation that is kept and grown.
+
+Prototype: throwaway code that explores one risk.
+
+Reflexion: retrying with a stored reflection on external feedback.
+
+Intrinsic self-correction: a model reviewing its own answer with no new information.
+
+Self-Debug: fixing code using execution results and line-by-line explanation.
+
+Coordinator: the agent that owns the plan, hands out items and keeps verification.
+
+Worker: a subagent with a fresh context, scoped tools and a short result.
+
+Scout: a read-only search subagent on a small model.
+
+Worktree: a separate git checkout on its own branch, one per parallel agent.
+
+Frozen contract: shared interfaces, types, schemas and fixtures landed before fan-out.
+
+Headless mode: running Claude Code non-interactively with the p flag.
+
+Background agent: an agent that takes a ticket, works in a sandbox, and opens a pull request.
+
+Initializer session: the first long-running session that sets up a feature list and a progress file.
+
+Support part seven. The whole topic in five lines.
+
+One. Run work as plan, act, verify, with plans as reviewed files and a check per step.
+
+Two. Set autonomy by verifiability, reversibility and blast radius, and keep irreversible actions gated.
+
+Three. Self-correction needs external feedback, and a reviewer needs a different context.
+
+Four. Subagents isolate context and parallelize, at a token and coordination cost.
+
+Five. Large projects parallelize only after a module split and frozen contracts: one worktree and toolset per agent, a thin coordinator, ordered merges, budgets.
+
+Next class: the verify step in depth. Tests as the agent's specification, and how to catch an agent gaming them.

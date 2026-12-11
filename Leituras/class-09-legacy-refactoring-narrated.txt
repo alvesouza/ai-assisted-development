@@ -1,0 +1,257 @@
+Class 09. Debugging, Refactoring and Legacy Code with AI. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 09 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class nine, titled "Debugging, Refactoring and Legacy Code with AI", and the unit rules file for unit nine. Every formula is spoken in words, every table is turned into a spoken list, and code is never read aloud: you will hear what the code does, step by step, and the trap that breaks it.
+
+The script has six main parts and then seven support parts. The main parts are: one, where this class sits, the goals, and why agents make legacy work both easier and riskier; two, the legacy code change algorithm, sensing and separation, and the seam model; three, the worked example of breaking dependencies in C sharp; four, characterization tests, golden masters, sprout and wrap, unknown code and monster methods; five, debugging with an agent and SWE-bench-style issue fixing; and six, large refactorings and migrations. The support parts are: pitfalls, a key rules sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+
+A scope note. Fowler's refactoring book is not on disk; the course program file lists it among the missing books, and the rules file points to the online refactoring catalogue at refactoring dot com instead.
+
+Part one. Where this sits, the learning goals, and the motivation.
+
+Before this class comes Class 08, AI code review and design quality. After it comes Class 10, security of AI code and agentic systems. Stanford CS146S has no legacy-code unit, and this class fills that gap. Research depth comes from Cornell CS 6158, Fall 2026, with paper weeks on fault localization for repair agents and on code translation, including whole-project translation and COBOL translation. Agent foundations come from Berkeley CS294 and 194-196, Fall 2024, and Graham Neubig's lecture "Agents for Software Development: SWE-agent, OpenHands". The main book is Michael Feathers, Working Effectively with Legacy Code.
+
+The learning goals. One, apply Feathers' legacy code change algorithm with an agent doing the legwork. Two, find seams and their enabling points, and break a dependency to get code under test. Three, write characterization tests that pin down what the code does, not what it should do. Four, use sprout and wrap to add behaviour without editing untested code. Five, debug with an agent: reproduce, localize, repair, validate; SWE-bench style, meaning issue text in, a patch plus a regression test out. Six, plan a large migration or translation as many small, verified, mechanical, agent-executed steps. The rules file adds: explain Feathers' definition of legacy code and why it matters more when an agent is the one editing.
+
+The motivation. Feathers' working definition: legacy code is code without tests. Age and language do not matter. The rules file adds Feathers' four reasons to change code: add a feature, fix a bug, improve design, and optimize resources. Refactoring is the one that must preserve behaviour, so it needs a way to detect behaviour change.
+
+Agents are good at the slow parts of legacy work: reading large files, tracing call graphs, summarising history, and generating many test inputs. Agents are also confident editors. Without a safety net they change behaviour "while they are there", and nobody notices until production. So the order of work is fixed: first get the code under test, then let the agent change it.
+
+The deck contrasts two styles, from Feathers chapter two, Working with Feedback. Edit and Pray: plan carefully, edit, then poke around to see if anything broke. Cover and Modify: put tests around the code first, and let them tell you what changed. The rules file adds: agents make edit and pray cheap and fast, which is exactly why the feedback loop must come first: fast unit tests that tell you in seconds whether behaviour changed.
+
+Recap of part one. Legacy means untested. Agents speed up reading and test generation, but they edit confidently, so cover first, then modify.
+
+Checklist for part one. You should be able to state Feathers' definition, the four reasons to change code, and the difference between edit and pray and cover and modify.
+
+Part two. The legacy code change algorithm, sensing and separation, and the seam model.
+
+The algorithm has five steps, drawn as a row of boxes, with the agent's role written under each. Step one, identify change points; the agent maps call sites. Step two, find test points; the agent lists observable effects. Step three, break dependencies; you decide, the agent applies. Step four, write tests; the agent drafts, you audit. Step five, change and refactor; the agent does it, behind green tests. The rules file sums it up: steps one and two are where an agent's code search helps most; steps three and four are where it needs the most supervision.
+
+Step three is the dangerous one: you change code before it has tests. Use small, mechanical, preferably tool-assisted refactorings only. The human keeps the judgement steps: which seam, which behaviour must be preserved, and when to stop.
+
+Sensing and separation, Feathers chapter three. There are two reasons to break a dependency before testing. Sensing: the code computes something you cannot observe, because it writes to a database, sends an email, or mutates a global. Separation: you cannot even run the code in a test harness, because it opens a socket, needs a licence server, or reads the clock. The usual tool for both is a fake object: a stand-in that records what was asked of it, which gives sensing, and needs no infrastructure, which gives separation.
+
+The key idea: ask the agent, "List every effect this method has outside its return value, and every external resource it touches." That list is your sensing and separation plan.
+
+The seam model, Feathers chapter four. A seam is a place where you can alter behaviour in your program without editing in that place. Every seam has an enabling point: the place where you decide which behaviour to use. There are three seam types. Preprocessing seams, using macros. Link seams, where you swap what is linked or loaded. And object seams, using polymorphism: pass a different object. In C sharp and Python, object seams are the default choice. The rules file lists the usual C sharp seams: constructor-injected interfaces, virtual methods, which is the technique called Subclass and Override Method, and an injected TimeProvider for time.
+
+The deck draws an object seam. A call to svc dot Total with an id goes, through the seam, to an interface called IRateSource. Under the interface sit two implementations: DbRateSource for production, and FakeRateSource for tests. The enabling point is the constructor argument.
+
+Recap of part two. Five steps: change points, test points, break dependencies, write tests, change. Break dependencies to sense or to separate, usually with a fake. A seam changes behaviour without an edit at that place, and the enabling point chooses which behaviour runs.
+
+Checklist for part two. You should be able to name the five steps and the agent's role in each. You should be able to give one example of sensing and one of separation. You should be able to name the three seam types and the enabling point of an object seam in C sharp.
+
+Part three. Worked example in C sharp: a class you cannot test, and how to break its dependencies.
+
+The class is InvoiceService, with a Total method that takes an invoice id and returns a decimal. Here is what it does. It calls a static Database dot Query method with a select-star query on the Lines table filtered by invoice id: a static call to the real database. It calls a static Database dot GetTaxRate: another static call to the real database. It sums quantity times price over the lines. If DateTime dot Now has month twelve, it multiplies the sum by 0.95: a hidden clock, so December gets a five per cent discount. Finally it returns the sum times one plus the rate, rounded to two decimals.
+
+The diagnosis. The separation problems are the Database statics and DateTime dot Now. There is nothing to sense: the result is a return value, so once separated it is easy to pin down.
+
+The fix uses two techniques from Feathers chapter twenty-five: Extract Interface and Parameterize Constructor. First, extract an interface, IInvoiceData, with two methods: Lines, which takes an invoice id and returns a read-only list of lines, and TaxRate, which returns a decimal. Second, give InvoiceService a primary constructor taking an IInvoiceData and a TimeProvider. Keep a parameterless constructor that chains to the new one with a new DbInvoiceData and the system TimeProvider. Total now sums over data dot Lines, checks the month from the clock's local now, and multiplies by one plus data dot TaxRate.
+
+The point of the old constructor: it keeps every existing caller compiling, so the behaviour of production code is unchanged.
+
+The rules file has a smaller version of the same move, Parameterize Constructor to create a seam for time. A sealed LateFeePolicy class takes a TimeProvider called clock. A parameterless constructor passes the system TimeProvider, which keeps old callers working. Its IsLate method takes a due date and returns whether the clock's UTC now is later than the due date. In a test, construct it with a FakeTimeProvider set to a start time, from the package Microsoft dot Extensions dot TimeProvider dot Testing.
+
+Recap of part three. Statics and the clock block separation. Extract Interface plus Parameterize Constructor create an object seam, and a chained default constructor keeps production unchanged.
+
+Checklist for part three. You should be able to name the two techniques and say why the old constructor stays.
+
+Part four. Characterization tests, golden masters, sprout and wrap, unknown code, and monster methods.
+
+A characterization test pins down the actual behaviour, bugs included. The rules file says it records what the code does, not what it should do. Feathers' procedure, chapter thirteen, has five steps. One, use a piece of code in a test harness. Two, write an assertion that you know will fail. Three, let the failure tell you what the behaviour is. Four, change the test so that it expects the behaviour the code produces. Five, repeat.
+
+An agent is fast at steps two to four across hundreds of inputs. Your job is choosing which inputs matter: boundaries, December, zero lines, rounding. If the behaviour looks wrong, record it and keep it. Fixing it is a separate, deliberate change. Characterization tests pin behaviour so that an agent refactor that changes it fails loudly. Approval or snapshot tests are the bulk form.
+
+Worked example: characterization tests in xUnit. A FakeData class implements IInvoiceData from a rate and a list of lines: Lines ignores its argument and returns the lines, and TaxRate returns the rate. A Theory test takes a month and an expected value, with two inline data rows. Row one: month six, expected 106.00, observed, not derived from a spec. Row two: month twelve, expected 100.70, where the December discount is applied before tax. The test builds a FakeTimeProvider at the first of that month in 2026 at midnight UTC, builds the service with a FakeData of rate 0.06 and one line of quantity two at price 50, and asserts that Total of invoice one equals the expected value. The check: 100 times 0.95 times 1.06 equals 100.70.
+
+The rules file's version: an xUnit fact for the legacy discount case builds an InvoiceCalculator with a FixedTaxTable, computes the total for a legacy fixture order with a coupon and a backorder, and asserts it equals 118.37, a value recorded from the current behaviour.
+
+Python: golden-master characterization over many inputs. The order of operations. Import the untouched legacy quote function. Build the cases as every combination of quantity, from 0, 1, 9, 10 and 999; tier, basic or gold; and region, EU, US, or an unknown code written as two question marks. Point to a golden JSON file next to the test. A run-all function loops over the cases, calls quote with each, and stores the result keyed by the case; if the call raises, it stores the word "raises" and the exception's type name, because exceptions are behaviour too. The test asserts that run-all equals the golden file's contents. Generate the golden file once from the current code, review it, and commit it. Any refactor that changes one entry fails loudly. The trap: letting an agent regenerate the golden file to match its new behaviour.
+
+Adding behaviour without touching untested code, Feathers chapter six, "I Don't Have Much Time and I Have to Change It". Sprout Method or Sprout Class: write the new logic in a new, fully tested method or class, and call it from one line in the old code. Wrap Method or Wrap Class: rename the old method, and create a new one with the old name that calls it plus the new behaviour, which is a decorator. The key idea: these are ideal agent tasks, because the new code is small, isolated and test-first, and the edit to legacy code is one line you can review in seconds. The pitfall: sprouting forever leaves the old code untouched and the design worse. Schedule the real cover-and-modify work.
+
+Code you do not understand, Feathers chapter sixteen, "I Don't Understand the Code Well Enough to Change It". The techniques: notes and sketches, listing markup, scratch refactoring, meaning refactor freely to learn and then throw it away, and deleting unused code. The agent version: ask for a call graph, a list of side effects per branch, and a scratch refactor on a throwaway branch. Never merge the scratch branch. The rules file adds: an agent is good at the first three on request; ask it for a map, not a rewrite.
+
+Monster methods, Feathers chapter twenty-two, "I Need to Change a Monster Method and I Can't Write Tests for It". There are bulleted methods, long flat sections, and snarled methods, deep nesting. Lean on automated refactoring tools; use sensing variables to observe intermediate values; extract small, well-understood pieces first, which the rules file calls "extract what you know". Break Out Method Object, from chapter twenty-five, turns the monster into a class whose locals become fields you can test. Agents must use the same discipline: one refactoring per step, tests green after each.
+
+The rules file lists the chapter twenty-five catalogue, the techniques to ask an agent for by name: Extract Interface, Parameterize Constructor, Subclass and Override Method, Extract and Override Call, Introduce Static Setter, Adapt Parameter, Break Out Method Object, Encapsulate Global References, and Replace Global Reference with Getter.
+
+Recap of part four. Characterize first, by letting failing assertions reveal behaviour; keep bugs pinned. Golden masters scale it. Sprout and wrap add behaviour with one-line edits. Map unknown code before changing it, and break monsters down one tool-verified step at a time.
+
+Checklist for part four. You should be able to recite Feathers' five-step characterization procedure and verify the 100.70 figure. You should be able to say when to sprout a class rather than wrap a method. You should be able to name at least five dependency-breaking techniques.
+
+Part five. Debugging with an agent, and SWE-bench-style issue fixing.
+
+The deck draws a loop of four boxes: reproduce, with a failing test; localize, to files and functions; repair, with candidate patches; and validate, with tests and review. If validation fails, an arrow goes back to localize.
+
+The Pragmatic Programmer, section eighteen, Debugging: fix the problem, not the blame; reproduce first; read the error; rubber-duck. The agent is a tireless rubber duck. The rules file expands the list: make the failure deterministic, binary-search the change with git bisect, and fix the cause, not the symptom. Insist on a failing test before the fix; a fix without a reproducer is a guess. And section thirty-one, Programming by Coincidence: if the agent cannot say why the fix works, it has not found the cause. That is the core risk: a fix that makes the test pass without a reason.
+
+Agentless, by Xia and colleagues, is a non-agentic baseline built on exactly these phases. The rules file gives the detail: hierarchical localization, from files, to classes or functions, to the lines to edit; repair, by sampling candidate patches; and validation, by reproduction and regression tests, then ranking. OpenHands is an open platform for agents that act through code execution, a shell and a browser. The lesson: localization quality often decides success.
+
+SWE-bench, by Jimenez and colleagues. A task is a real GitHub issue plus the repository at the commit before the fix, and the agent must produce a patch. The tasks come from the tests of the pull requests that resolved the issues. Grading runs two test sets: fail to pass, the tests the real fix made pass, and pass to pass, the tests that must keep passing. A patch counts as solved if the fail-to-pass tests now pass and the pass-to-pass tests still pass.
+
+That is precisely the self-study exercise in the lab: take closed issues, check out the parent commit, and give the agent only the issue text. Then compare the agent's patch with the merged one: same root cause? Same place? Smaller or larger? Tests added?
+
+The pitfall: a patch that passes fail to pass can still special-case the test input. Read it as you would a human's.
+
+Recap of part five. Reproduce, localize, repair, validate, and loop back on failure. A failing test comes before any fix, and the agent must explain why the fix works. SWE-bench grades with fail-to-pass and pass-to-pass tests.
+
+Checklist for part five. You should be able to explain the two SWE-bench test sets and which one catches a fix that breaks something else. You should be able to say why Agentless localizes hierarchically before generating patches.
+
+Part six. Large refactorings and migrations.
+
+Software Architecture: The Hard Parts, chapter four, Architectural Decomposition, contrasts component-based decomposition with tactical forking, and says to start by measuring the codebase. Chapter five, Component-Based Decomposition Patterns, gives six patterns in order: identify and size components; gather common domain components; flatten components; determine component dependencies; create component domains; and create domain services.
+
+Agent fleets: one well-specified transformation recipe applied across many repositories, one pull request each, each gated by CI. This is from Spotify's background coding agent post, Part 1, "From Migration Scripts to Agent Fleets".
+
+Code translation, from the Cornell CS 6158 papers: translate in small units with tests carried across. Equivalence is checked by the tests, not by reading. The rules file notes that whole-project translation is still hard, and says to validate with differential tests: run old and new on the same inputs.
+
+The rules file's differential test, in Python with Hypothesis. Import the legacy price function as the old price and the rewritten one as the new price. Generate quantities as integers from zero to ten thousand, and tiers sampled from A, B and C. For every generated pair, assert that the new price equals the old price. The trap: a translation that compiles is not a translation that behaves the same; only the comparison on many inputs tells you.
+
+The key idea: a migration is a sequence of small behaviour-preserving steps, each one verifiable. Agents make each step cheap; they do not remove the need for steps.
+
+Recap of part six. Decompose by measured components, run migrations as many small gated pull requests, and check translations with differential tests.
+
+Checklist for part six. You should be able to list the six component-based decomposition patterns in order. You should be able to describe how to validate an agent's translation of a module into another language.
+
+Support part one. Pitfalls.
+
+The error is letting the agent refactor before any characterization test exists. The correction: cover first.
+
+The error is accepting a "fix" without a test that fails before and passes after. The correction: the testing rules file, rule one, demands the reproducer.
+
+The error is a refactor and a behaviour change in one commit, or one giant agent diff mixing rename, extract and behaviour change. The correction: separate them, so reviewers can tell which line changed what.
+
+The error is letting the agent change tests and code in the same step, or "fix" a characterization test to match its new behaviour. The correction: lock golden files and diff them in review.
+
+The error is deleting "dead" code. The correction: check first whether it is reached by reflection, configuration, or a scheduled job.
+
+The error is a big-bang rewrite by agent. The correction: it is fast to produce and impossible to verify; migrate in small steps.
+
+The error is mocks everywhere, asserting on call sequences. The correction: such tests pass while the real integration is broken.
+
+The error is translating line by line and trusting it because it compiles. The correction: differential tests.
+
+The error is "I think this fixes it", with no reproducer. The correction: that is not a debugging result.
+
+The error is reading the agent's confident explanation of unknown code as fact. The correction: verify against runs.
+
+Support part two. Key rules sheet.
+
+Pause after each name, recite, then listen.
+
+The definition. Pause. Legacy code is code without tests.
+
+The change algorithm. Pause. Identify change points, find test points, break dependencies, write tests, make changes and refactor.
+
+Seam and enabling point. Pause. A place to alter behaviour without editing there; the point where you choose the behaviour.
+
+Characterization. Pause. Harness, failing assertion, read the failure, record the actual value, repeat.
+
+Debugging loop. Pause. Reproduce, localize, repair, validate.
+
+SWE-bench grading. Pause. Fail-to-pass tests must now pass; pass-to-pass tests must still pass.
+
+The worked arithmetic. Pause. 100 times 0.95 times 1.06 equals 100.70.
+
+Support part three. Implementation routines, described.
+
+Routine one, break a dependency. Extract an interface for the static calls, add a constructor that takes the interface and a TimeProvider, and chain the old constructor to the production implementations. Trap: removing the old constructor breaks every caller.
+
+Routine two, characterization in xUnit. Build a fake data source and a fake clock, construct the service, and assert the observed value for each chosen input. Trap: deriving expected values from a spec instead of recording them.
+
+Routine three, the golden master in Python. Enumerate the input grid, record each result or the exception type, write the golden file once, review and commit it, then compare on every run. Trap: regenerating the file after a refactor.
+
+Routine four, SWE-bench by hand. Check out the parent commit of a closed issue, give the agent only the issue text, run the fail-to-pass and pass-to-pass tests on its patch, and compare with the merged fix. Trap: a patch that special-cases the test input.
+
+Routine five, the differential test. Generate many inputs with Hypothesis and assert old and new agree. Trap: too narrow an input range.
+
+Support part four. Reading route and lab.
+
+Books. Feathers, Working Effectively with Legacy Code: chapters one to four, Changing Software, Working with Feedback, Sensing and Separation, and The Seam Model; chapter six, on sprout and wrap; chapter thirteen, I Need to Make a Change, but I Don't Know What Tests to Write; chapter sixteen, on code you do not understand; chapter twenty-two, on monster methods; and chapter twenty-five, Dependency-Breaking Techniques. Hunt and Thomas, The Pragmatic Programmer, first edition, chapter three, section eighteen, Debugging, and chapter six, section thirty-one, Programming by Coincidence, and section thirty-three, Refactoring. Ford, Richards, Sadalage and Dehghani, Software Architecture: The Hard Parts, chapter four, Architectural Decomposition, and chapter five, Component-Based Decomposition Patterns.
+
+Web. The SWE-bench paper, the Agentless paper, the OpenHands paper, the Cornell CS 6158 whole-project code-translation paper, all on arXiv; Spotify's background coding agent post, Part 1; and Fowler's refactoring catalogue. The links are in the deck and the rules file.
+
+The lab is lab 09, legacy-refactoring, in the Labs folder. Part a: pick three closed issues from an open-source repository, check out each parent commit, and have the agent fix the issue from its text alone, SWE-bench style; compare with the merged fix. Part b: take a legacy module with no tests, write characterization tests, break one dependency at a seam, then run an agent-driven refactor with the tests as a guardrail. The measurable output: for part a, issues fixed out of three under the real fail-to-pass and pass-to-pass tests; for part b, the characterization suite green before and after the refactor, with line coverage of the module before versus after. Deliverables: patches, golden files, transcripts, and a 300-word reflection written without AI help.
+
+Support part five. Self-test.
+
+Answer each question aloud before moving on.
+
+Question one. State Feathers' definition of legacy code. Why is it useful when working with agents, and more useful than "old code"? Pause.
+
+Question two. Name the five steps of Feathers' legacy code change algorithm and where an agent helps. Pause.
+
+Question three. What is a seam? What is its enabling point? Give an object seam from your own code, or one in C sharp. Pause.
+
+Question four. Distinguish sensing from separation with one example of each. Pause.
+
+Question five. How do you write a characterization test for a method whose correct output you do not know? Pause.
+
+Question six. Your characterization test reveals a bug. What do you do, and in which commit? Pause.
+
+Question seven. When would you sprout a class rather than wrap a method? Pause.
+
+Question eight. Explain fail to pass versus pass to pass. Which one catches a fix that breaks something else? Pause.
+
+Question nine. Why does Agentless localize hierarchically before generating patches? Pause.
+
+Question ten. Which dependency-breaking technique would you ask for to test a method that calls DateTime dot Now and a static database helper? Pause.
+
+Question eleven. How would you validate an agent's translation of a module into another language? Pause.
+
+Question twelve. Why is a big-bang agent rewrite hard to verify even when all tests pass? Pause.
+
+Support part six. Glossary.
+
+Legacy code: code without tests.
+
+Edit and Pray: editing first and checking afterwards for breakage.
+
+Cover and Modify: putting tests around code before changing it.
+
+Sensing: breaking a dependency to observe values the code computes.
+
+Separation: breaking a dependency so code can run apart from databases, clocks and networks.
+
+Fake object: a stand-in that records what was asked of it and needs no infrastructure.
+
+Seam: a place where behaviour can change without editing in that place.
+
+Enabling point: the place where you choose which behaviour a seam uses.
+
+Characterization test: a test that records what the code does, bugs included.
+
+Golden master: a committed file of recorded outputs over many inputs that every run must match.
+
+Sprout: new tested code called from one line in the old code.
+
+Wrap: a new method with the old name that calls the renamed old method plus new behaviour.
+
+Scratch refactoring: refactoring to learn, then throwing the result away.
+
+Sensing variable: a variable introduced to observe an intermediate value.
+
+Break Out Method Object: turning a long method into a class whose locals become testable fields.
+
+Fail to pass: the tests the real fix made pass.
+
+Pass to pass: the tests that must keep passing.
+
+Differential test: running old and new code on the same inputs and comparing.
+
+Support part seven. The whole topic in five lines.
+
+One. Legacy code is code without tests. Cover first, then modify, and only then hand the change to an agent.
+
+Two. Seams with enabling points let you separate and sense; Extract Interface and Parameterize Constructor are the workhorses.
+
+Three. Characterization tests pin current behaviour, bugs included; golden files scale them.
+
+Four. Debug as reproduce, then localize, then repair, then validate, with a failing test first.
+
+Five. Migrations are many small verified steps; agents make each step cheap.
+
+And the question that leads to the next class: if the code the agent writes and the agent itself are both attack surfaces, how do you defend them?

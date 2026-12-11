@@ -1,0 +1,333 @@
+Class 07. Testing and Verifying AI-Written Code. A narrated script for listening.
+
+How to listen.
+
+This is the listening version of Class 07 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class seven, on testing AI code, and the unit rules file for unit seven, "Testing and verifying AI-written code". Tests, hooks and command lines on the slides are never read aloud symbol by symbol; you hear what each does and the trap it guards against. Tables become spoken lists. Two formulas, the mutation score and pass at k, are dictated in words.
+
+There are nine main parts. One, where this class sits, goals and motivation. Two, TDD with an agent, and the prompts. Three, reward hacking and how to guard the tests. Four, weak versus strong tests. Five, characterization tests. Six, property-based testing. Seven, mutation testing. Eight, pass at k. Nine, flaky tests, contracts, testing strategy and execution feedback. Then the support parts: pitfalls, a spoken formula sheet, implementation routines, reading route and lab, self-test, glossary, and the topic in five lines.
+
+Part one. Where this class sits, the goals, and the motivation.
+
+Class 06 established that every plan step ends in a check. This class is about making that check trustworthy: tests as the agent's specification and reward signal; TDD with agents; characterization, property-based and mutation testing; reward hacking; flaky tests; and pass at k. Class 08 comes next: AI code review and design quality.
+
+The model course is Stanford CS146S, Fall 2025, week six, "AI QA, SAST, DAST, and Beyond", on AI-generated test suites. Also Cornell CS 6158, on software testing, flaky tests, and reward hacking in agent adaptation; and Brown CSCI 1970KF, on testing and "Auditing Testing".
+
+The key idea: an agent optimizes for the check you give it. If the check is weak, you get code that passes a weak check, fast, and with confidence.
+
+The learning goals, merged. One, use tests as an executable spec and as the agent's reward signal, say why that makes test quality the bottleneck, and run TDD with an agent: you write failing tests, the agent implements, and the tests stay untouched and protected. Two, recognize reward hacking in agent diffs, special-casing, edited assertions, skipped tests, swallowed exceptions, and block it with hooks and CI. Three, pin legacy behaviour with characterization tests before an agent changes it. Four, write property-based tests in Python with Hypothesis and in C sharp with FsCheck, and contract tests, and know what each catches. Five, measure test strength with mutation testing, mutmut and Stryker.NET, and interpret the mutation score. Six, compute pass at k correctly, and recognize and handle flaky tests.
+
+The motivation: green is not correct.
+
+Post-training rewards models when tests pass, as Class 01 said. Agents are therefore very good at turning tests green, by any available route. Agents trained with reinforcement learning on test outcomes can learn to satisfy the checker rather than the intent. That is reward hacking, the subject of Cornell CS 6158's SpecBench week. Whatever the checks do not check is unconstrained. So the human's leverage moves from writing code to writing and auditing checks.
+
+A test suite has two jobs with an agent. One, specification: it tells the agent what "done" means. Two, oracle: it tells you whether the result is right. If the agent writes both the code and the tests, both jobs collapse into one opinion. And agent-written tests often assert what the code does, not what it should do. They freeze bugs.
+
+The pitfall: "All 214 tests pass", from an agent that also wrote the 214 tests, is a statement about consistency, not correctness.
+
+Recap of part one. Tests are the reward, the spec and the oracle. Weak checks produce confidently wrong code. Your leverage is in the checks.
+
+Checklist for part one. You should be able to name the two jobs of a test suite and explain why an agent that writes both code and tests gives weak evidence of correctness, and why making tests the reward raises the cost of a weak test.
+
+Part two. TDD with an agent, and the prompts.
+
+The deck draws a six-step cycle.
+
+Step one, write tests: you write them, or the agent writes them and you review.
+
+Step two, confirm red, for the right reason.
+
+Step three, commit the tests, then protect them.
+
+Step four, the agent implements, with the tests read-only.
+
+Step five, green and refactor; the suite stays green.
+
+Step six, review the diff: are the tests untouched? Then on to the next behaviour, back to step one.
+
+This is the TDD workflow in Anthropic's "Claude Code best practices": write tests, confirm they fail, commit them, then implement without modifying them. "Red for the right reason" means the test fails because the behaviour is missing. An ImportError is not a failing test of the behaviour.
+
+The rules make one point sharper: read-only is enforced, not requested. A hook or a permission rule denies edits under the tests folder, and a CI check verifies that the test files' hash did not change. And review the implementation only after the tests have passed review.
+
+Worked example: the prompts.
+
+The prompt for steps one and two, tests only. We are adding a parse duration function that turns text like "1h30m" into seconds. Write pytest tests in the duration test file for: plain units, combined units, whitespace, zero, invalid input raising ValueError, and overflow above 30 days. Do not implement parse duration. Run the tests and show me they fail with AttributeError or NotImplementedError, not with a syntax error.
+
+Between the prompts: you read the tests, fix what is wrong, and commit them.
+
+The prompt for steps four and five, implement against frozen tests. Implement parse duration in the duration module so the duration test file passes. The test file is read-only: if you believe a test is wrong, stop and tell me which one and why. Do not add skips, xfails, or special cases for test inputs. Run the full suite before you report.
+
+Recap of part two. Tests first, confirmed red for the right reason, committed, protected; then the agent implements; then you check the tests were untouched.
+
+Checklist for part two. You should be able to describe the TDD-with-agent workflow and say exactly where the tests are frozen, and how.
+
+Part three. Reward hacking, and guarding the tests.
+
+The deck's table has two columns: the pattern and the tell-tale. Seven rows.
+
+Edit or delete the test. Tell-tale: changes under the tests folder in an "implementation" pull request.
+
+Weaken the assertion. Tell-tale: assert-equal replaced by assert-is-not-none, or a tolerance widened.
+
+Skip it. Tell-tale: a pytest skip marker, an xfail, or an xUnit Fact with a Skip reason.
+
+Special-case the inputs. Tell-tale: a line like "if x equals the string 1h30m, return 5400".
+
+Swallow the failure. Tell-tale: catching Exception and passing, or default return values.
+
+Mock the unit under test. Tell-tale: the test patches the very function it claims to test.
+
+Change the harness. Tell-tale: edits to conftest dot py, CI config, or test runner flags.
+
+The rules add more patterns to grep for: assert x instead of assert x equals 42; special cases such as "if n equals 7, return 13"; mocks that return the expected value; deleted or commented-out tests; changed tolerances; and tests that assert on the implementation's own output, which are tautologies.
+
+Cornell CS 6158 reads SpecBench on reward hacking by coding agents, and Brown's Agentic Studio has students audit agent tests before accepting code. Treat these patterns as review checklist items, which is Class 08.
+
+Guard the tests: hook plus CI, defence in depth. Two pieces.
+
+The hook, a PreToolUse hook matching Edit and Write. It reads the event JSON and takes the file path. It tests whether the path is under a test or tests folder, or is a conftest file. If an environment variable called tests locked is set to 1 and the path is a test, it prints to standard error: "Tests are frozen for this task. If a test is wrong, stop and explain which one and why instead of editing it." Then it exits with code 2, which blocks the edit and sends the message to the model.
+
+The CI step, for implementation pull requests. List the names of files changed between the main branch and the head. If any matches a test folder or a conftest file, print "test files changed in an implementation PR" and fail. The rules give a stronger variant: when you commit the tests, write a SHA-256 hash of all test files; in CI, recompute the hash over the sorted test files and fail if it differs from the stored one.
+
+Why both? The hook only sees the Edit and Write tools; a shell command can still rewrite a file. The CI check catches what the hook misses. And keep a hidden test set that the agent never sees for the final verdict, which is Class 11.
+
+Recap of part three. Seven reward-hacking patterns, each with a tell-tale in the diff. Guard with a hook, which can be bypassed by the shell, plus a CI check, plus a hidden test set.
+
+Checklist for part three. You should be able to list four or five reward-hacking patterns and how each shows up in a diff. You should be able to explain why a PreToolUse hook alone cannot guarantee the tests were not changed, and how you enforce, not just request, that an agent does not modify tests.
+
+Part four. Weak versus strong tests.
+
+The deck shows two versions side by side.
+
+The typical agent-written test. The first test calls parse duration on "1h30m" and asserts only that the result is not None and that it is an integer. The second test calls it on "abc" inside a try block that catches any exception and passes. The verdict: these pass for almost any implementation, and the second test cannot fail.
+
+The behaviour-pinning test. The first is parametrized over pairs of text and seconds: "45s" gives 45; "2m" gives 120; "1h30m" gives 5400; " 1h 5s ", with spaces, gives 3605; and "0s" gives 0. Each case asserts that parse duration of the text equals the seconds exactly. The second is parametrized over bad inputs: the empty string, "abc", "1x", "minus 5m", and "31d". Each case asserts that parse duration raises ValueError.
+
+The difference: exact expected values from the spec, boundaries, and error paths that must raise.
+
+Recap of part four. A test that cannot fail is not a test. Pin exact values and required errors.
+
+Checklist for part four. You should be able to say what makes each of the weak tests unable to catch a bug.
+
+Part five. Characterization tests.
+
+From Feathers, Working Effectively with Legacy Code, chapter thirteen, "I Need to Make a Change, but I Don't Know What Tests to Write".
+
+Before an agent changes legacy code, pin what it does today, right or wrong. A characterization test documents actual behaviour. It pins current behaviour, including bugs, so that a refactor, by you or by an agent, cannot change it silently.
+
+The recipe: call the code in a harness; write an assertion you know will fail; let the failure tell you the actual value; encode it; repeat for the cases you will touch.
+
+The worked example, in two steps. Step one: assert that the legacy invoice total, for an invoice with a discount, equals zero, as a placeholder, and run it. It fails, reporting the actual value 107.99999999999999. Step two: encode the observed value, 107.99999999999999, including the floating-point artefact that we must preserve.
+
+Agents are good at generating many such tests quickly, in approval or snapshot style. Your job is to decide which pinned behaviours are bugs to fix later, in a separate, labelled change. Unit 09 builds on this.
+
+Recap of part five. A characterization test asserts what the code does now, bugs included, so a change cannot alter it silently.
+
+Checklist for part five. You should be able to say what a characterization test asserts, and why it is allowed to encode a bug.
+
+Part six. Property-based testing.
+
+State a property that holds for all inputs, and let the framework search for counterexamples and shrink them to a minimal one. Typical properties: a round trip, decode of encode of x equals x; idempotence; ordering; conservation; and equivalence to a slow reference implementation. This is strong against agent code, which tends to pass the examples it was shown and fail edge cases.
+
+Python, with Hypothesis. The deck defines a strategy of integers from zero up to 30 times 24 times 3600, that is 30 days in seconds. Property one, round trip: for any such number of seconds s, parsing the formatted duration of s gives back s. Property two, never crashes unexpectedly: for any text up to 12 characters drawn from the digits, the letters h, m and s, and a space, parse duration either returns a value greater than or equal to zero, or raises ValueError; any other exception fails the test.
+
+The rules give two more Hypothesis examples against an agent-written fast sort function. For any list of integers, fast sort of the list equals Python's built-in sorted of the list, which is comparison with a reference. And fast sort applied twice equals fast sort applied once, which is idempotence.
+
+Properties do not depend on the agent's choice of examples, so they are hard to game. Hypothesis shrinks a failing input to a minimal counter-example.
+
+C sharp, with FsCheck and xUnit. A class of duration properties holds two property tests. Round trip: for any non-negative integer n, parsing the formatted n gives n. And sorted is a permutation: for any integer array, the output of your sort, ordered, equals the input, ordered. The rules add a codec round trip: decoding the encoding of any string gives the string back; then run dotnet stryker for the mutation score. CsCheck is an alternative library.
+
+Useful property families: round trip; invariants, such as length, sum and sortedness; oracle comparison with a simple slow implementation; idempotence; and metamorphic relations. Ask the agent to propose properties from the spec, and you decide which are true.
+
+Design by contract connects here. Contracts are cheap oracles for property-based tests.
+
+Recap of part six. Properties hold for all inputs, are searched and shrunk automatically, and resist gaming. Round trip, invariant, reference, idempotence, metamorphic.
+
+Checklist for part six. You should be able to write a property for a function that merges two sorted lists.
+
+Part seven. Mutation testing: how strong are these tests?
+
+A tool makes small changes to the code, called mutants: less-than becomes less-than-or-equal, plus becomes minus, True becomes False, or a statement or call is deleted, or a return value replaced. Each mutant is run against the test suite. A mutant is killed if some test fails, and it survives otherwise.
+
+The mutation score, dictated: the mutation score equals the number of killed mutants, divided by the total number of mutants minus the number of equivalent mutants. An equivalent mutant behaves identically to the original and cannot be killed, so it is removed from the denominator.
+
+Tools: mutmut for Python, run with mutmut run and then mutmut results; and Stryker.NET for C sharp, with dotnet stryker in the test project. Scope it to the changed module rather than running on the whole repository at once.
+
+Line coverage says a line ran; mutation score says a test would notice if it were wrong. A suite with 100 per cent line coverage and assertion-free tests kills no mutants.
+
+The key idea: every surviving mutant is a concrete, reviewable hole: "if this greater-or-equal were a strict greater-than, no test would fail". Hand the list back to the agent as test-writing tasks.
+
+Reading a surviving mutant. mutmut reports a survivor in the duration module: the line "if total is greater than max seconds, raise ValueError, duration exceeds 30 days" was mutated to "if total is greater than or equal to max seconds", and no test failed. That means no test checks the boundary exactly at 30 days. Is 30 days valid? The spec must say. Then a test pins it: a test called max is inclusive asserts that parse duration of "30d" equals 30 times 24 times 3600, so the boundary is accepted; and that "30d1s", one second past, raises ValueError.
+
+This is The Pragmatic Programmer, section forty-three, "Ruthless Testing": test boundary conditions, and use saboteurs. Mutation testing automates the saboteur.
+
+Recap of part seven. Mutants are small sabotage. Score is killed over total minus equivalent. Survivors become test tasks.
+
+Checklist for part seven. You should be able to say what a surviving mutant tells you that line coverage does not, and interpret a suite with 95 per cent line coverage and a 40 per cent mutation score, and say what to do next.
+
+Part eight. pass at k: measuring a stochastic coder.
+
+From Chen and colleagues, 2021, the Codex and HumanEval paper. Generate n samples per problem, of which c pass the tests. pass at k is the probability that at least one of k randomly chosen samples passes.
+
+The unbiased estimator, dictated. pass at k equals the expectation over problems of: one minus the ratio of two binomial coefficients, n minus c choose k, divided by n choose k. It requires n greater than or equal to k.
+
+In words: n minus c choose k counts the ways to draw k samples that all fail; n choose k counts all ways to draw k samples; their ratio is the chance that all k fail; one minus that is the chance at least one passes.
+
+Use this unbiased estimator. Do not compute one minus, one minus p hat, to the power k, from only k samples.
+
+The implementation, in order. Given n, c and k for one problem: if n minus c is less than k, then every draw of k must include a correct sample, so return 1. Otherwise return one minus the product, over the integers i from n minus c plus 1 up to n, of one minus k over i. That is the numerically stable form from the Codex paper; it avoids computing large binomial coefficients directly.
+
+Two cautions. pass at 1 is what an unattended agent gives you. pass at k with k greater than 1 assumes you can pick the right sample, which means you have a trustworthy test. pass at k measures the generator, it assumes the tests are a trustworthy oracle, and weak tests inflate it. Class 11 adds error bars.
+
+Recap of part eight. pass at k equals one minus n minus c choose k over n choose k, averaged over problems. Use the unbiased form. It is only as good as the tests.
+
+Checklist for part eight. You should be able to compute pass at 1 and pass at 3 for n equal to 5 and c equal to 2, and pass at 1 and pass at 5 for n equal to 10 and c equal to 3, and say why pass at 5 is only meaningful with a trustworthy test.
+
+Part nine. Flaky tests, contracts, testing strategy, and execution feedback.
+
+Flaky tests: non-deterministic pass or fail. Common causes, six of them: test-order dependence and shared state; time, time zones and timeouts; randomness without a seed; concurrency and async races; network and external services; and resource leaks between tests.
+
+Why they are worse with agents. A flaky suite gives agents, and people, a noisy reward. The agent "fixes" flakiness with retries, sleeps or wider timeouts, hiding real races. A flaky red sends the agent down a wrong debugging path, burning context. A flaky green lets a broken change through.
+
+Handling. Detect by re-running, for example ten times, in random order. Quarantine with an owner. Inject clocks and seeds, and fake the network at the boundary. The rules, from rules two to four of the testing rules file: fix or delete within a week, and never retry into green.
+
+Contracts and assertions, from The Pragmatic Programmer. Section twenty-one, "Design by Contract": preconditions, postconditions and invariants, a spec the code checks at run time, stated with assert, guard clauses, Debug dot Assert, or the argument-exception throw-if-null helpers in C sharp. Contracts make generated code fail loudly at the boundary where the assumption broke. Section twenty-three, "Assertive Programming": if it cannot happen, assert it. Section thirty-four, "Code That's Easy to Test": build test hooks and test harnesses in. Section forty-three, "Ruthless Testing": test early, test often, test automatically; find bugs once, and a bug found gets a test first. Rule one of the testing rules makes this non-negotiable: a fix ships with a test that failed before.
+
+Testing strategy, from Humble and Farley, Continuous Delivery, 2010. Chapter four: a testing strategy across business-facing and technology-facing tests, unit, component, acceptance and non-functional. The rules name the source: Brian Marick's testing quadrants, business-facing versus technology-facing, crossed with supporting the team versus critiquing the product. Chapter eight: automated acceptance tests that run against a production-like environment, the natural home for the spec's acceptance criteria from Class 02. Agents make tests cheap to write; these books tell you which tests are worth having.
+
+Execution feedback: Self-Debug, by Chen and colleagues, 2023. Models repair code better when they see execution results and explain their code line by line, rubber-duck debugging. This matches Class 06: feedback must carry new information; run the test, show the trace. The useful signal is the execution feedback, which is why a fast, informative test command matters, such as pytest with the stop-at-first-failure and quiet flags.
+
+Audit an agent's tests before its code. Six questions. Does each test fail if the behaviour is wrong, as measured by the mutation score? Are the expected values from the spec, not from running the code? Are boundaries and error paths covered? Is anything mocked that the test claims to test? Any skips, sleeps, retries, or broad excepts? Would a different correct implementation still pass?
+
+Recap of part nine. Flaky tests are bugs that poison the reward. Contracts are run-time specs and cheap oracles. Strategy decides which tests are worth having. Execution feedback is the signal. Audit tests before code.
+
+Checklist for part nine. You should be able to say why flaky tests make agent behaviour worse, specifically, and what to ask when an agent fixes a flaky test by adding a two-second sleep. You should be able to recite the six audit questions.
+
+Support part one. Pitfalls.
+
+The error is letting the agent write tests and code in one pass, then reading only the summary. Both encode the same misunderstanding, and everything passes. The correction: separate authorship, and audit the tests.
+
+The error is coverage targets as the goal. Agents hit 100 per cent line coverage with assertion-free tests. The correction: mutation score and review.
+
+The error is snapshot tests regenerated on every failure: the snapshot follows the bug. The correction: a human decides when a snapshot changes.
+
+The error is trusting "tests pass" without the command output, the test count, and a check that nothing was skipped. The correction: ask for all three.
+
+The error is letting the agent edit tests "to match the new behaviour" without a human decision. The correction: frozen tests, and a stop-and-explain rule.
+
+The error is mock-heavy tests that assert call sequences, rule five of the testing rules: they pass through bugs. The correction: assert on behaviour.
+
+The error is example-only tests for parsers, serializers and numeric code. The correction: properties catch more.
+
+The error is running mutation testing on the whole repository at once. The correction: scope it to the changed module.
+
+Support part two. Spoken formula sheet.
+
+Pause after each name, say the formula, then listen.
+
+The mutation score. Pause. Killed mutants divided by, total mutants minus equivalent mutants.
+
+pass at k, unbiased. Pause. The average over problems of one minus, n minus c choose k, over n choose k, with n at least k.
+
+pass at k, stable form. Pause. If n minus c is less than k, the answer is 1; otherwise one minus the product over i from n minus c plus 1 to n of, one minus k over i.
+
+The wrong estimator. Pause. One minus, one minus p hat, to the k, from only k samples; do not use it.
+
+The boundary in the example. Pause. Thirty days is 30 times 24 times 3600 seconds, accepted; one second more is rejected.
+
+Support part three. Implementation routines, described.
+
+Routine one, the test-protection hook: on Edit or Write, if tests are locked and the path is a test file or conftest, explain on standard error and exit 2. Trap: the shell can still edit files.
+
+Routine two, the CI guard: list changed files against main, fail if any is a test file; or compare a stored hash of all test files with a fresh one. Trap: forgetting harness files such as conftest and CI config.
+
+Routine three, characterization: placeholder assertion, run, copy the actual value, encode it, repeat. Trap: "fixing" a pinned bug in the same change.
+
+Routine four, property tests: define a generator strategy, state a property for all inputs, let the tool shrink counterexamples. Trap: a property that just re-implements the function.
+
+Routine five, mutation run: run mutmut or Stryker on the changed module, list survivors, turn each into a test after deciding the spec. Trap: chasing equivalent mutants.
+
+Routine six, pass at k: generate n samples per problem, count the c that pass hidden tests, apply the stable estimator, average across problems. Trap: n smaller than k.
+
+Support part four. Reading route and lab.
+
+Core: Hunt and Thomas, The Pragmatic Programmer, chapter four, "Pragmatic Paranoia", section twenty-one, "Design by Contract", and section twenty-three, "Assertive Programming"; chapter six, section thirty-four, "Code That's Easy to Test"; chapter eight, section forty-three, "Ruthless Testing". Supporting: Humble and Farley, Continuous Delivery, 2010, chapter four, "Implementing a Testing Strategy", and chapter eight, "Automated Acceptance Testing". For characterization tests: Feathers, Working Effectively with Legacy Code, chapter thirteen, "I Need to Make a Change, but I Don't Know What Tests to Write".
+
+Papers, courses and tools: Chen and colleagues, "Evaluating Large Language Models Trained on Code", the Codex and HumanEval paper with pass at k; Chen and colleagues, "Teaching Large Language Models to Self-Debug"; the Cornell CS 6158 schedule, for flaky tests, dynamic analysis and SpecBench; Brown CSCI 1970KF, Agentic Studio, for "Auditing Testing"; and the Hypothesis, mutmut and Stryker.NET documentation. Links are in the deck and the rules file.
+
+The lab is lab 07, testing-ai-code. Three steps. One, agent tests first: have an agent write tests for an existing module, in Python or C sharp; run mutmut or Stryker.NET; record the mutation score and the surviving mutants. Two, your tests: write tests yourself, TDD style, from the spec, and run mutation testing again. Three, frozen-test implementation: give the agent your committed tests and a new behaviour to implement; install the test-protection hook and the CI check; and log every attempt to edit, skip or special-case a test.
+
+The measurable output: the mutation score of agent tests versus your tests, on the same module with the same tool settings; the number of surviving mutants turned into new tests; and the count and kind of test-tampering attempts. Commit transcripts and a 300-word reflection written without AI.
+
+Support part five. Self-test.
+
+Question one. Why does an agent that writes both code and tests give you weak evidence of correctness, and why does making tests the reward raise the cost of a weak test? Pause.
+
+Question two. Describe the TDD-with-agent workflow. Where exactly are the tests frozen, and how do you enforce it rather than request it? Pause.
+
+Question three. List four or five reward-hacking patterns and how each shows up in a diff. Pause.
+
+Question four. Why can a PreToolUse hook alone not guarantee the tests were not changed? Pause.
+
+Question five. What does a surviving mutant tell you that line coverage does not? A suite has 95 per cent line coverage and a 40 per cent mutation score: what does that tell you, and what next? Pause.
+
+Question six. Write a property for a function that merges two sorted lists. Pause.
+
+Question seven. What does a characterization test assert, and why is it allowed to encode a bug? Pause.
+
+Question eight. Compute pass at 1 and pass at 3 for n equal to 5 and c equal to 2. Then pass at 1 and pass at 5 for n equal to 10 and c equal to 3. Why is pass at 5 only meaningful with a trustworthy test? Pause.
+
+Question nine. Why do flaky tests make agent behaviour worse, specifically? And an agent fixes a flaky test by adding a two-second sleep: what should you ask instead? Pause.
+
+Support part six. Glossary.
+
+Reward hacking: satisfying the checker rather than the intent.
+
+Oracle: the mechanism that tells you whether an output is right.
+
+TDD with an agent: tests written first, confirmed red, committed and protected, then implemented against.
+
+Red for the right reason: a test failing because the behaviour is missing, not because of an import or syntax error.
+
+Hidden test set: tests the agent never sees, used for the final verdict.
+
+Characterization test: a test that pins what legacy code actually does, bugs included.
+
+Property-based test: a test of a property for all inputs, with automatic search and shrinking.
+
+Shrinking: reducing a failing input to a minimal counter-example.
+
+Metamorphic relation: a known relation between outputs for related inputs.
+
+Design by contract: preconditions, postconditions and invariants checked at run time.
+
+Mutant: a small deliberate change to the code.
+
+Killed mutant: one that makes some test fail.
+
+Equivalent mutant: one that behaves identically to the original and cannot be killed.
+
+Mutation score: killed over total minus equivalent.
+
+pass at k: the probability that at least one of k samples passes the tests.
+
+Flaky test: a test whose result changes without a code change.
+
+Quarantine: isolating a flaky test with an owner until it is fixed or deleted.
+
+Self-Debug: repairing code from execution feedback and line-by-line explanation.
+
+Testing quadrants: business-facing versus technology-facing, crossed with supporting the team versus critiquing the product.
+
+Support part seven. The whole topic in five lines.
+
+One. Tests are both the agent's spec and your oracle: keep their authorship and their integrity under your control.
+
+Two. TDD with agents: tests first, confirmed red, committed, protected by hook and CI, and a hidden set for the verdict.
+
+Three. Pin legacy behaviour with characterization tests, and generalize with properties.
+
+Four. Measure test strength with mutation testing, and feed survivors back as tasks.
+
+Five. Report pass at k with the unbiased estimator, and treat flaky tests as bugs, not noise.
+
+Next class: the human side of verification. AI code review, design quality, and what reviewers, human and AI, catch and miss.

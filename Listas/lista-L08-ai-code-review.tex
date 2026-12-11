@@ -1,0 +1,673 @@
+% =============================================================================
+% L08 --- Class 08: AI code review and design quality: exercise list with answer key (one source, two PDFs).
+%
+% Build (from Listas/, each command twice):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L08-ai-code-review.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L08-ai-code-review-gabarito "\def\buildkey{}\input{lista-L08-ai-code-review.tex}"
+% Check: pdffonts on both PDFs -> Type 1 + uni=yes only.
+% Numbers: python Listas/check/L08-check.py ; programs: Listas/check/L08/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L08 --- Class 08: AI code review and design quality}
+\newcommand{\espacoresol}{4cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L08\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+\newcommand{\bloco}[3]{\bigskip\noindent
+  {\large\bfseries\color{blue!55!black}Block #1 --- #2}\hfill\textit{(#3)}\par
+  \noindent\rule{\linewidth}{0.3pt}\smallskip}
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\medskip\needspace{5\baselineskip}\noindent
+  \textbf{Question \thequestao.}~#1\par}
+\newcommand{\fonte}[1]{\par\noindent{\small\textit{Source:} #1}\par\smallskip}
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+\sloppy\setlength{\emergencystretch}{3em}
+
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+\newcommand{\passo}[2]{\par\smallskip\noindent\textbf{Step --- #1.}~#2}
+\newcommand{\intuicao}[1]{\par\smallskip\noindent\textit{Intuition.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}}
+
+% ====================== CODE ======================
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,rulecolor=\color{black!30},xleftmargin=0.5em,xrightmargin=0.5em,
+  showstringspaces=false,upquote=true}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,required,sealed,interface,
+  async,await,readonly,decimal,namespace,using,get,set}}
+
+
+% =============================================================================
+\begin{document}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Ten exercises for Class 08 (\texttt{rules/08\_ai-code-review.md},
+deck \texttt{Aula/class-08/class-08-ai-code-review.tex}). Questions 1--6 are real book exercises: five from Hunt
+and Thomas, \textit{The Pragmatic Programmer} (1st ed.; answers in its Appendix B), on orthogonality and the Law
+of Demeter, and one self-assessment question from Richards and Ford, \textit{Fundamentals of Software
+Architecture} (no answer in the book). Their statements are reproduced verbatim, with whatever they refer to in a
+\emph{Referenced material} block. Questions 7--10 are original exercises (marked \emph{Origin}) on the parts of the
+unit the books do not exercise: modularity metrics as a CI gate, scoring an AI reviewer, slop, and a full review of
+an agent's diff. \texttt{Listas/check/L08-check.py} reproduces every number in the solutions; the programs in
+\texttt{Listas/check/L08/} were run and their output is quoted as observed. Show your steps.\par}
+
+% =============================================================================
+\bloco{1}{Book exercises: orthogonality, the Law of Demeter, fitness functions}{Questions 1--6}
+
+% ---------------------------------------------------------------- Q1
+\questao{Which \texttt{Split} is more orthogonal? (basic)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer: From Journeyman to Master}, 1st ed. (2000), ch.~2,
+\S8 \emph{Orthogonality}, Exercise 1, printed p.~43 [PDF p.~69]; answer in the book's Appendix B, printed
+p.~279 [PDF p.~305].}
+You are writing a class called \texttt{Split}, which splits input lines into fields. Which of the following two
+Java class signatures is the more orthogonal design?
+\begin{lstlisting}[language=Java]
+class Split1 {
+    public Split1(InputStreamReader rdr) { ...
+    public void readNextLine() throws IOException { ...
+    public int numFields() { ...
+    public String getField(int fieldNo) { ...
+}
+
+class Split2 {
+   public Split2(String line) { ...
+   public int numFields()  { ...
+   public String getField(int fieldNo) { ...
+}
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\passo{1 --- what orthogonality asks}{Two concerns are orthogonal when a change in one does not affect the other
+(PP \S8). \texttt{Split1} mixes two concerns: \emph{where lines come from} (it owns an
+\texttt{InputStreamReader} and does I/O in \texttt{readNextLine}, which can throw \texttt{IOException}) and
+\emph{how a line is split}. \texttt{Split2} has one concern: it receives a line and splits it.}
+\passo{2 --- consequences}{With \texttt{Split2}, a change of input source (a file, a socket, a string built in
+memory, an environment variable) never touches the splitter, and the splitter is tested with plain strings, no
+stream or I/O error to fake. With \texttt{Split1}, every new source or every change in error handling edits the
+splitting class, and its tests need a reader.}
+\passo{3 --- review angle}{An AI reviewer looking at a generated \texttt{Split1} should ask ``what would change
+for two different reasons here?''. That is the GoF \emph{encapsulate what varies} test applied to one class.}
+\par\textbf{Answer.} \texttt{Split2} is the more orthogonal design: it does one job (splitting a line) and ignores
+where lines come from, so it is easier to develop, test and reuse. This agrees with the book's answer (Appendix B,
+p.~279), which also notes that \texttt{Split2} can split lines ``read from a file, generated by another routine, or
+passed in via the environment''.
+\refbib{PP \S8 Orthogonality (printed pp.~34--43); \texttt{rules/08\_ai-code-review.md}, ``Design quality
+vocabulary''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Law of Demeter I: \texttt{showBalance} (basic)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~5, \S26 \emph{Decoupling and the
+Law of Demeter}, Exercise 25, printed p.~143 [PDF p.~169]; answer in Appendix B, printed p.~293 [PDF p.~319].}
+For the example below and for those in Exercises 26 and 27, determine if the method calls shown are allowed
+according to the Law of Demeter. This first one is in Java.
+\begin{lstlisting}[language=Java]
+public void showBalance(BankAccount acct) {
+    Money amt = acct.getBalance();
+    printToScreen(amt.printFormat());
+}
+\end{lstlisting}
+\begin{refmaterial}
+The Law of Demeter as stated in the same section (Figure 5.1, ``Law of Demeter for functions'', printed p.~141
+[PDF p.~167]): ``The Law of Demeter for functions states that any method of an object should call only methods
+belonging to: itself; any parameters that were passed in to the method; any objects it created; any directly held
+component objects.'' The figure illustrates the four permitted kinds of call with:
+\begin{lstlisting}[language=C++]
+class Demeter {
+private:
+      A *a;
+      int func();
+public:
+      //...
+      void example(B& b);
+}
+
+void Demeter::example(B& b) {
+      C c;
+      int f = func();
+      b.invert();
+      a = new A();
+      a->setActive();
+      c.print();
+}
+\end{lstlisting}
+\end{refmaterial}
+\resolespaco
+\begin{sol}
+\passo{1 --- classify each receiver}{\texttt{acct} is a parameter, so \texttt{acct.getBalance()} is allowed.
+\texttt{amt} is neither \texttt{this}, a parameter, an object the method created, nor a component it holds: it is
+an object \emph{returned by} a parameter. Calling \texttt{amt.printFormat()} reaches through \texttt{acct} into
+its internals.}
+\passo{2 --- what the coupling costs}{\texttt{showBalance} now depends on \texttt{Money} as well as
+\texttt{BankAccount}; if \texttt{BankAccount} later stores the balance in another type, this caller breaks.}
+\passo{3 --- fix}{Ask the object that owns the knowledge:}
+\begin{lstlisting}[language=Java]
+void showBalance(BankAccount b) {
+    b.printBalance();
+}
+\end{lstlisting}
+\par\textbf{Answer.} \texttt{acct.getBalance()} is allowed (parameter); \texttt{amt.printFormat()} is not (an
+object obtained from a parameter). Delegating to \texttt{b.printBalance()} removes the coupling to \texttt{Money}.
+Same as the book's answer (p.~293). Strictly, the C++ figure forbids the call; in practice, many teams treat
+immutable value objects such as \texttt{Money} as an accepted exception, but the book's answer does not.
+\refbib{PP \S26 (printed pp.~138--143); deck slide ``Design quality under high-volume generation''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{Law of Demeter II: \texttt{Colada} (basic)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~5, \S26, Exercise 26, printed
+p.~143 [PDF p.~169]; answer in Appendix B, printed p.~294 [PDF p.~320].}
+This example is also in Java.
+\begin{lstlisting}[language=Java]
+public class Colada {
+    private Blender myBlender;
+    private Vector myStuff;
+
+    public Colada() {
+        myBlender = new Blender();
+        myStuff = new Vector();
+    }
+    private void doSomething() {
+        myBlender.addIngredients(myStuff.elements());
+    }
+}
+\end{lstlisting}
+\begin{refmaterial}
+The instruction this exercise continues (Exercise 25, p.~143): ``For the example below and for those in Exercises
+26 and 27, determine if the method calls shown are allowed according to the Law of Demeter.'' The law (Figure 5.1,
+p.~141): a method should call only methods belonging to itself, any parameters passed in to the method, any
+objects it created, and any directly held component objects.
+\end{refmaterial}
+\resolespaco
+\begin{sol}
+\passo{1 --- receivers}{\texttt{myBlender} and \texttt{myStuff} are fields of \texttt{Colada}, and the
+constructor creates both: they are directly held components (and objects it created).}
+\passo{2 --- the argument}{\texttt{myStuff.elements()} returns an \texttt{Enumeration} that is only passed on,
+not called. Passing a value along is not a Demeter violation; calling methods on it would be.}
+\par\textbf{Answer.} Both calls, \texttt{addIngredients} and \texttt{elements}, are allowed: \texttt{Colada}
+creates and owns \texttt{myBlender} and \texttt{myStuff}. Agrees with the book's answer (p.~294).
+\refbib{PP \S26, Figure 5.1 (printed p.~141).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Law of Demeter III: \texttt{processTransaction} (medium)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~5, \S26, Exercise 27, printed
+p.~143 [PDF p.~169]; answer in Appendix B, printed p.~294 [PDF p.~320].}
+This example is in C++.
+\begin{lstlisting}[language=C++]
+void processTransaction(BankAccount acct, int) {
+    Person *who;
+    Money amt;
+
+    amt.setValue(123.45);
+    acct.setBalance(amt);
+    who = acct.getOwner();
+    markWorkflow(who->name(), SET_BALANCE);
+}
+\end{lstlisting}
+\begin{refmaterial}
+The instruction this exercise continues (Exercise 25, p.~143): ``For the example below and for those in Exercises
+26 and 27, determine if the method calls shown are allowed according to the Law of Demeter.'' The law (Figure 5.1,
+p.~141): a method should call only methods belonging to itself, any parameters passed in to the method, any
+objects it created, and any directly held component objects.
+\end{refmaterial}
+\resolespaco
+\begin{sol}
+\passo{1 --- receivers, call by call}{}
+\begin{center}\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Call & Receiver is & Allowed?\\
+\midrule
+\texttt{amt.setValue(123.45)} & an object the function created (on the stack) & yes\\
+\texttt{acct.setBalance(amt)} & a parameter & yes\\
+\texttt{acct.getOwner()} & a parameter & yes\\
+\texttt{who->name()} & an object returned by a parameter & \textbf{no}\\
+\texttt{markWorkflow(\ldots)} & a free function (not a method call on an object) & yes\\
+\bottomrule
+\end{tabular}
+\end{center}
+\passo{2 --- fix}{Ask the account for the name: \texttt{markWorkflow(acct.name(), SET\_BALANCE);}. The function
+should not know that the name lives in a \texttt{Person}; the owner could be a business or a polymorphic customer.}
+\par\textbf{Answer.} All calls are allowed except \texttt{who->name()}, which reaches through \texttt{acct} into
+its owner. Replace the last two lines by \texttt{markWorkflow(acct.name(), SET\_BALANCE)}. This is the book's
+answer (p.~294). The C\# equivalent in the rules file is \texttt{order.Customer.Address.City}, fixed by
+\texttt{order.ShippingCity()}.
+\refbib{PP \S26; \texttt{rules/08\_ai-code-review.md}, ``Code patterns'' (Law-of-Demeter smell).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Physical decoupling: two C++ headers (medium)}
+\fonte{Hunt and Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), ch.~5, \S26, Exercise 24, printed
+p.~143 [PDF p.~169]; answer in Appendix B, printed p.~293 [PDF p.~319].}
+We discussed the concept of physical decoupling in the box on on the facing page. Which of the following C++
+header files is more tightly coupled to the rest of the system?
+\begin{lstlisting}[language=C++]
+person1.h:                           person2.h:
+
+#include "date.h"                    class Date;
+
+class Person1 {                      class Person2 {
+private:                             private:
+    Date myBirthdate;                    Date *myBirthdate;
+public:                              public:
+    Person1(Date &birthDate);            Person2(Date &birthDate);
+    // ...                               // ...
+\end{lstlisting}
+\begin{refmaterial}
+The box on the facing page (``Physical Decoupling'', printed p.~142 [PDF p.~168]): ``In this section we're
+concerned largely with designing to keep things logically decoupled within systems. However, there is another kind
+of interdependence that becomes highly significant as systems grow larger. In his book \textit{Large-Scale C++
+Software Design} [Lak96], John Lakos addresses the issues surrounding the relationships among the files,
+directories, and libraries that make up a system. Large projects that ignore these physical design problems wind up
+with build cycles that are measured in days and unit tests that may drag in the entire system as support code,
+among other problems. Mr. Lakos argues convincingly that logical and physical design must proceed in tandem---that
+undoing the damage done to a large body of code by cyclic dependencies is extremely difficult. We recommend this
+book if you are involved in large-scale developments, even if C++ isn't your implementation language.''
+\end{refmaterial}
+\resolespaco
+\begin{sol}
+\passo{1 --- what each header needs}{\texttt{Person1} holds a \texttt{Date} \emph{by value}, so the compiler
+must know \texttt{sizeof(Date)} to lay out \texttt{Person1}: the full definition is required and
+\texttt{date.h} is included. \texttt{Person2} holds a \emph{pointer} and takes a reference; both have known size
+without the definition, so the forward declaration \texttt{class Date;} suffices (unless an inline function in the
+header uses \texttt{Date}'s members).}
+\passo{2 --- the transitive effect}{Every file that includes \texttt{person1.h} now also includes
+\texttt{date.h} and whatever it includes; every change to \texttt{date.h} recompiles all users of \texttt{Person1}.
+Repeated across a code base, one include pulls in most of the system: long builds, and test harnesses that drag
+in unrelated code (the box's warning).}
+\passo{3 --- the general lesson}{The same holds for C\# projects and Python packages: an import edge is an
+efferent coupling (Question 7) even when no method is called across it. A review rule ``no new project reference
+without a reason'' catches the agent habit of adding references to make code compile.}
+\par\textbf{Answer.} \texttt{person1.h} is more tightly coupled: it forces every client of \texttt{Person1} to
+include \texttt{date.h}. \texttt{person2.h} needs only a forward declaration. Same as the book's answer (p.~293),
+which adds that on a small project this costs nothing, but once the pattern is common ``you soon find that including one header
+file ends up including most of the rest of the system''.
+\refbib{PP \S26 and the ``Physical Decoupling'' box (printed p.~142); FSA ch.~3 (coupling).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Architecture fitness functions (medium)}
+\fonte{Richards and Ford, \textit{Fundamentals of Software Architecture}, 1st ed. (2020), Appendix
+``Self-Assessment Questions'', Chapter 6 (Measuring and Governing Architecture Characteristics), Question 2,
+printed p.~375 [PDF p.~395]; no answer given in the book (the solution draws on ch.~6, printed pp.~82--86 [PDF
+pp.~102--106]).}
+What is an architecture fitness function? How can they be used to analyze an architecture?
+\resolespaco
+\begin{sol}
+\passo{1 --- definition}{FSA (p.~83) defines an \emph{architecture fitness function} as ``Any mechanism that
+provides an objective integrity assessment of some architecture characteristic or combination of architecture
+characteristics.'' The term comes from evolutionary computing, where a fitness function scores how close an output
+is to the aim.}
+\passo{2 --- mechanisms}{``Any mechanism'' includes existing tools used with this intent (FSA Figure 6-2):
+metrics, monitors, unit-testing libraries, chaos engineering. The book's examples (pp.~84--86) are a JDepend test
+that fails the build if packages have cyclic dependencies (Example 6-2), and a test that fails if any package's
+distance from the main sequence exceeds a tolerance (Example 6-3).}
+\passo{3 --- how they analyse an architecture}{(i) Pick the characteristics that matter (modularity,
+performance, security\ldots). (ii) Express each as an objective, executable check. (iii) Run the checks
+continuously, in the build, so a violation is reported when it is introduced, not weeks later at a code review
+(FSA p.~85: ``Code reviews help but happen too late''). (iv) Agree the checks with the developers, so they
+understand their purpose. A fitness function thus turns an architectural intention into a gate that every change,
+human or agent, must pass.}
+\passo{4 --- the two book examples in Python}{\texttt{Listas/check/L08/fitness.py} (run; output in
+Question~7):}
+\begin{lstlisting}[language=Python]
+from graphlib import TopologicalSorter, CycleError
+
+def metrics(deps, abstract, total):
+    """{module: (Ca, Ce, I, A, D)}; deps[m] = modules m depends on."""
+    ca = {m: sum(m in deps[o] for o in deps) for m in deps}
+    out = {}
+    for m in deps:
+        ce = len(deps[m])
+        i = ce / (ca[m] + ce) if ca[m] + ce else 0.0
+        a = abstract[m] / total[m]
+        out[m] = (ca[m], ce, i, a, abs(a + i - 1))
+    return out
+
+def fitness(deps, abstract, total, tol=0.5):
+    TopologicalSorter(deps).prepare()   # raises CycleError on a cycle
+    return sorted(m for m, (*_, d) in metrics(deps, abstract, total).items() if d > tol)
+\end{lstlisting}
+\par\textbf{Answer.} A fitness function is any mechanism that objectively assesses an architecture characteristic
+(FSA p.~83). Architects use them by encoding each important characteristic as an automated check (a metric
+threshold, a dependency rule, a monitor, a chaos test) and running it in continuous integration, so the
+architecture is verified on every change instead of by inspection. With agents producing many diffs, this is the
+layer that defends structure without a human reading every import.
+\refbib{FSA ch.~6, ``Governance and Fitness Functions'' (printed pp.~82--86); deck slide ``Fitness functions:
+let CI defend the architecture''.}
+\end{sol}
+
+% =============================================================================
+\bloco{2}{Original exercises: metrics, reviewer scoring, slop, a full review}{Questions 7--10}
+
+% ---------------------------------------------------------------- Q7
+\questao{Modularity metrics as a CI gate (medium)}
+\origem{original exercise on modularity metrics and fitness functions, built on \texttt{rules/08\_ai-code-review.md}
+(``Design quality vocabulary'') and FSA ch.~3, Equations 3-3 to 3-5 (printed pp.~44--46) and ch.~6, Example 6-3
+(printed p.~86).}
+A .NET solution has five modules. Module-level dependencies (an arrow means ``references''), after an agent's PR,
+are: \texttt{Api}$\to$\texttt{Orders}, \texttt{Api}$\to$\texttt{Billing}, \texttt{Api}$\to$\texttt{Contracts},
+\texttt{Orders}$\to$\texttt{Contracts}, \texttt{Orders}$\to$\texttt{Shared}, \texttt{Billing}$\to$\texttt{Contracts},
+\texttt{Billing}$\to$\texttt{Shared}, and the new edge \texttt{Billing}$\to$\texttt{Orders} added by the PR.
+Abstract types / all types per module: \texttt{Api} 0/4, \texttt{Orders} 1/8, \texttt{Billing} 1/6,
+\texttt{Contracts} 4/5, \texttt{Shared} 0/6. Count couplings as distinct modules; take abstractness as abstract
+types over all types (Martin's definition; FSA's Equation 3-3 writes the ratio as $m_a/m_c$).
+\begin{enumerate}[label=(\alph*)]
+\item Compute $C_a$, $C_e$, $I$, $A$ and $D$ for each module.
+\item A fitness function fails any module with $D>0.5$ (the tolerance of FSA Example 6-3). Which module fails, and
+what does its position on the $A$--$I$ plane mean?
+\item Recompute $I$ and $D$ for \texttt{Orders} and \texttt{Billing} \emph{before} the PR. Is the new edge
+worth a review comment?
+\item A follow-up agent PR adds \texttt{Orders}$\to$\texttt{Billing}. What does the cycle fitness function do?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $C_a$: afferent (incoming) couplings; $C_e$: efferent (outgoing) couplings, both counted in modules.
+\item $I=C_e/(C_a+C_e)$ (instability, $I=0$ if the module has no couplings); $A$: abstract types / all types;
+$D=|A+I-1|$: distance from the main sequence $A+I=1$.
+\end{notacao}
+\passo{(a) table}{Counting arrows into and out of each module:
+\begin{center}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Module & $C_a$ & $C_e$ & $I$ & $A$ & $D$\\
+\midrule
+\texttt{Api} & 0 & 3 & $3/3=1$ & 0 & $|0+1-1|=0$\\
+\texttt{Orders} & 2 (Api, Billing) & 2 & $2/4=0.5$ & $1/8=0.125$ & $|0.125+0.5-1|=0.375$\\
+\texttt{Billing} & 1 (Api) & 3 & $3/4=0.75$ & $1/6=0.1667$ & $|0.1667+0.75-1|=0.0833$\\
+\texttt{Contracts} & 3 & 0 & 0 & $4/5=0.8$ & $|0.8+0-1|=0.2$\\
+\texttt{Shared} & 2 & 0 & 0 & 0 & $|0+0-1|=1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\texttt{python fitness.py} printed the same values (e.g.\ \texttt{Shared Ca=2 Ce=0 I=0.0000 A=0.0000 D=1.0000}).}
+\passo{(b) the failing module}{Only \texttt{Shared} ($D=1>0.5$); the script printed \texttt{fails D<=0.5:
+['Shared']}. $I=0$ and $A=0$ is the ``zone of pain'': concrete code that others depend on, so every change to it
+ripples outward and nothing can be substituted. A shared utility module is the usual culprit, and it is where agents
+add ``helpers''. Remedies: move each helper to the module that owns the knowledge, or put an abstraction in front
+of it.}
+\passo{(c) before the PR}{Without \texttt{Billing}$\to$\texttt{Orders}: \texttt{Orders} has $C_a=1$, $C_e=2$, so
+$I=2/3=0.6667$ and $D=|0.125+0.6667-1|=0.2083$; \texttt{Billing} has $C_a=1$, $C_e=2$, so $I=0.6667$ and
+$D=|0.1667+0.6667-1|=0.1667$. After the PR, \texttt{Orders} became more stable ($I$: $0.667\to0.5$) and further
+from the main sequence ($D$: $0.208\to0.375$) because it gained a client, while \texttt{Billing} became less
+stable. No threshold is crossed, but a new edge between two \emph{domain} modules is a design decision, not an
+implementation detail: the review comment should ask why \texttt{Billing} needs \texttt{Orders} (probably a type
+that belongs in \texttt{Contracts}).}
+\passo{(d) the cycle}{\texttt{Orders}$\to$\texttt{Billing} plus \texttt{Billing}$\to$\texttt{Orders} is a
+cycle; \texttt{TopologicalSorter.prepare()} raised \texttt{CycleError}, and the script printed \texttt{cycle
+detected: ['Billing', 'Orders', 'Billing']}. The build fails before any human reads the PR.}
+\par\textbf{Answer.} (a) as tabulated; (b) \texttt{Shared}, $D=1$, the zone of pain; (c) before: \texttt{Orders}
+$I=0.667$, $D=0.208$; \texttt{Billing} $I=0.667$, $D=0.167$; the edge passes the gate but deserves a ``why'' comment;
+(d) the cycle check fails the build. Check of the unit's self-check question 5: $C_a=6$, $C_e=2$ gives
+$I=2/8=0.25$, a fairly stable module.
+\refbib{FSA ch.~3 (printed pp.~44--46), ch.~6 (pp.~84--86); \texttt{Listas/check/L08/fitness.py};
+\texttt{Listas/check/L08-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Scoring an AI reviewer: ``only report high severity'' (medium)}
+\origem{original exercise on measuring a reviewer, built on \texttt{rules/08\_ai-code-review.md} (``Recall vs
+precision for reviewers'', \texttt{score()} code pattern) and the deck slide ``Measuring a reviewer: precision and
+recall''.}
+To choose a review prompt, a team plants 8 defects in three PRs: 3 of high severity, 5 of medium severity. The same
+model reviews the PRs twice.
+\begin{itemize}
+\item Run A, prompt ``report every issue that survives verification, with a confidence'': 14 findings. Sorted by
+confidence (highest first), whether each matches a planted defect is
+\texttt{T T T F T T F T F F T F F F} (T = true positive).
+\item Run B, prompt adds ``only report high-severity issues'': 4 findings; 3 of them are the 3 high-severity
+planted defects, the fourth is a false positive.
+\end{itemize}
+\begin{enumerate}[label=(\alph*)]
+\item Compute recall, precision and $F_1$ for A and B.
+\item The team reads only the top 6 findings of A. Compute precision and recall of that cut.
+\item Which configuration should the team adopt, and what did B lose? Relate your answer to the repo rule.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $TP$, $FP$, $FN$: true positives, false positives, missed planted defects.
+\item recall $R=TP/(TP+FN)$; precision $P=TP/(TP+FP)$; $F_1=2PR/(P+R)$.
+\end{notacao}
+\passo{(a) both runs}{A: $TP=7$ (count of T), $FP=7$, $FN=1$: $R=7/8=0.875$, $P=7/14=0.5$,
+$F_1=2(0.5)(0.875)/1.375=0.6364$. B: $TP=3$, $FP=1$, $FN=5$: $R=3/8=0.375$, $P=3/4=0.75$,
+$F_1=2(0.75)(0.375)/1.125=0.5$.}
+\passo{(b) top 6 of A}{The first six labels are T T T F T T: $TP=5$, so $P=5/6=0.8333$ and $R=5/8=0.625$
+($F_1=0.7143$).}
+\passo{(c) decision}{Ranking A's output and reading the top 6 gives \emph{higher} precision than B (0.833 vs 0.75)
+and much higher recall (0.625 vs 0.375), and the rest of the list is still available. B's recall on high-severity
+defects is $3/3=1$, but on the 5 medium defects it is $0/5=0$: the instruction did not make the model better, it
+silently moved the threshold, and the medium defects (which often become incidents) are lost without trace. This is
+why the repo rule says: report everything that survives verification, keep severity and confidence separate, and
+\emph{rank afterwards}.}
+\par\textbf{Answer.} (a) A: $R=0.875$, $P=0.5$, $F_1=0.636$; B: $R=0.375$, $P=0.75$, $F_1=0.5$. (b) top 6 of A:
+$P=0.833$, $R=0.625$. (c) Adopt A with ranking; B traded away all medium-severity recall for a modest precision gain
+that ranking A achieves anyway. A reviewer is judged on recall and precision against known defects, never on its
+number of comments.
+\refbib{\texttt{rules/08\_ai-code-review.md}, ``Recall vs precision for reviewers'' and ``Common pitfalls'';
+\texttt{Listas/check/L08-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Spot the slop in a generated C\# helper (hard)}
+\origem{original exercise on slop and design quality of generated code, built on \texttt{rules/08\_ai-code-review.md}
+(``Slop'', ``Design quality vocabulary'': DRY as knowledge, PP \S7) and the deck slide ``Typical smells of
+AI-generated diffs''.}
+An agent was asked to ``apply the customer's percentage discount at checkout''. The repository already contains
+\begin{lstlisting}[language=CSharp]
+public static class Money
+{
+    public static decimal ApplyPercent(decimal amount, decimal pct) =>
+        Math.Round(amount * (1 - pct / 100m), 2, MidpointRounding.ToEven);
+}
+\end{lstlisting}
+and the agent's PR adds the following (it compiles and its unit test passes):
+\begin{lstlisting}[language=CSharp,numbers=left,numberstyle=\tiny]
+public interface IDiscountCalculator { decimal Apply(decimal price, decimal pct); }
+public interface IDiscountCalculatorFactory { IDiscountCalculator Create(); }
+
+public sealed class DiscountCalculatorFactory : IDiscountCalculatorFactory
+{
+    // Creates a new discount calculator.
+    public IDiscountCalculator Create() => new DiscountCalculator();
+}
+
+public sealed class DiscountCalculator : IDiscountCalculator
+{
+    // This method applies the discount to the price.
+    public decimal Apply(decimal price, decimal pct)
+    {
+        if (pct == null) throw new ArgumentNullException(nameof(pct));
+        try
+        {
+            // Calculate the discounted price
+            var result = price - price * pct / 100m;
+            // Round the result
+            return Math.Round(result, 2);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(ex.Message);
+            return price;
+        }
+    }
+}
+\end{lstlisting}
+\begin{enumerate}[label=(\alph*)]
+\item List each piece of slop with its line numbers and say why it is slop rather than a matter of style.
+\item Which part is worse than slop, because it changes behaviour? Give an input that shows it.
+\item Write the replacement and say what, if anything, the change still needs.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) the slop}{
+\begin{itemize}[leftmargin=1.2em]
+\item Lines 1--8: an interface with one implementation and a factory for one product. Nothing varies, so nothing
+needs encapsulating; the indirection is speculative generality.
+\item Lines 10--28 as a whole: a second copy of knowledge the repo already has (\texttt{Money.ApplyPercent}).
+That is a DRY violation in PP \S7's sense (one business rule, two places), not textual similarity: the next change
+to rounding policy will be made in one place and missed in the other.
+\item Line 14: a defensive branch for an impossible state. A \texttt{decimal} is a value type and cannot be
+\texttt{null}; the compiler reports warning CS0472 (``always false''), which is how
+\texttt{Listas/check/L08/slop/Program.cs} keeps it verbatim (with that warning suppressed).
+\item Lines 6, 12, 17, 19: comments that narrate the code instead of stating a constraint.
+\end{itemize}
+Each is slop because it adds surface that a reader must understand and a maintainer must keep, with no requirement
+behind it. Unfamiliar style (naming, expression bodies, \texttt{var}) would cost nothing to keep.}
+\passo{(b) the behaviour change}{Lines 22--26 catch every exception, print it to the console and return the
+\emph{undiscounted} price. Any failure, such as overflow, becomes a silent wrong amount. Running
+\texttt{dotnet run} in \texttt{Listas/check/L08/slop/} with \texttt{Apply(decimal.MaxValue, -50m)} printed
+\texttt{Value was either too large or too small for a Decimal.} and then \texttt{returned the undiscounted price},
+while \texttt{Money.ApplyPercent} raised \texttt{OverflowException} to its caller. A negative percentage also passes
+unchecked, so a ``discount'' can raise the price.}
+\passo{(c) replacement}{Delete lines 1--28 and call the existing helper at the checkout, validating the input
+where it enters the system:}
+\begin{lstlisting}[language=CSharp]
+if (pct is < 0m or > 100m)
+    throw new ArgumentOutOfRangeException(nameof(pct), pct, "discount must be 0..100%");
+var total = Money.ApplyPercent(subtotal, pct);
+\end{lstlisting}
+\passo{(d) equivalence check}{On 49 ordinary inputs (7 prices $\times$ 7 percentages, including $0$, $0.01$,
+$1234.565$, $12.5\%$, $33.333\%$, $100\%$) the agent's method and the helper agreed on every case (program output:
+\texttt{ordinary inputs: 49 cases, 0 differ}), so deleting the duplicate changes no ordinary result.}
+\par\textbf{Answer.} Slop: the one-implementation interface and factory (1--8), the duplicate of
+\texttt{Money.ApplyPercent} (10--28), the impossible \texttt{null} check (14), the narrating comments (6, 12, 17,
+19). Worse than slop: the catch-all (22--26) turns errors into a silently undiscounted price. Replace all 28 lines
+with a range check at the boundary and a call to the existing helper; the PR still needs a test for the range check
+(0, 100, $-1$, 101). The review question is ``what would I delete?'': here, everything the agent wrote.
+\refbib{\texttt{rules/08\_ai-code-review.md}, ``Slop'' and ``DRY''; PP \S7 (printed pp.~26--33); this repo's
+\texttt{rules/core.md} \#12 (no defensive branches for impossible states); \texttt{Listas/check/L08/slop/}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Review an agent's diff with the finding contract (hard)}
+\origem{original exercise on reviewing an AI-written diff, built on \texttt{rules/08\_ai-code-review.md} (``The
+finding contract'', ``Layered review'') and the deck slides ``A review checklist for AI diffs'' and ``Worked
+example 1 (Python): read this agent diff''.}
+An agent opens a PR titled ``Add order cancellation: a customer can cancel a paid order and is refunded''. The whole
+diff is a new function in \texttt{services/orders.py}; \texttt{db} is a \texttt{sqlite3} connection with
+\texttt{row\_factory = sqlite3.Row}, \texttt{user} is the authenticated user's id, and \texttt{refund(amount)} sends
+money back through the payment provider. Order statuses are \texttt{paid}, \texttt{shipped}, \texttt{cancelled}.
+\begin{lstlisting}[language=Python,numbers=left,numberstyle=\tiny]
+def cancel_order(db, user, order_id: str) -> dict:
+    order = db.execute(
+        f"SELECT id, owner_id, status, total FROM orders WHERE id = '{order_id}'").fetchone()
+    if order is None:
+        return {"ok": False}
+    if order["status"] == "shipped":
+        return {"ok": False, "reason": "already shipped"}
+    db.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (order_id,))
+    refund(order["total"])
+    db.commit()
+    return {"ok": True}
+\end{lstlisting}
+\begin{enumerate}[label=(\alph*)]
+\item Write every finding in the contract format: \texttt{file:line}, claim, concrete failure scenario (inputs or
+state $\to$ wrong outcome), severity and confidence on separate axes. Do not include a working exploit payload.
+\item Which finding should never have reached a human or an AI reviewer, and which layer should have caught it?
+\item Propose a corrected function and say how you would show that each finding is fixed.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(a) findings}{
+\begin{itemize}[leftmargin=1.2em]
+\item \textbf{F1} \texttt{services/orders.py:3}. \emph{Claim:} the query is built by string interpolation of
+\texttt{order\_id}. \emph{Scenario:} an \texttt{order\_id} containing a quote changes the SQL text; crafted input
+can read or match other rows. Observed with a single trailing quote: \texttt{sqlite3.OperationalError:
+unrecognized token}. \emph{Severity:} high. \emph{Confidence:} high.
+\item \textbf{F2} \texttt{services/orders.py:1--8}. \emph{Claim:} \texttt{user} is never used; there is no
+object-level authorization. \emph{Scenario:} user \texttt{mallory} calls \texttt{cancel\_order(db, "mallory",
+"A1")} on Alice's order \texttt{A1} $\to$ the order is cancelled and 40.0 refunded. \emph{Severity:} high (money,
+other users' data). \emph{Confidence:} high.
+\item \textbf{F3} \texttt{services/orders.py:6--9}. \emph{Claim:} only \texttt{shipped} is rejected, so an
+already \texttt{cancelled} order can be cancelled again. \emph{Scenario:} two calls (a double click, a client
+retry) on order \texttt{A1} $\to$ \texttt{refund(40.0)} twice. \emph{Severity:} high. \emph{Confidence:} high.
+\item \textbf{F4} \texttt{services/orders.py:8--10}. \emph{Claim:} the refund is sent before the status change is
+committed, and the read-check-write is not atomic. \emph{Scenario:} \texttt{commit()} fails (locked database,
+crash) after \texttt{refund()} $\to$ the money is returned but the order stays \texttt{paid}, so it can be
+refunded again; two concurrent calls can both read \texttt{paid}. \emph{Severity:} high. \emph{Confidence:}
+medium (depends on deployment concurrency, which the diff does not show).
+\item \textbf{F5} \texttt{services/orders.py:5}. \emph{Claim:} ``not found'' returns no reason. \emph{Scenario:}
+the UI cannot tell the user why. \emph{Severity:} low. \emph{Confidence:} high. (Reported, ranked last.)
+\end{itemize}}
+\passo{(b) the deterministic layer}{F1 is decided by a tool: Semgrep's Python rules or Bandit (check B608,
+SQL built from strings) flag f-string SQL on every PR. Model tokens and human attention should go to F2--F4, which
+need intent (``only the owner may cancel'') and state reasoning that no linter has. F2 also needs context beyond
+the diff: the reviewer must know that \texttt{user} is the authenticated caller and that ownership is not checked
+upstream.}
+\passo{(c) fix}{One conditional \texttt{UPDATE} carries ownership and state in the database, inside a transaction,
+and the refund happens only after the commit:}
+\begin{lstlisting}[language=Python]
+def cancel_order(db, user, order_id: str) -> dict:
+    with db:                                   # one transaction; rolls back on error
+        cur = db.execute(
+            "UPDATE orders SET status = 'cancelled' "
+            "WHERE id = ? AND owner_id = ? AND status = 'paid'",
+            (order_id, user))
+        if cur.rowcount == 0:
+            return {"ok": False, "reason": "not found or not cancellable"}
+        total = db.execute("SELECT total FROM orders WHERE id = ?",
+                           (order_id,)).fetchone()["total"]
+    refund(total)                              # only after the state change is committed
+    return {"ok": True}
+\end{lstlisting}
+\passo{(d) evidence}{\texttt{Listas/check/L08/review\_fix.py} runs each scenario against both versions on an
+in-memory database. Observed: the agent's version refunded Mallory's request (\texttt{[40.0]}) and refunded twice
+on a repeated cancel (\texttt{[40.0, 40.0]}); the fix refused both (\texttt{[]} and \texttt{[40.0]}); the quoted id
+raised \texttt{OperationalError} in the agent's version and was treated as data by the fix. The script ended with
+\texttt{all scenarios observed as described}. These become the PR's regression tests (fail before, pass after).
+One limit remains: if \texttt{refund} fails after the commit, the order is cancelled but not refunded; a production
+fix records the refund in an outbox row inside the same transaction and lets a worker send it idempotently.}
+\par\textbf{Answer.} Five findings: SQL by interpolation (F1, line 3), no ownership check (F2), repeat
+cancellation double-refunds (F3), refund before commit and a non-atomic check (F4), and a low-severity missing reason
+(F5). F1 belongs to SAST in the deterministic layer. The fix is a single owner- and state-conditioned
+\texttt{UPDATE} in a transaction, refund after commit, with the scenarios as regression tests.
+\refbib{\texttt{rules/08\_ai-code-review.md}, ``The finding contract'', ``Layered review and risk-based oversight'';
+\texttt{rules/code-review.md}; Bell et al., \textit{Agile Application Security}, ch.~10; \texttt{Listas/check/L08/review\_fix.py}.}
+\end{sol}
+
+\end{document}

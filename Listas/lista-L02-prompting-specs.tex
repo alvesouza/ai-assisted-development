@@ -1,0 +1,433 @@
+% =============================================================================
+% L02 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L02-prompting-specs.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L02-prompting-specs-gabarito "\def\buildkey{}\input{lista-L02-prompting-specs.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L02-check.py and Listas/check/L02/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L02 --- Prompting and writing specifications}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L02\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/02\_prompting-specs.md} and the deck
+\texttt{Aula/class-02/class-02-prompting-specs.tex}. Questions 1--5 come from Hunt \& Thomas, \textit{The Pragmatic
+Programmer} (1st ed., 2000; ``PP''), reproduced verbatim with any passage they refer to; numbered exercises have
+answers in the book's Appendix~B, ``Challenges'' have none. Questions 6--10 are original exercises (no book on disk has
+exercises on prompts or agent specs); they open with an \emph{Origin} line. Questions 6 and 7 form a pair: the spec
+you write in 6 is executed as tests in 7. Numbers and programs: \texttt{python Listas/check/L02-check.py}.\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{Genuine requirements or something else?}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~7 ``Before the Project'', \S36 ``The
+Requirements Pit'', Exercise~42, printed p.~211 [PDF p.~237]; answer given in the book's Appendix~B, printed p.~307
+[PDF p.~333].}
+
+Which of the following are probably genuine requirements? Restate those that are not to make them more useful (if possible).
+\begin{enumerate}
+\item The response time must be less than 500 ms.
+\item Dialog boxes will have a gray background.
+\item The application will be organized as a number of front-end processes and a back-end server.
+\item If a user enters non-numeric characters in a numeric field, the system will beep and not accept them.
+\item The application code and data must fit within 256kB.
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\passo{test applied}{A requirement states a need or a constraint imposed from outside (users, environment,
+hardware, law); a statement that picks one way of meeting a need is a design decision dressed as a requirement
+(``users state solutions, not needs'').}
+\passo{items}{(1) Genuine, if it comes from the environment; make it testable: ``95\% of searches return in under
+500~ms with 1,000 concurrent users on the reference hardware''. (2) Not a requirement but a style choice; restate as
+``visual elements (colours, fonts) are configurable by the user; default background grey''. (3) Architecture, not a
+requirement; dig for the need behind it (scaling? several client types? a team boundary?) and record that. (4) A
+policy wrapped in one implementation (beep); restate as ``the system prevents invalid entries in fields and tells
+the user why at the moment of entry''. (5) Probably a hard constraint (the target device has that memory).}
+\passo{why it matters with agents}{An agent implements literally: given (3) it builds a multi-process system for a
+script, given (4) it adds a beep. Specs for agents should state the need and the check, and record solutions only
+when they are real constraints.}
+\resposta{Genuine: 1 and 5. Not requirements: 2 (style), 3 (architecture), 4 (one implementation of a policy);
+restated as above. Agrees with Appendix~B; this answer adds a measurable form of item~1.}
+\refbib{PP \S36; \texttt{rules/02\_prompting-specs.md}, ``The Requirements Pit (\S36)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Scoping an estimate.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~2 ``A Pragmatic Approach'', \S13
+``Estimating'', Exercise~9, printed p.~69 [PDF p.~95]; answer given in the book's Appendix~B, printed pp.~283--284
+[PDF pp.~309--310].}
+
+You are asked ``Which has a higher bandwidth: a 1Mbps communications line or a person walking between two computers
+with a full 4GB tape in their pocket?'' What constraints will you put on your answer to ensure that the scope of
+your response is correct? (For example, you might say that the time taken to access the tape is ignored.)
+\resolespaco
+
+\begin{sol}
+\passo{assumptions that fix the scope}{(i) The tape holds exactly the data to be transferred (it is full and all of
+it is useful). (ii) The walking speed is known and constant. (iii) The distance between the machines is known.
+(iv) Time to write and read the tape is ignored, or equivalently the overheads of tape and line are about equal.
+(v) ``Bandwidth'' means average throughput over one transfer, not latency (the courier has terrible latency).
+(vi) Units: GB and Mbps taken as decimal ($10^9$ bytes, $10^6$ bit/s) unless stated otherwise.}
+\resposta{State the data, speed, distance, ignored overheads, the meaning of bandwidth (throughput, not latency) and
+the unit convention. Appendix~B lists (i)--(iv); (v) and (vi) are additions that change the number by about 7\%
+(Question~3).}
+\refbib{PP \S13 (``Understanding What's Being Asked''); \texttt{rules/02\_prompting-specs.md}, ``Estimating (\S13)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{So which has the higher bandwidth?}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), \S13 ``Estimating'', Exercise~10, printed
+p.~69 [PDF p.~95]; answer given in the book's Appendix~B, printed p.~284 [PDF p.~310].}
+
+So, which has the higher bandwidth?
+\begin{refmaterial}
+The question of Exercise~9 (Question~2): ``Which has a higher bandwidth: a 1Mbps communications line or a person
+walking between two computers with a full 4GB tape in their pocket?''
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $B$: bits on the tape; $r=10^6$ bit/s: line rate; $t=B/r$: time the line needs; $v$: walking speed; $d=vt$: break-even distance.
+\end{notacao}
+\passo{data volume}{Decimal units: $B=4\times8\times10^9=32\times10^9$ bits.}
+\passo{line time}{$t=32\times10^9/10^6=32{,}000$~s $=8.89$~h.}
+\passo{break-even distance}{At $v=3.5$~mph the courier covers $d=8.89\times3.5=31.1$~miles ($50.1$~km) in that time.
+Closer than that, the courier delivers the whole tape before the line finishes: the courier has the higher throughput.
+With binary units ($4\times2^{30}$ bytes) $t=34{,}360$~s $=9.54$~h and $d=33.4$~miles, the same conclusion.}
+\passo{why it is in a prompting unit}{Estimation is part of specifying: when you delegate a task to an agent you are
+also estimating it. Rates scale the same way: a 1~TB drive carried for 2~hours is $8\times10^{12}/7200=1.1$~Gbit/s.
+Make the assumptions explicit, compute, and record the actual (Question~5).}
+\resposta{About $32{,}000$~s ($\approx9$~h) for the line, so the courier wins unless the machines are more than about
+31~miles (50~km) apart. Matches Appendix~B ($32\times10^9$ bits, $32{,}000$~s, roughly 9~hours, 31~miles at
+$3\tfrac12$~mph).}
+\refbib{PP \S13; \texttt{Listas/check/L02-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{When describing beats doing, and when it does not.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~7, \S39 ``The Specification Trap'',
+Challenges, printed p.~219 [PDF p.~245]; no answer given (Challenges have none).}
+
+The shoelace example mentioned in the text is an interesting illustration of the problems of written descriptions.
+Did you consider describing the process using diagrams rather than words? Photographs? Some formal notation from
+topology? Models with wire laces? How would you teach a toddler?
+
+Sometimes a picture is worth more than any number of words. Sometimes it is worthless. If you find yourself
+overspecifying, would pictures or special notations help? How detailed do they have to be? When is a drawing tool
+better than a whiteboard?
+
+\begin{refmaterial}
+The shoelace example (\S39, printed p.~218 [PDF p.~244]): ``Here's a challenge for you. Write a short description that
+tells someone how to tie bows in their shoelaces. Go on, try it! If you are anything like us, you probably gave up
+somewhere around `now roll your thumb and forefinger so that the free end passes under and inside the left lace\dots'
+It is a phenomenally difficult thing to do. And yet most of us can tie our shoes without conscious thought.''
+(followed by TIP~57, ``Some Things Are Better Done than Described'').
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{shoelaces}{Procedural, spatial skills transfer by demonstration with feedback, not by description: a toddler
+learns by watching, trying and being corrected (``bunny ears''). A diagram sequence helps, a formal knot notation
+does not (the learner cannot read it), and a wire model is a demonstration that stays still.}
+\passo{pictures vs notation}{A picture is worth more when the information is spatial or structural (layout,
+data flow, a state machine), and worthless when the hard part is behaviour at the edges (what happens on an empty
+input?). Detailed enough to remove the ambiguity you actually have, no more; a whiteboard for exploring, a drawing
+tool only for diagrams that will be maintained.}
+\passo{the agent version}{For an agent the ``demonstration'' is an example: a table of input $\to$ exact output,
+an existing file to imitate, a failing test. These beat prose for behaviour (TIP~57 in agent form: show, then let
+the checks judge). Overspecifying internals (``use a class \texttt{DurationParser} with three private methods'')
+is the specification trap: it removes the implementer's room to find a simpler structure and makes the spec as
+brittle as code.}
+\resposta{Words fail for skills and edge behaviour; use demonstrations, examples and executable checks, add
+diagrams only for structure, at the minimum detail that removes real ambiguity.}
+\refbib{PP \S39--\S40; \texttt{rules/02\_prompting-specs.md}, ``The Specification Trap (\S39)'', ``Circles and Arrows (\S40)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{Keep an estimate log.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~2, \S13 ``Estimating'', Challenges,
+printed p.~69 [PDF p.~95]; no answer given (Challenges have none).}
+
+Start keeping a log of your estimates. For each, track how accurate you turned out to be. If your error was greater
+than 50\%, try to find out where your estimate went wrong.
+\resolespaco
+
+\begin{sol}
+\passo{units for agent work}{Estimate in units that convey accuracy and that you can measure: \emph{iterations to
+green} (agent runs until the acceptance tests pass), \emph{review minutes}, and wall time. Tokens or cost if you pay
+per run.}
+\passo{log format}{One row per task:\par
+\noindent\texttt{| date | task | spec ready? | est. iterations | actual | est. review min | actual | error \% | cause |}\par
+with error $=|\text{actual}-\text{estimate}|/\text{estimate}$.}
+\passo{diagnosis when error $>50\%$}{Classify the cause: spec ambiguity (fold the fix into the spec, Question~10),
+missing context (files or docs the agent did not have), environment (flaky tests, slow build), or task size (should
+have been split). Review the log monthly; the pattern tells you whether to improve specs, context or task slicing.}
+\resposta{A per-task log of estimated vs actual iterations to green and review time, with the cause of every miss
+over 50\%, reviewed periodically.}
+\refbib{PP \S13 (``Track your estimates''); \texttt{rules/02\_prompting-specs.md}, ``Estimating (\S13)''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{From a vague request to an executable spec.}
+\origem{original exercise on writing a spec an agent can execute, built on \texttt{rules/02\_prompting-specs.md}
+``From prompt to spec'' (the seven sections) and the deck slide ``From prompt to specification''.}
+
+A colleague writes: ``Add a duration parser to our CLI, something like Go's, it should handle bad input
+gracefully.'' Write the spec you would hand to a coding agent for a command \texttt{durcalc DURATION} that prints the
+number of seconds. Use the seven sections: problem and users; scope and non-goals; interface; acceptance criteria
+(Given/When/Then, testable); worked examples (exact input and output, including errors); constraints; open questions.
+\resolespaco
+
+\begin{sol}
+\passo{problem and users}{Operators type durations such as \texttt{1h30m} in scripts; they need the value in
+seconds, and a clear error when the input is malformed.}
+\passo{scope and non-goals}{In scope: units \texttt{h}, \texttt{m}, \texttt{s}, each at most once, in that order,
+non-negative integers. \emph{Non-goals}: fractions (\texttt{1.5h}), days or weeks, negative durations, locale words
+(``two hours''), a library API, config files, colour output. (Non-goals are where an agent over-builds.)}
+\passo{interface}{\texttt{durcalc DURATION}; stdout: the integer and a newline; exit 0. Errors: nothing on stdout,
+one line on stderr starting \texttt{error: }, exit 2. Wrong number of arguments: \texttt{usage: durcalc DURATION},
+exit 2.}
+\passo{acceptance criteria}{AC1 Given a valid duration, when run, then stdout is the total seconds and exit is 0.
+AC2 Given an empty, unknown-unit, out-of-order or signed input, then exit is 2 and stderr is \texttt{error: invalid
+duration '<input>' (expected e.g. 1h30m, 45s)}. AC3 Given zero or two arguments, then the usage line and exit 2. AC4
+Given more than 168h in total, then \texttt{error: duration '<input>' exceeds the maximum of 168h}, exit 2;
+exactly 168h is accepted.}
+\passo{worked examples}{\texttt{1h30m}$\to$\texttt{5400}; \texttt{45s}$\to$\texttt{45}; \texttt{2h}$\to$\texttt{7200};
+\texttt{0s}$\to$\texttt{0}; \texttt{168h}$\to$\texttt{604800}; \texttt{abc}, empty, \texttt{30m1h}, \texttt{-5m}$\to$ AC2
+message; \texttt{169h}$\to$ AC4 message; no argument $\to$ usage. (These rows become Question~7's table.)}
+\passo{constraints and open questions}{Python 3.12, standard library only, one file; runtime negligible. Open:
+should whitespace (\texttt{1h 30m}) be accepted? Should \texttt{90m} be normalized or accepted as is? (Marked open,
+so the agent asks instead of guessing; default until answered: reject whitespace, accept \texttt{90m}.)}
+\resposta{The seven sections above; ``gracefully'' became AC2--AC4: exact messages, empty stdout, exit code 2.}
+\refbib{\texttt{rules/02\_prompting-specs.md}, ``From prompt to spec'', ``Common pitfalls''; Mehta, \textit{Specs Are the New Source Code}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Acceptance criteria as executable examples.}
+\origem{original exercise on turning a spec's example table into tests, built on \texttt{rules/02\_prompting-specs.md}
+``Code patterns'' (acceptance criteria as executable examples).}
+
+(a) Explain why ``the tool should handle bad input gracefully'' is not an acceptance criterion. (b) Turn the worked
+examples of Question~6 into a table-driven test that runs \texttt{durcalc} as a subprocess and checks stdout, stderr
+and exit code. Use only the standard library. (c) Which spec section tells you that \texttt{30m1h} must fail?
+\resolespaco
+
+\begin{sol}
+\passo{(a)}{It cannot fail: no observable output is specified, so any behaviour (crash with a stack trace, silent
+exit 0) can be argued to be ``graceful''. A criterion must name the input class, the observable result and how it is
+checked.}
+\passo{(b) the test (\texttt{Listas/check/L02/test\_spec\_examples.py})}{}
+\begin{lstlisting}[language=Python]
+PROG = [sys.executable, str(pathlib.Path(__file__).with_name("durcalc.py"))]
+CASES = [  # copied from spec section 5 (worked examples); AC ids from section 4
+    (["1h30m"], "5400\n", "", 0),                                                     # AC1
+    (["45s"], "45\n", "", 0),                                                         # AC1
+    (["2h"], "7200\n", "", 0),                                                        # AC1
+    (["0s"], "0\n", "", 0),                                                           # AC1 boundary
+    (["168h"], "604800\n", "", 0),                                                    # AC4 boundary
+    (["abc"], "", "error: invalid duration 'abc' (expected e.g. 1h30m, 45s)\n", 2),   # AC2
+    ([""], "", "error: invalid duration '' (expected e.g. 1h30m, 45s)\n", 2),         # AC2
+    (["30m1h"], "", "error: invalid duration '30m1h' (expected e.g. 1h30m, 45s)\n", 2),  # AC2 order
+    (["-5m"], "", "error: invalid duration '-5m' (expected e.g. 1h30m, 45s)\n", 2),   # AC2 sign
+    (["169h"], "", "error: duration '169h' exceeds the maximum of 168h\n", 2),        # AC4
+    ([], "", "usage: durcalc DURATION\n", 2),                                         # AC3
+]
+
+if __name__ == "__main__":
+    for argv, out, err, code in CASES:
+        r = subprocess.run(PROG + argv, capture_output=True, text=True)
+        assert (r.stdout, r.stderr, r.returncode) == (out, err, code), (argv, r.stdout, r.stderr, r.returncode)
+    print(f"spec examples: {len(CASES)} rows passed")
+\end{lstlisting}
+\passo{run}{Against the reference implementation \texttt{Listas/check/L02/durcalc.py} (a 40-line regex parser written
+to the spec) the observed output is \texttt{spec examples: 11 rows passed}. With an agent, you would commit this
+file \emph{before} asking for the implementation (Unit~07: tests are the reward).}
+\passo{(c)}{Scope (``each at most once, in that order'') makes it invalid, and the worked examples pin the exact
+error. Without the scope line the order would be an unstated decision the agent flips for you.}
+\resposta{(a) it specifies no observable result; (b) the table-driven test above, 11 rows, all passing against the
+reference implementation; (c) scope and worked examples.}
+\refbib{\texttt{rules/02\_prompting-specs.md}, ``Code patterns''; \texttt{Listas/check/L02/}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Critique and rewrite a prompt.}
+\origem{original exercise on prompt anatomy and pitfalls, built on \texttt{rules/02\_prompting-specs.md} ``Anatomy of a
+strong prompt'', ``Common pitfalls'' and the deck slides ``Anatomy of a prompt'' and ``Pitfalls''.}
+
+\begin{lstlisting}
+You are a world-class senior engineer. CRITICAL: YOU MUST NOT use global variables!!!
+Don't use print statements. Don't write long functions.
+Write a function to parse log lines. Here are examples:
+  "2026-01-01 ERROR db timeout"   -> {"level": "ERROR", "msg": "db timeout"}
+  "2026-01-02 ERROR disk full"    -> {"level": "ERROR", "msg": "disk full"}
+  "2026-01-03 ERROR auth failed"  -> {"level": "ERROR", "msg": "auth failed"}
+Return JSON please. Explain your reasoning after the code.
+\end{lstlisting}
+Identify at least five problems and rewrite the prompt.
+\resolespaco
+
+\begin{sol}
+\passo{problems}{(1) Pressure language (\texttt{CRITICAL}, \texttt{YOU MUST}, ``!!!'') makes current models over-apply
+the rule. (2) Instructions only by negation: says what not to do, not what to do (where should output go instead
+of \texttt{print}? what is ``long''?). (3) Examples share an irrelevant feature: all are \texttt{ERROR}, all two-word
+messages, so the model may hard-code the level or split on the first space only. (4) The date is dropped from the
+output with no statement of whether that is intended. (5) ``Return JSON please'' is ambiguous (the function returns
+a dict? the model replies with JSON?) and prose-requested; use a schema or a typed signature. (6) Reasoning requested
+\emph{after} the code is post-hoc rationalization. (7) No context: language version, input source, malformed-line
+behaviour. (8) The role line adds nothing the task does not.}
+\passo{rewrite}{}
+\begin{lstlisting}
+Write a Python 3.12 function `parse_line(line: str) -> dict | None` for our log files.
+Each line is "<ISO date> <LEVEL> <message>"; LEVEL is one of DEBUG, INFO, WARNING, ERROR.
+Return {"date": "<ISO date>", "level": "<LEVEL>", "msg": "<message>"}; return None for a
+line that does not match (callers count and skip those). Keep it to one function; no I/O,
+no module state, so it is easy to test.
+<examples>
+"2026-01-01 ERROR db timeout"            -> {"date": "2026-01-01", "level": "ERROR", "msg": "db timeout"}
+"2026-01-02 INFO user 42 logged in"      -> {"date": "2026-01-02", "level": "INFO", "msg": "user 42 logged in"}
+"garbage"                                -> None
+</examples>
+Output: only the code block, then three pytest cases built from the examples.
+\end{lstlisting}
+\resposta{Pressure language, negation-only rules, homogeneous examples, unstated field decisions, prose-only output
+format, reasoning after the answer, missing context; rewrite above (positive instructions with reasons, varied
+examples including a failure, typed output contract).}
+\refbib{\texttt{rules/02\_prompting-specs.md}; \texttt{rules/agents.md} \#21.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Self-consistency: when voting helps.}
+\origem{original exercise on the self-consistency technique, built on \texttt{rules/02\_prompting-specs.md} ``Prompt
+techniques catalogue'' and ``Reasoning''.}
+
+A model answers a multi-step question correctly with probability $p$ per sample. You sample $n$ times independently
+and return the majority answer (assume a binary right/wrong outcome). (a) Compute the probability that the majority
+is right for $n=5$ and $p=0.6$, $0.4$ and $0.8$, and for $n=9$, $p=0.6$. (b) What does the case $p=0.4$ teach? (c)
+Name two reasons the independence assumption fails in practice, and the cost of the technique.
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $X\sim\mathrm{Binomial}(n,p)$: number of correct samples; majority right $\iff X\ge\lceil (n+1)/2\rceil$.
+\end{notacao}
+\passo{formula}{$P(\text{majority right})=\sum_{k=\lceil(n+1)/2\rceil}^{n}\binom nk p^k(1-p)^{n-k}$.}
+\passo{$n=5$}{$p=0.6$: $10(0.6)^3(0.4)^2+5(0.6)^4(0.4)+(0.6)^5=0.3456+0.2592+0.07776=0.68256$. $p=0.4$: $0.31744$.
+$p=0.8$: $0.94208$. $n=9$, $p=0.6$: $0.73343$.}
+\passo{(b)}{Voting amplifies whichever answer is more likely. Below $p=0.5$ it makes things worse ($0.317<0.4$).
+It helps only when a single sample is right more often than not.}
+\passo{(c)}{Samples share the prompt, the model and its blind spots, so errors are correlated (a systematic
+misunderstanding wins every vote); and many answers are not binary (several distinct wrong answers split the vote,
+which can help, or a plausible wrong answer dominates). Cost: $n$ times the tokens and latency (parallel calls cut
+the latency). For code, prefer an external check over a vote: run the tests on each sample.}
+\resposta{(a) $0.68256$, $0.31744$, $0.94208$; $n=9$: $0.73343$. (b) Voting helps only if $p>0.5$. (c) Correlated
+errors and non-binary answers; $n\times$ cost.}
+\refbib{\texttt{rules/02\_prompting-specs.md}, ``Prompt techniques catalogue''; Prompting Guide (self-consistency); \texttt{Listas/check/L02-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{An ambiguity log, and where the fix lives.}
+\origem{original exercise on logging and resolving spec ambiguities, built on \texttt{rules/02\_prompting-specs.md}
+learning goal~5, ``Spec-driven workflows'' (RePPIT) and ``Common pitfalls''.}
+
+Three agent runs against the \texttt{durcalc} spec produced: run~1 accepted \texttt{1h 30m}; run~2 rejected
+\texttt{90m}; run~3 accepted \texttt{1h 30m} again after you corrected it in the chat during run~1. (a) Write the
+ambiguity-log rows. (b) Where must each fix live, and why did run~3 repeat run~1's behaviour? (c) In RePPIT, at which
+phase should these ambiguities have surfaced, and why is that cheaper?
+\resolespaco
+
+\begin{sol}
+\passo{(a) log}{Columns \texttt{| \# | spec section | what the agent did | what I meant | fix to spec |}:\par
+\texttt{| 1 | scope | accepted "1h 30m" | reject whitespace | add to non-goals + AC2 example |}\par
+\texttt{| 2 | scope | rejected "90m" | accept, no normalization | add worked example 90m -> 5400 |}}
+\passo{(b)}{Both fixes go into the spec file (and its example table, hence the tests), not the chat. A chat
+correction lives in one transcript; the next run starts from the spec and repeats the guess. This was an open
+question in Question~6: an open question left unresolved will be resolved by the agent, differently each time.}
+\passo{(c)}{In \emph{Propose}: the agent researches and proposes the change as a spec diff; reviewing that text is
+minutes, whereas discovering the ambiguity after \emph{Implement} costs a run, a review and a rework.}
+\resposta{Two log rows; fixes go in the spec and its examples (so they become tests); the chat fix was lost because
+the spec was unchanged; ambiguities should surface at Propose, where they cost a text review instead of a rework.}
+\refbib{\texttt{rules/02\_prompting-specs.md}, ``Spec-driven workflows'', ``Code patterns'' (ambiguity log); deck ``RePPIT''.}
+\end{sol}
+
+\end{document}

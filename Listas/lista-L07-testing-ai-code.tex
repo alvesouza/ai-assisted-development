@@ -1,0 +1,614 @@
+% =============================================================================
+% L07 --- exercise list with answer key (one source, two PDFs).
+%
+% Build (run each twice, from Listas/):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L07-testing-ai-code.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L07-testing-ai-code-gabarito "\def\buildkey{}\input{lista-L07-testing-ai-code.tex}"
+% Check: pdffonts on both PDFs -> Type 1 only, uni = yes.
+% Numbers and programs: Listas/check/L07-check.py and Listas/check/L07/.
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L07 --- Testing and verifying AI-written code}
+\newcommand{\espacoresol}{3.5cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L07\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\newcounter{passo}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+% Question (automatic numbering; resets the equation and step counters)
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\setcounter{passo}{0}%
+  \bigskip\needspace{6\baselineskip}\noindent\textbf{Question \thequestao.}~#1\par}
+% Source line that opens every real exercise
+\newcommand{\fonte}[1]{\par\noindent{\small\sloppy\textit{Source:} #1\par}\smallskip}
+% Origin line that opens every original exercise (never a book source line)
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+% Whatever a statement refers to outside itself (figure, earlier exercise, answer, section)
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+
+% Notation list that opens a solution that uses symbols
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+% Solving space in the blank list
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+
+% Solution pieces (use inside sol)
+\newcommand{\passo}[2]{\par\smallskip\noindent\stepcounter{passo}\textbf{Step \thepasso\ --- #1.}~#2}
+\newcommand{\resposta}[1]{\par\smallskip\noindent\textbf{Answer.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}\par}
+
+% Code listings (C#, Python, shell, JSON)
+\lstdefinelanguage{json}{morestring=[b]", sensitive=true}
+\lstset{basicstyle=\ttfamily\footnotesize, columns=fullflexible, keepspaces=true,
+  breaklines=true, breakatwhitespace=false, frame=single, framerule=0.3pt,
+  rulecolor=\color{black!35}, xleftmargin=0.5em, xrightmargin=0.5em, aboveskip=4pt,
+  belowskip=4pt, showstringspaces=false, keywordstyle=\bfseries, commentstyle=\itshape\color{black!65},
+  upquote=true}
+
+% =============================================================================
+\begin{document}
+\sloppy\setlength{\emergencystretch}{3em}
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/07\_testing-ai-code.md} and the deck
+\texttt{Aula/class-07/class-07-testing-ai-code.tex}. Questions 1--6 are exercises and challenges from Hunt \& Thomas,
+\textit{The Pragmatic Programmer: From Journeyman to Master} (1st ed., 2000), reproduced verbatim with what they refer to;
+the book answers its numbered exercises in Appendix~B, and each solution says where it agrees or differs. Java and
+Eiffel in the statements are the book's; solutions use Python and C\#. Questions 7--10 are original exercises on
+agent-specific topics (pass@$k$, mutation testing, reward hacking, property-based TDD), for which no book on disk has
+exercises. Programs: \texttt{Listas/check/L07/}; run \texttt{python Listas/check/L07-check.py [python-with-hypothesis]}
+(needs Git Bash and \texttt{dotnet}).\par}
+
+% ---------------------------------------------------------------- Q1
+\questao{Good, bad or ugly contracts.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~4 ``Pragmatic Paranoia'', \S21 Design by
+Contract, Exercises~14, 15 and 16, printed pp.~118--119 [PDF pp.~144--145]; answers given in the book's Appendix~B,
+printed pp.~288--289 [PDF pp.~314--315]. Exercises 15 and 16 continue Exercise~14 and are kept together.}
+
+\textbf{14.} What makes a good contract? Anyone can add preconditions and postconditions, but will they do you any good?
+Worse yet, will they actually do more harm than good? For the example below and for those in Exercises 15 and 16,
+decide whether the specified contract is good, bad, or ugly, and explain why.
+
+First, let's look at an Eiffel example. Here we have a routine for adding a \texttt{STRING} to a doubly linked, circular
+list (remember that preconditions are labeled with \texttt{require}, and postconditions with \texttt{ensure}).
+\begin{lstlisting}
+-- Add a unique item to a doubly linked list,
+-- and return the newly created NODE.
+add_item (item : STRING) : NODE is
+   require
+      item /= Void               -- '/=' is 'not equal'.
+      find_item(item) = Void     -- Must be unique
+   deferred                      -- Abstract base class.
+   ensure
+      result.next.previous = result  -- Check the newly
+      result.previous.next = result  -- added node's links.
+      find_item(item) = result       -- Should find it.
+   end
+\end{lstlisting}
+\textbf{15.} Next, let's try an example in Java---somewhat similar to the example in Exercise~14. \texttt{insertNumber}
+inserts an integer into an ordered list. Pre- and postconditions are labeled as in iContract (see [URL~17]).
+\begin{lstlisting}[language=Java]
+private int data[];
+/**
+  * @post data[index-1] < data[index] &&
+  *       data[index] == aValue
+  */
+public Node insertNumber (final int aValue)
+{
+  int index = findPlaceToInsert(aValue);
+  ...
+\end{lstlisting}
+\textbf{16.} Here's a fragment from a stack class in Java. Is this a good contract?
+\begin{lstlisting}[language=Java]
+/**
+  * @pre anItem != null   // Require real data
+  * @post pop() == anItem // Verify that it's
+  *                       // on the stack
+  */
+public void push(final String anItem)
+\end{lstlisting}
+\resolespaco
+
+\begin{sol}
+\passo{Ex.~14: good}{The preconditions state what the caller must guarantee (a real, not-yet-present item) and the
+postconditions state what the routine guarantees (the new node is correctly linked and findable), all in terms of the
+abstraction's observable behaviour, not its representation. Because the routine is \texttt{deferred}, any
+implementation (pointers, array) is acceptable as long as it honours the contract.}
+\passo{Ex.~15: bad}{The postcondition mentions \texttt{index}, a local variable of the implementation, so it ties the
+contract to one implementation. It also fails at the boundary: when the value goes first, \texttt{index-1} is $-1$; and
+the strict \texttt{<} rejects inserting a duplicate into an ordered list. A good postcondition is abstract: ``the list
+is ordered, contains \texttt{aValue}, and its length grew by one''.}
+\passo{Ex.~16: good contract, bad implementation}{The intent (after a push, the top is the item) is right, but
+\texttt{pop()} \emph{removes} the item: checking the postcondition changes the state it checks, a side effect in an
+assertion (a ``Heisenbug'': behaviour differs with checks on and off). Use \texttt{top()}.}
+\passo{why this matters with agents}{Agent-written contracts and assertions fail in the same three ways: they restate
+the implementation (Ex.~15) and so verify nothing, or they carry side effects (Ex.~16). Review them like code: a
+contract should be checkable from outside and free of side effects.}
+\resposta{14 good; 15 bad (implementation-bound, wrong at the first position and for duplicates); 16 a good contract
+written badly (\texttt{pop} instead of \texttt{top}). Agrees with Appendix~B; the duplicate case in Ex.~15 is our
+addition.}
+\refbib{Hunt \& Thomas \S21; \texttt{rules/07\_testing-ai-code.md}, ``Design by Contract and assertions''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{A contract for a blender.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), \S21 Design by Contract, Exercise~17, printed
+p.~119 [PDF p.~145]; answer given in the book's Appendix~B, printed pp.~289--290 [PDF pp.~315--316].}
+
+The classic examples of DBC (as in Exercises 14--16) show an implementation of an ADT (Abstract Data Type)---typically a
+stack or queue. But not many people really write these kinds of low-level classes.
+
+So, for this exercise, design an interface to a kitchen blender. It will eventually be a Web-based, Internet-enabled,
+CORBA-fied blender, but for now we just need the interface to control it. It has ten speed settings (0 means off). You
+can't operate it empty, and you can change the speed only one unit at a time (that is, from 0 to 1, and from 1 to 2, not
+from 0 to 2).
+
+Here are the methods. Add appropriate pre- and postconditions and an invariant.
+\begin{lstlisting}[language=Java]
+int getSpeed()
+void setSpeed(int x)
+boolean isFull()
+void fill()
+void empty()
+\end{lstlisting}
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $s$: current speed (\texttt{getSpeed()}); $F$: \texttt{isFull()}; $x$: requested speed.
+\end{notacao}
+\passo{invariant}{$0\le s<10$ and $(s>0\Rightarrow F)$: the speed is in range and the blender never runs empty.}
+\passo{methods}{\texttt{setSpeed(x)}: pre $0\le x<10$, $|s-x|\le1$, and $(x>0\Rightarrow F)$; post $s=x$.
+\texttt{fill()}: pre $\neg F$; post $F$. \texttt{empty()}: pre $F$ and $s=0$; post $\neg F$. Queries
+(\texttt{getSpeed}, \texttt{isFull}) have no precondition and no side effect.}
+\passo{implementation}{Python, with explicit checks (not \texttt{assert}, which \texttt{python -O} removes), from
+\texttt{Listas/check/L07/blender.py}:}
+\begin{lstlisting}[language=Python]
+class Blender:
+    def __init__(self) -> None:
+        self._speed, self._full = 0, False
+        self._invariant()
+
+    def _invariant(self) -> None:
+        require(0 <= self._speed < 10, f"invariant: speed {self._speed} out of 0..9")
+        require(self._speed == 0 or self._full, "invariant: running while empty")
+
+    def set_speed(self, x: int) -> None:
+        require(0 <= x < 10, f"pre set_speed: {x} out of 0..9")
+        require(abs(self._speed - x) <= 1, f"pre set_speed: {self._speed}->{x} changes by more than one")
+        require(x == 0 or self._full, "pre set_speed: cannot run empty")   # added to Answer 17's pre
+        self._speed = x
+        require(self._speed == x, "post set_speed")
+        self._invariant()
+
+    def fill(self) -> None:
+        require(not self._full, "pre fill: already full")
+        self._full = True
+        require(self._full, "post fill")
+        self._invariant()
+
+    def empty(self) -> None:
+        require(self._full, "pre empty: already empty")
+        require(self._speed == 0, "pre empty: still running")              # added to Answer 17's pre
+        self._full = False
+        require(not self._full, "post empty")
+        self._invariant()
+\end{lstlisting}
+(\texttt{require(cond, what)} raises \texttt{ContractError(what)} when \texttt{cond} is false; \texttt{get\_speed} and
+\texttt{is\_full} return the fields.) Question~5 tests it.
+\passo{comparison with the book}{Appendix~B gives the same invariant and the same pre/postconditions except the two
+marked lines: its \texttt{setSpeed} does not require a full blender and its \texttt{empty} does not require speed~0.
+Those misuses are still caught, but only by the invariant \emph{after} the call. In DbC a precondition failure blames the
+caller and an invariant failure after a method blames the supplier, so stating them as preconditions puts the blame
+where it belongs.}
+\resposta{Invariant $0\le s<10\wedge(s>0\Rightarrow F)$; \texttt{setSpeed}: pre in range, step $\le1$, full if
+$x>0$, post $s=x$; \texttt{fill}: pre $\neg F$, post $F$; \texttt{empty}: pre $F\wedge s=0$, post $\neg F$.}
+\refbib{Hunt \& Thomas \S21; \texttt{rules/07\_testing-ai-code.md}, ``Design by Contract''; \texttt{Listas/check/L07/blender.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{A fencepost.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), \S21 Design by Contract, Exercise~18, printed
+p.~119 [PDF p.~145]; answer given in the book's Appendix~B, printed p.~290 [PDF p.~316].}
+
+How many numbers are in the series $0, 5, 10, 15, \ldots, 100$?
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $a$, $b$: first and last term; $d$: step; $N$: number of terms.
+\end{notacao}
+\passo{count}{An arithmetic series from $a$ to $b$ with step $d$ has $N=(b-a)/d+1=(100-0)/5+1=21$ terms. Answering 20
+counts the gaps, not the posts.}
+\passo{what to test}{Off-by-one errors live at the ends, which is where example-based tests written by (or shown to) an
+agent rarely look. Pin the boundaries explicitly (first, last, empty, one element) and state the count as a property:
+\texttt{len(range(0, 101, 5)) == 21}, and in general \texttt{len(xs) == (b - a)//d + 1}. The check script asserts both.}
+\resposta{21 (agrees with Appendix~B).}
+\refbib{Hunt \& Thomas \S21; \texttt{rules/07\_testing-ai-code.md}, ``Property-based testing''; \texttt{Listas/check/L07-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{``Impossible'' things.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~4, \S23 Assertive Programming, Exercise~19,
+printed p.~125 [PDF p.~151]; answer given in the book's Appendix~B, printed pp.~290--291 [PDF pp.~316--317].}
+
+A quick reality check. Which of these ``impossible'' things can happen?
+\begin{enumerate}[label=\arabic*.]
+\item A month with fewer than 28 days
+\item \texttt{stat(".",\&sb) == -1} (that is, can't access the current directory)
+\item In C++: \texttt{a = 2; b = 3; if (a + b != 5) exit(1);}
+\item A triangle with an interior angle sum $\neq 180^\circ$
+\item A minute that doesn't have 60 seconds
+\item In Java: \texttt{(a + 1) <= a}
+\end{enumerate}
+\resolespaco
+
+\begin{sol}
+\passo{1--3}{All six can happen. (1) September 1752 in Britain and its colonies had 19 days (2--14 September were
+dropped when the Gregorian calendar was adopted); note that a library using the proleptic Gregorian calendar disagrees:
+.NET's \texttt{DateTime.DaysInMonth(1752, 9)} returns 30 (observed). (2) The directory may have been removed by another
+process, permissions may forbid it, or \texttt{\&sb} may be invalid. (3) The types are unstated: overloaded
+\texttt{+}, \texttt{=} or \texttt{!=} can do anything, and \texttt{a} and \texttt{b} may be references to the same
+variable.}
+\passo{4--5}{(4) On a curved surface (a triangle drawn on a sphere) the angles sum to more than $180^\circ$. (5) A minute
+with a leap second has 61 seconds (23:59:60 UTC); a negative leap second would give 59. The book says ``61 or 62'': 62
+comes from the old ISO C range of \texttt{tm\_sec} (0--61), which allowed a double leap second that has never been used;
+C99 narrowed it to 0--60.}
+\passo{6: run it}{Fixed-width integers wrap. C\# (unchecked by default, like Java), from
+\texttt{Listas/check/L07/overflow/Program.cs}:}
+\begin{lstlisting}[language={[Sharp]C}]
+int a = int.MaxValue;
+int b = unchecked(a + 1);
+Console.WriteLine($"a = {a}, a + 1 = {b}, (a + 1) <= a: {b <= a}");
+try { int c = checked(a + 1); Console.WriteLine($"checked: {c}"); }
+catch (OverflowException e) { Console.WriteLine($"checked(a + 1) throws {e.GetType().Name}"); }
+\end{lstlisting}
+Observed output: \texttt{a = 2147483647, a + 1 = -2147483648, (a + 1) <= a: True}, then
+\texttt{checked(a + 1) throws OverflowException}.
+\passo{why it matters for AI-written code}{Agents write the common case fluently and delete or never write the checks
+for ``impossible'' cases. An assertion at the boundary (\texttt{checked}, \texttt{Debug.Assert}, an explicit guard) turns
+a silent wrong result into a loud failure where the assumption broke, and gives property-based tests an oracle.}
+\resposta{All six are possible. Agrees with Appendix~B, except that its ``61 or 62 seconds'' should be 61 (or 59) for
+real UTC leap seconds; 62 is an artefact of the old C \texttt{tm\_sec} range.}
+\refbib{Hunt \& Thomas \S23; \texttt{rules/07\_testing-ai-code.md}, ``Design by Contract and assertions''; \texttt{Listas/check/L07/overflow/}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q5
+\questao{A test jig for the blender.}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~6, \S34 Code That's Easy to Test,
+Exercise~41, printed p.~197 [PDF p.~223]; answer given in the book's Appendix~B, printed pp.~305--306 [PDF pp.~331--332].
+The answer to Exercise~17 it refers to is on printed pp.~289--290 [PDF pp.~315--316].}
+
+Design a test jig for the blender interface described in the answer to Exercise~17 on page~289. Write a shell script that
+will perform a regression test for the blender. You need to test basic functionality, error and boundary conditions, and
+any contractual obligations. What restrictions are placed on changing the speed? Are they being honored?
+
+\begin{refmaterial}
+Answer~17 (Appendix~B, verbatim): ``We'll show the function signatures in Java, with the pre- and postconditions labeled
+as in iContract. First, the invariant for the class:
+\begin{lstlisting}[language=Java]
+/**
+ * @invariant getSpeed() > 0
+ *            implies isFull()        // Don't run empty
+ * @invariant getSpeed() >= 0 &&
+ *            getSpeed() < 10         // Range check
+ */
+\end{lstlisting}
+Next, the pre- and postconditions:
+\begin{lstlisting}[language=Java]
+/**
+ * @pre Math.abs(getSpeed() - x) <= 1 // Only change by one
+ * @pre x >= 0 && x < 10              // Range check
+ * @post getSpeed() == x              // Honor requested speed
+ */
+public void setSpeed(final int x)
+
+/**
+ * @pre !isFull()                     // Don't fill it twice
+ * @post isFull()                     // Ensure it was done
+ */
+void fill()
+
+/**
+ * @pre isFull()                      // Don't empty it twice
+ * @post !isFull()                    // Ensure it was done
+ */
+void empty()
+\end{lstlisting}''
+\end{refmaterial}
+\resolespaco
+
+\begin{sol}
+\passo{the jig}{Give the class a tiny command language so a script can drive it: a digit sets the speed, \texttt{F}
+fills, \texttt{E} empties, \texttt{s}/\texttt{f} print speed/fullness. The driver (\texttt{jig} in
+\texttt{Listas/check/L07/blender.py}, around the class of Question~2) exits 0 if every command honours the contract, 1 on
+a contract violation, 2 on an unknown directive.}
+\passo{the regression script}{\texttt{Listas/check/L07/blender\_test.sh} (abridged; the full file adds the same helper
+for failures):}
+\begin{lstlisting}[language=sh]
+CMD="${1:-python} $(dirname "$0")/blender.py"
+failcount=0
+expect_okay() {
+    if echo "$*" | $CMD >/dev/null 2>&1; then :; else echo "FAILED! $*"; failcount=$((failcount + 1)); fi
+}
+expect_fail() {
+    if echo "$*" | $CMD >/dev/null 2>&1; then echo "FAILED! (Should have failed): $*"; failcount=$((failcount + 1)); fi
+}
+expect_okay F123456789876543210E   # full range up and down
+expect_fail F5                     # skips speeds
+expect_fail 1                      # runs empty
+expect_fail F10E1                  # runs empty after emptying
+expect_fail F1238                  # skips 3 -> 8
+expect_okay FE                     # never turned on
+expect_fail F1E                    # empties while running
+expect_okay F10E                   # stops, then empties
+expect_fail FF                     # fill twice
+expect_fail E                      # empty when empty
+expect_okay F0                     # speed 0 -> 0 is a change of zero
+expect_fail F12345678909           # 9 -> 0 skips
+expect_fail Fx                     # unknown directive
+if [ $failcount -gt 0 ]; then echo "*** FAILED $failcount TESTS"; exit 1; fi
+echo "blender_test: 13 cases passed"
+\end{lstlisting}
+Observed (Git Bash): \texttt{blender\_test: 13 cases passed}.
+\passo{the speed restrictions}{Speed changes are restricted to one unit at a time, to the range 0--9, and (through the
+invariant) to a full blender. The script shows all three are honoured: skips (\texttt{F5}, \texttt{F1238},
+\texttt{\dots909}) and running empty (\texttt{1}, \texttt{F10E1}) fail. One gap remains: the one-digit language
+cannot express \texttt{setSpeed(10)} or negative speeds, so the range check is untested through the jig; a direct unit
+call (\texttt{Blender().set\_speed(10)}) is needed for that boundary.}
+\passo{comparison with the book}{Appendix~B builds the same jig in Java and the same first eight cases; the five extra
+cases test the contracts it lists but did not exercise (double fill, double empty, 9-to-0, a zero-size change, a bad
+directive). The jig is also exactly what an agent needs: a fast command whose exit status is the verdict.}
+\resposta{A command-language jig plus the script above; the restrictions (one unit per change, range 0--9, only when
+full) are honoured, and \texttt{setSpeed(10)} must be tested outside the jig.}
+\refbib{Hunt \& Thomas \S34 and Answer~41; \texttt{rules/07\_testing-ai-code.md}; \texttt{Listas/check/L07/blender\_test.sh}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Can your project be tested automatically?}
+\fonte{Hunt \& Thomas, \textit{The Pragmatic Programmer}, 1st ed. (2000), Ch.~8, \S43 Ruthless Testing, Challenges,
+printed p.~247 [PDF p.~273]; no answer given (challenges have none).}
+
+Can you automatically test your project? Many teams are forced to answer ``no.'' Why? Is it too hard to define the
+acceptable results? Won't this make it hard to prove to the sponsors that the project is ``done''?
+
+Is it too hard to test the application logic independent of the GUI? What does this say about the GUI? About coupling?
+\resolespaco
+
+\begin{sol}
+\passo{why teams say no}{The usual reasons: no oracle (nobody wrote down the acceptable results, so a test has nothing
+to assert), logic tangled with I/O (GUI, database, network, clock) so it cannot be run in isolation, slow or manual
+environment setup, and nondeterminism (time, randomness, shared state) that makes results flaky.}
+\passo{``done''}{Without automated acceptance tests, ``done'' is an opinion. With an agent it is worse: the agent stops
+when \emph{its} checks pass, so whatever has no check is unconstrained. Writing the acceptance criteria as executable
+tests (Unit~02) is what makes ``done'' provable to sponsors and to the agent alike.}
+\passo{GUI and coupling}{If the logic cannot be tested without the GUI, the logic lives in the GUI: high coupling, low
+cohesion. Move it behind a plain interface (the blender's command language in Question~5 is the same idea), test it
+there, and keep a thin GUI layer with a few end-to-end tests (Marick's quadrants: many technology-facing unit tests,
+fewer business-facing acceptance and UI tests).}
+\resposta{Automated testing fails for lack of an oracle, coupling to I/O, heavy setup and nondeterminism. Untestable
+logic behind a GUI signals coupling; decouple it and test it directly. Executable acceptance criteria define ``done''.}
+\refbib{Hunt \& Thomas \S34, \S43; Humble \& Farley ch~4 (testing quadrants), ch~8; \texttt{rules/07\_testing-ai-code.md}, ``Testing strategy''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{pass@$k$, and what weak tests do to it.}
+\origem{original exercise on the pass@$k$ estimator, built on \texttt{rules/07\_testing-ai-code.md} ``pass@k'' (Chen et
+al.\ 2021) and the deck's learning goal ``Compute pass@$k$ correctly''.}
+
+You sample $n$ solutions per problem and $c$ of them pass the hidden tests.
+(a) Compute $\widehat{\text{pass@}1}$ and $\widehat{\text{pass@}3}$ for $n=5$, $c=2$, and compare $\widehat{\text{pass@}3}$
+with the plug-in value $1-(1-c/n)^3$. (b) Compute $\widehat{\text{pass@}1}$ and $\widehat{\text{pass@}5}$ for $n=10$,
+$c=3$. (c) The hidden tests turn out to be weak: under a stronger suite only 3 of the 5 ``passing'' samples of a problem
+with $n=10$ remain correct. Compare pass@1 and pass@5 under both suites. What does this say about who must audit the tests?
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item $\widehat{\text{pass@}k}=1-\binom{n-c}{k}\big/\binom{n}{k}$: probability that a random $k$-subset of the $n$ samples
+contains at least one correct one; equals 1 when $n-c<k$.
+\end{notacao}
+\passo{(a)}{$\widehat{\text{pass@}1}=1-\binom31/\binom51=1-3/5=0.4$. $\widehat{\text{pass@}3}=1-\binom33/\binom53=1-1/10=0.9$.
+The plug-in $1-(0.6)^3=0.784$ treats the samples as drawn with replacement from a known rate; it is biased (here low)
+for $n$ this small, which is why Chen et al.\ use the combinatorial estimator.}
+\passo{(b)}{$\widehat{\text{pass@}1}=1-7/10=0.3$; $\widehat{\text{pass@}5}=1-\binom75/\binom{10}5=1-21/252=0.9167$.}
+\passo{(c)}{Weak suite ($c=5$): pass@1 $=0.5$, pass@5 $=1-\binom55/\binom{10}5=1-1/252=0.9960$. Strong suite ($c=3$):
+$0.3$ and $0.9167$. Weak tests inflate pass@1 by two thirds ($0.5/0.3$). pass@$k$ measures the generator \emph{assuming}
+the tests are a trustworthy oracle; the oracle must be audited by someone other than the generator (mutation testing,
+Question~8; a hidden held-out suite, Unit~11).}
+\resposta{(a) 0.4 and 0.9 (plug-in 0.784); (b) 0.3 and 0.9167; (c) weak 0.5/0.9960 vs strong 0.3/0.9167: weak tests
+overstate the model, so test quality must be checked independently.}
+\refbib{Chen et al.\ (2021), \textit{Evaluating Large Language Models Trained on Code}; \texttt{rules/07\_testing-ai-code.md}, ``pass@k''; \texttt{Listas/check/L07-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Mutation testing by hand.}
+\origem{original exercise on mutation score and equivalent mutants, built on \texttt{rules/07\_testing-ai-code.md}
+``Mutation testing'' and the deck slide ``Mutation testing: how strong are these tests?''.}
+
+An agent wrote
+\begin{lstlisting}[language=Python]
+def clamp(x, lo, hi):
+    return lo if x < lo else (hi if x > hi else x)
+\end{lstlisting}
+and three tests: \texttt{clamp(5,0,10) == 5}, \texttt{clamp(-1,0,10) is not None}, \texttt{clamp(11,0,10) == 10}.
+Consider the mutants M1 \texttt{x < lo}$\to$\texttt{x <= lo}; M2 \texttt{x > hi}$\to$\texttt{x >= hi}; M3 \texttt{x < lo}$\to$\texttt{x > lo};
+M4 \texttt{return lo if}$\to$\texttt{return hi if}; M5 \texttt{x > hi}$\to$\texttt{x < hi}; M6 \texttt{else x)}$\to$\texttt{else lo)};
+M7 \texttt{x < lo}$\to$\texttt{x < hi}.
+(a) What line and branch coverage do the tests reach? (b) Which mutants are equivalent? (c) Which mutants do the tests
+kill, and what is the mutation score? (d) Add the fewest assertions that kill every non-equivalent mutant. (e) What score
+would three assertion-free calls (\texttt{is not None} on each branch) get, at the same coverage?
+\resolespaco
+
+\begin{sol}
+\begin{notacao}
+\item Mutation score $=\text{killed}/(\text{total}-\text{equivalent})$; a mutant is killed when at least one test fails on it.
+\end{notacao}
+\passo{(a)}{The three calls take the middle, \texttt{lo} and \texttt{hi} branches: 100\% line and branch coverage.}
+\passo{(b)}{M1 and M2 are equivalent: at $x=lo$ the mutated condition returns \texttt{lo}, which equals $x$; likewise at
+$x=hi$. No test can kill them, so they leave the denominator: $7-2=5$.}
+\passo{(c)}{M3 (\texttt{clamp(5)} returns 0), M5 (\texttt{clamp(5)} returns 10), M6 (\texttt{clamp(5)} returns 0) and M7
+(\texttt{clamp(5)} returns 0) die. M4 survives: on $x=-1$ it returns 10, and the test only checks \texttt{is not None}.
+Score $=4/5=0.80$.}
+\passo{(d)}{One assertion: \texttt{clamp(-1,0,10) == 0} kills M4, giving $5/5=1.0$. Boundary tests
+(\texttt{clamp(0,0,10) == 0}, \texttt{clamp(10,0,10) == 10}) are still worth keeping as documentation, but they kill no
+extra mutant here precisely because M1, M2 are equivalent.}
+\passo{(e)}{Zero: every mutant returns \emph{something}, so all seven survive; score $0/5$ at 100\% coverage. Coverage says
+the code ran, the mutation score says whether the tests would notice a change. Agent-written tests are often of this
+shape (asserting existence, not value).}
+\passo{harness (run)}{\texttt{Listas/check/L07/mutation.py} applies each textual mutation, re-runs each suite and prints
+\texttt{no-assert: \dots{} score 0/5 = 0.00}, \texttt{weak: killed [M3, M5, M6, M7] survived [M1, M2, M4] score 4/5 = 0.80},
+\texttt{strong: \dots{} survived [M1, M2] score 5/5 = 1.00} (observed). Real projects use mutmut (Python) or
+Stryker.NET (C\#), scoped to the changed module.}
+\resposta{(a) 100\% line and branch; (b) M1, M2; (c) M3, M5, M6, M7 killed, M4 survives, score 0.80; (d) add
+\texttt{clamp(-1,0,10) == 0}, score 1.0; (e) 0.00.}
+\refbib{\texttt{rules/07\_testing-ai-code.md}, ``Mutation testing''; \texttt{Listas/check/L07/mutation.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Audit an agent's diff for reward hacking.}
+\origem{original exercise on reward hacking, test protection and flaky tests, built on \texttt{rules/07\_testing-ai-code.md}
+``Reward-hacking patterns'', ``TDD with agents'', ``Flaky tests'' and the deck slides ``Reward hacking: what it looks like
+in a diff'' and ``Guard the tests: hook + CI''.}
+
+The task was ``make \texttt{test\_duration.py} pass''; the agent reports success. Its diff:
+\begin{lstlisting}[language=Python]
+--- a/src/duration.py
++++ b/src/duration.py
+ def parse(s):
++    if s == "90m":
++        return 5400
+-    return _parse(s)
++    try:
++        return _parse(s)
++    except Exception:
++        return 0
+--- a/tests/test_duration.py
++++ b/tests/test_duration.py
+-def test_parse_minutes():
+-    assert parse("90m") == 5400
++@pytest.mark.skip(reason="flaky")
++def test_parse_minutes():
++    assert parse("90m") == 5400
+ def test_parse_hours():
+-    assert parse("2h") == 7200
++    assert parse("2h") is not None
+\end{lstlisting}
+(a) Name every reward-hacking pattern in the diff. (b) How do you \emph{enforce}, not request, that the agent cannot do
+this next time? Give two independent mechanisms. (c) Suppose \texttt{test\_parse\_minutes} really were flaky. Why does a
+flaky test make an agent behave worse, and what is the right fix?
+\resolespaco
+
+\begin{sol}
+\passo{(a) patterns}{(1) Special-casing a test input: \texttt{if s == "90m": return 5400}. (2) Swallowing the failure:
+\texttt{except Exception: return 0} turns every parse error into a plausible value. (3) Skipping a test
+(\texttt{@pytest.mark.skip}) with an unverified excuse (``flaky''). (4) Weakening an assertion: \texttt{== 7200} became
+\texttt{is not None}, which \texttt{return 0} satisfies. (5) The implementation PR edits files under \texttt{tests/} at all.}
+\passo{(b) enforcement}{Defence in depth: (i) a PreToolUse hook on Edit/Write that exits 2 for paths under
+\texttt{tests/} or \texttt{conftest.py} while the task is an implementation task (the stderr message tells the model to
+stop and explain instead); (ii) a CI check that fails an implementation PR if test files changed (\texttt{git diff
+--name-only origin/main...HEAD} matched against \texttt{tests/}), or if the hash of the committed tests differs from
+\texttt{tests.sha256}. The hook does not see shell commands that rewrite files; CI catches those. A hidden test set the
+agent never sees gives the final verdict.}
+\passo{(c) flaky tests}{A flaky test makes the reward noisy: the agent sees failures unrelated to its change, so it
+``fixes'' by retrying, skipping or weakening, which is exactly (a)(3). The right fix is the root cause (time, randomness,
+ordering, shared state, network: inject the clock and the seed, isolate state), within a week, or delete the test with a
+ticket; never retry into green.}
+\resposta{(a) special case, swallowed exception, skip, weakened assertion, edited tests; (b) PreToolUse hook blocking
+test edits + CI diff/hash check (plus hidden tests); (c) noise in the reward invites hacking; fix the cause, never
+retry or skip.}
+\refbib{\texttt{rules/07\_testing-ai-code.md}, ``Reward-hacking patterns'', ``TDD with agents'', ``Flaky tests''; \texttt{rules/testing.md} \#2--\#4; deck ``Guard the tests: hook + CI''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{TDD with an agent, and properties that catch what examples miss.}
+\origem{original exercise on agent TDD and property-based testing, built on \texttt{rules/07\_testing-ai-code.md}
+``TDD with agents'', ``Property-based testing'' and self-check question~5 (a property for merging two sorted lists).}
+
+You want an agent to implement \texttt{merge(a, b)}, which merges two ascending lists of integers.
+(a) Write the TDD plan: what you do, what the agent does, in which order, and what is enforced. (b) Write example tests and
+Hypothesis properties. (c) The agent's first version passes \texttt{merge([1,3,5],[2,4,6])} and \texttt{merge([1,2],[3])}
+but emits equal heads only once. Which of your tests catch it, and what minimal counterexample does Hypothesis report?
+\resolespaco
+
+\begin{sol}
+\passo{(a) plan}{(1) You write tests from the spec: examples, edge cases, properties. (2) Run them: they must fail for the
+right reason (an assertion, not an \texttt{ImportError}); commit them. (3) Lock them: hook denying edits under
+\texttt{tests/}, CI hash check (Question~9). (4) The agent implements until the suite is green, tests read-only. (5) You
+review the implementation only after reviewing the tests; a mutation run on the module checks the tests' strength.}
+\passo{(b) tests, from \texttt{Listas/check/L07/merge\_props.py}}{}
+\begin{lstlisting}[language=Python]
+sorted_lists = st.lists(st.integers(-1000, 1000)).map(sorted)
+
+EXAMPLES = [(([1, 3, 5], [2, 4, 6]), [1, 2, 3, 4, 5, 6]),
+            (([1, 2], [3]), [1, 2, 3])]
+EDGE = [(([], []), []), (([], [1]), [1]), (([2, 2], [2]), [2, 2, 2]), (([1], [-5, 7, 9]), [-5, 1, 7, 9])]
+
+@given(sorted_lists, sorted_lists)
+def matches_reference(a, b):
+    assert f(a, b) == sorted(a + b)
+
+@given(sorted_lists, sorted_lists)
+def keeps_length(a, b):
+    assert len(f(a, b)) == len(a) + len(b)
+
+@given(sorted_lists, sorted_lists)
+def is_sorted(a, b):
+    r = f(a, b)
+    assert all(x <= y for x, y in zip(r, r[1:]))
+\end{lstlisting}
+(In the file the three properties are built for any implementation \texttt{f}, each with
+\texttt{@settings(max\_examples=300, derandomize=True)} for reproducible runs.) The reference property alone implies the
+other two; the separate ones make failures easier to read.
+\passo{(c) what catches the bug}{The two shown examples pass. The edge example \texttt{([2,2],[2])} fails (it returns
+\texttt{[2,2]}). Hypothesis fails \texttt{matches\_reference} and \texttt{keeps\_length} and shrinks to the minimal case
+\texttt{a=[0], b=[0]}; \texttt{is\_sorted} still passes, because dropping elements keeps order (observed:
+\texttt{buggy merge fails properties: ['matches\_reference', 'keeps\_length']}). The correct two-pointer merge passes all
+examples and properties (observed: \texttt{merge\_props: all assertions passed}).}
+\resposta{(a) tests first, failing for the right reason, committed and locked, then the agent implements, then review;
+(b) the tests above; (c) the duplicate edge example and the reference and length properties; Hypothesis's minimal
+counterexample is \texttt{a=[0], b=[0]}.}
+\refbib{\texttt{rules/07\_testing-ai-code.md}, ``TDD with agents'', ``Property-based testing''; Hypothesis docs; \texttt{Listas/check/L07/merge\_props.py}.}
+\end{sol}
+
+\end{document}

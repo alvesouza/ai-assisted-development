@@ -1,0 +1,453 @@
+% =============================================================================
+% L11 --- Evaluating coding agents and LLM features: exercise list with answer key (one source, two PDFs).
+%
+% Build (from Listas/, each command twice):
+%   pdflatex -interaction=nonstopmode -halt-on-error lista-L11-evals.tex
+%   pdflatex -interaction=nonstopmode -halt-on-error -jobname=lista-L11-evals-gabarito "\def\buildkey{}\input{lista-L11-evals.tex}"
+% Check: pdffonts on both PDFs -> Type 1 + uni=yes only.
+% Programs and numbers: python Listas/check/L11-check.py (sources in Listas/check/L11/).
+% =============================================================================
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}   % Type 1 vector fonts (replaces PK bitmaps)
+\usepackage{cmap}      % ToUnicode CMap -> copyable text and accents
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{comment}
+% One cut file per job: parallel builds in one folder would otherwise share comment.cut and
+% swap solutions. Redefine DefaultCutFileName; overriding CommentCutFile alone is reset by comment.sty.
+\def\DefaultCutFileName{\def\CommentCutFile{\jobname.cut}}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ====================== CONFIGURATION ======================
+\newif\ifsolucoes
+\ifdefined\buildkey\solucoestrue\else\solucoesfalse\fi
+
+\newcommand{\disciplina}{AI-Assisted Software Development}
+\newcommand{\listatema}{L11 --- Evaluating coding agents and LLM features}
+\newcommand{\espacoresol}{4cm}   % height of the solving space in the blank list
+
+% ====================== MACHINERY ======================
+\ifsolucoes\includecomment{sol}\else\excludecomment{sol}\fi
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\footnotesize\disciplina}
+\rhead{\footnotesize List L11\ifsolucoes{} --- Solutions\fi}
+\cfoot{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\headheight}{14pt}
+
+\setlist{topsep=2pt,itemsep=2pt}
+\newcounter{questao}
+\renewcommand{\theequation}{Q\thequestao.\arabic{equation}}
+
+\newcommand{\bloco}[3]{\bigskip\noindent
+  {\large\bfseries\color{blue!55!black}Block #1 --- #2}\hfill\textit{(#3)}\par
+  \noindent\rule{\linewidth}{0.3pt}\smallskip}
+\newcommand{\questao}[1]{\refstepcounter{questao}\setcounter{equation}{0}\medskip\needspace{5\baselineskip}\noindent
+  \textbf{Question \thequestao.}~#1\par}
+\newcommand{\fonte}[1]{\par\noindent{\small\textit{Source:} #1}\par\smallskip}
+\newcommand{\origem}[1]{\par\noindent{\small\sloppy\textit{Origin:} #1\par}\smallskip}
+\newenvironment{refmaterial}{\par\smallskip\noindent\begingroup\small\textbf{Referenced material.}~}{\endgroup\par\smallskip}
+\newenvironment{notacao}{\par\smallskip\noindent\textbf{Notation.}\begin{itemize}[leftmargin=1.4em,topsep=1pt,itemsep=0pt]\small}{\end{itemize}}
+\allowdisplaybreaks
+
+\newcommand{\resolespaco}{\ifsolucoes\else\par\textit{Solution:}\vspace{\espacoresol}\par\fi}
+\newcommand{\passo}[2]{\par\smallskip\noindent\textbf{Step --- #1.}~#2}
+\newcommand{\intuicao}[1]{\par\smallskip\noindent\textit{Intuition.}~#1}
+\newcommand{\refbib}[1]{\par\smallskip\noindent{\footnotesize\color{black!60}\textbf{Ref:} #1}}
+
+% ====================== CODE ======================
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,breaklines=true,
+  frame=single,framerule=0.3pt,rulecolor=\color{black!30},xleftmargin=0.5em,xrightmargin=0.5em,
+  showstringspaces=false,upquote=true}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,required,sealed,interface,
+  async,await,readonly,decimal,namespace,using,get,set}}
+
+% =============================================================================
+\begin{document}
+\sloppy
+\begin{center}
+  {\Large\bfseries \disciplina}\\[2pt]
+  {\large Exercise list: \listatema}\ifsolucoes\\[2pt]\textit{Solutions}\fi
+\end{center}
+\vspace{2pt}
+
+{\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/11\_evals.md} and the deck
+\texttt{Aula/class-11/class-11-evals.tex}. Questions 1--4 are book exercises reproduced verbatim: Géron,
+\textit{Hands-On Machine Learning} (1st ed.), ch.~1, Exercises 18 and 19 (held-out data and tuning; the unit cites
+Géron for test sets, and these two exercises are where the book asks about them), and Russell \& Norvig,
+\textit{AIMA} 3rd ed., Exercises 18.11 and 18.18 (evaluating hypotheses; majority vote over independent trials).
+Goodfellow et al.\ and \textit{Machine Learning Design Patterns} have no exercise sections, and no book on disk covers
+pass@$k$, error bars for evals or LLM judges, so Questions 5--10 are original exercises, each marked \emph{Origin}.
+Every number in the solutions is reproduced and asserted by \texttt{python Listas/check/L11-check.py} (bootstrap
+seed 0); the estimators are in \texttt{Listas/check/L11/evals.py}. Difficulty: Questions 1--3 basic; 4, 5, 6, 8, 10
+medium; 7, 9 hard.\par}
+
+% ============================================================================
+\bloco{1}{Book exercises}{Géron ch.~1 \,\textbullet\, AIMA ch.~18 \,\textbullet\, Questions 1--4}
+
+% ---------------------------------------------------------------- Q1
+\questao{Tuning on the test set.}
+\fonte{Géron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed.\ (O'Reilly, 2017), ch.~1
+(The Machine Learning Landscape), end-of-chapter Exercises, Exercise 18; epub edition on disk, which has no fixed page
+numbers (the exercises close ch.~1); answer in the book's Appendix A (Exercise Solutions, Chapter 1).}
+What can go wrong if you tune hyperparameters using the test set?
+\resolespaco
+\begin{sol}
+\passo{1 --- the mechanism}{Each time you pick the configuration that scores best on a fixed set, you select partly on
+that set's noise. After many rounds of selection the chosen configuration fits the particular test items, and its
+score on them is biased upward: it no longer estimates performance on new data.}
+\passo{2 --- the consequence}{You launch a model (or prompt, or agent configuration) that performs worse in production
+than the number you reported, and you have no clean set left to notice.}
+\passo{3 --- the eval version}{Iterating on prompts, \texttt{CLAUDE.md} or scaffolds against the same 20 tasks is
+exactly this: keep a development set for iteration and a held-out set touched only for the final report; refresh the
+held-out set when it has been used for decisions.}
+\par\textbf{Answer.} You overfit the test set, so the measured generalization error is optimistic and the system
+may perform worse than expected after launch. \emph{Agreement with the book:} Appendix A says the same (``you risk
+overfitting the test set, and the generalization error you measure will be optimistic'').
+\refbib{Géron ch.~1, ``Testing and Validating''; \texttt{rules/11\_evals.md}, pitfall ``Twenty hand-picked examples and
+no held-out set''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q2
+\questao{Cross-validation versus a validation set.}
+\fonte{Géron, \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow}, 1st ed., ch.~1, end-of-chapter
+Exercises, Exercise 19; epub edition, no fixed page numbers; answer in the book's Appendix A (Exercise Solutions,
+Chapter 1).}
+What is cross-validation and why would you prefer it to a validation set?
+\resolespaco
+\begin{sol}
+\passo{1 --- definition}{Split the training data into $K$ folds; train $K$ times, each time on $K-1$ folds, and
+evaluate on the remaining fold; average the $K$ scores. Every example is used for validation exactly once.}
+\passo{2 --- why prefer it}{No data is set aside permanently for validation, so more data is used for training;
+and the $K$ scores give a spread (a standard deviation), so you see how precise the estimate is, which one validation
+split does not show. Cost: $K$ trainings.}
+\passo{3 --- the eval analogue}{For an LLM feature there is usually no training, but the same two ideas apply: use all
+the tasks you have for the estimate, and report its uncertainty (Questions 6--7).}
+\par\textbf{Answer.} Cross-validation rotates the validation role across $K$ folds of the training set; it compares
+models without sacrificing a separate validation set and also measures the variability of the estimate.
+\emph{Agreement with the book:} Appendix A gives the first reason (``without the need for a separate validation set.
+This saves precious training data''); the second (a measure of precision) is stated in the book's ch.~2.
+\refbib{Géron ch.~1, ``Testing and Validating''; ch.~2, ``Better Evaluation Using Cross-Validation''.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q3
+\questao{A majority classifier that scores zero.}
+\fonte{Russell \& Norvig, \textit{Artificial Intelligence: A Modern Approach}, 3rd ed.\ (Prentice Hall, 2010), ch.~18,
+Exercise 18.11, printed p.~765 [PDF p.~785]; solution in the on-disk \textit{Instructor's Manual}, printed p.~176
+[PDF p.~180].}
+Suppose you are running a learning experiment on a new algorithm for Boolean classification. You have a data set
+consisting of 100 positive and 100 negative examples. You plan to use leave-one-out cross-validation and compare your
+algorithm to a baseline function, a simple majority classifier. (A majority classifier is given a set of training data
+and then always outputs the class that is in the majority in the training set, regardless of the input.) You expect
+the majority classifier to score about 50\% on leave-one-out cross-validation, but to your surprise, it scores zero
+every time. Can you explain why?
+\resolespaco
+\begin{sol}
+\passo{1 --- one fold}{Leave out a positive example: the training set has 99 positives and 100 negatives, the majority
+is negative, and the classifier predicts negative for the held-out positive: wrong. Leaving out a negative is
+symmetric: 100 positives against 99 negatives, prediction positive: wrong.}
+\passo{2 --- all folds}{Every one of the 200 folds is wrong, so the leave-one-out accuracy is $0/200=0$. The script
+reproduces it; with 101 positives and 99 negatives the same classifier always predicts positive and scores $101/200$.}
+\passo{3 --- the lesson for evals}{The evaluation protocol interacted with the system: removing the test item shifted
+the training distribution against it. Always run a trivial baseline through the exact harness; a baseline that
+scores far from its expected value reveals a leak or a coupling in the harness before you trust any real result.}
+\par\textbf{Answer.} Holding out one example makes its own class the minority of the remaining 199, so the majority
+classifier always predicts the opposite class and is wrong on every fold. \emph{Agreement with the manual:} the
+\textit{Instructor's Manual} gives the same explanation.
+\refbib{AIMA \S18.4 (Evaluating and Choosing the Best Hypothesis), printed p.~708; Goodfellow et al.\ ch.~11
+(default baselines).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q4
+\questao{Majority vote over independent hypotheses.}
+\fonte{Russell \& Norvig, \textit{AIMA}, 3rd ed., ch.~18, Exercise 18.18, printed p.~766 [PDF p.~786]; the on-disk
+\textit{Instructor's Manual} lists 18.18 with no solution (printed p.~178 [PDF p.~182]).}
+Consider an ensemble learning algorithm that uses simple majority voting among $K$ learned hypotheses. Suppose that
+each hypothesis has error $\epsilon$ and that the errors made by each hypothesis are independent of the others'.
+Calculate a formula for the error of the ensemble algorithm in terms of $K$ and $\epsilon$, and evaluate it for the
+cases where $K = 5$, 10, and 20 and $\epsilon = 0.1$, 0.2, and 0.4. If the independence assumption is removed, is it
+possible for the ensemble error to be worse than $\epsilon$?
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $K$: number of hypotheses (or of independent agent trials whose answers are voted on); $\epsilon$: error
+probability of each; $X$: number of hypotheses wrong on an input, $X\sim\text{Binomial}(K,\epsilon)$ under independence.
+\end{notacao}
+\passo{1 --- formula}{The vote is wrong when a majority is wrong. For odd $K$,
+\begin{equation}
+\epsilon_{\text{ens}}=P\!\left(X>\tfrac K2\right)=\sum_{j=\lceil K/2\rceil}^{K}\binom Kj\epsilon^j(1-\epsilon)^{K-j}.
+\end{equation}
+For even $K$ a $K/2$--$K/2$ tie is possible; with a random tie-break it is wrong half the time:
+\begin{equation}
+\epsilon_{\text{ens}}=\sum_{j=K/2+1}^{K}\binom Kj\epsilon^j(1-\epsilon)^{K-j}+\tfrac12\binom{K}{K/2}\epsilon^{K/2}(1-\epsilon)^{K/2}.
+\end{equation}}
+\passo{2 --- values}{(random tie-break for $K=10,20$)
+\begin{center}\small
+\begin{tabular}{lccc}
+\toprule
+& $\epsilon=0.1$ & $\epsilon=0.2$ & $\epsilon=0.4$\\
+\midrule
+$K=5$ & 0.008560 & 0.057920 & 0.317440\\
+$K=10$ & 0.000891 & 0.019581 & 0.266568\\
+$K=20$ & 0.000004 & 0.001579 & 0.186092\\
+\bottomrule
+\end{tabular}
+\end{center}
+Counting every tie as an error instead gives, for $\epsilon=0.4$, 0.366897 ($K=10$) and 0.244663 ($K=20$).
+The error falls fast with $K$ when $\epsilon$ is small and slowly when $\epsilon$ approaches $0.5$; for
+$\epsilon>0.5$ voting would make things worse.}
+\passo{3 --- without independence}{Yes. Take $K=3$, $\epsilon=0.4$ and split the inputs into regions $A,B,C$ of 20\%
+each and $D$ of 40\%. Hypothesis 1 errs on $A\cup B$, 2 on $B\cup C$, 3 on $A\cup C$: each has error $0.4$, but on
+every input of $A\cup B\cup C$ two of three are wrong, so the vote errs on 60\% of inputs. For odd $K$ the
+vote error is bounded by $\min\{1,\,K\epsilon/\lceil (K+1)/2\rceil\}$, here $1.2/2=0.6$, reached by this construction.
+With perfectly correlated errors the ensemble error equals $\epsilon$.}
+\passo{4 --- the eval reading}{Majority voting over several agent runs (self-consistency) helps only to the extent that
+runs fail independently. Runs of one model on one prompt share failure modes, so measure the voted accuracy instead of
+computing it from the binomial.}
+\par\textbf{Answer.} $\epsilon_{\text{ens}}=\sum_{j>K/2}\binom Kj\epsilon^j(1-\epsilon)^{K-j}$ (plus half the tie
+term for even $K$); values in the table, e.g.\ $0.05792$ for $K=5,\epsilon=0.2$; without independence the ensemble can be
+worse than $\epsilon$ (0.6 against 0.4 in the example). The manual has no solution to compare with.
+\refbib{AIMA \S18.10 (Ensemble Learning), printed p.~748; \texttt{Listas/check/L11-check.py}.}
+\end{sol}
+
+% ============================================================================
+\bloco{2}{Original exercises}{Questions 5--10}
+
+% ---------------------------------------------------------------- Q5
+\questao{pass@$k$ and pass$^k$ by hand.}
+\origem{original exercise on the pass@$k$ and pass$^k$ estimators, built on \texttt{rules/11\_evals.md}, ``pass@k'';
+deck frames ``pass@$k$: at least one success in $k$ tries'', ``pass$^k$: all $k$ tries succeed'' and ``Worked code: the
+estimators''.}
+An agent is run $n=10$ times on each of three tasks. Task 1 passes $c=3$ times, task 2 never ($c=0$), task 3 nine
+times ($c=9$).
+\begin{enumerate}[label=(\alph*)]
+\item For each task and for the suite (mean over tasks), compute pass@1, the unbiased pass@3 and the plug-in value
+$1-(1-c/n)^3$.
+\item Compute the unbiased pass$^3$ and the plug-in $(c/n)^3$ for the suite.
+\item Explain the direction of the plug-in bias in (a) and in (b).
+\item Which number would you report for (i) an autocomplete that shows three suggestions at once, (ii) a background
+agent that opens pull requests unattended?
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $n$: samples per task; $c$: passing samples; $\text{pass@}k=1-\binom{n-c}{k}/\binom nk$;
+$\text{pass}^k=\binom ck/\binom nk$ (per task, then averaged over tasks).
+\end{notacao}
+\passo{(a)}{Task 1: pass@1 $=0.3$; pass@3 $=1-\binom73/\binom{10}3=1-35/120=0.708333$; plug-in $1-0.7^3=0.657$.
+Task 2: all zero. Task 3: pass@1 $=0.9$; pass@3 $=1$ because $n-c=1<3$ (every 3-subset contains a pass); plug-in
+$1-0.1^3=0.999$. Suite: pass@1 $=0.4$, pass@3 $=0.569444$, plug-in $0.552$.}
+\passo{(b)}{Task 1: $\binom33/\binom{10}3=1/120=0.008333$ against $0.3^3=0.027$; task 3: $\binom93/120=84/120=0.7$
+against $0.729$. Suite: pass$^3=0.236111$, plug-in $0.252$.}
+\passo{(c)}{$\hat p=c/n$ is unbiased for $p$, but $f(p)=1-(1-p)^k$ is concave, so by Jensen
+$E[f(\hat p)]\le f(p)$: the plug-in \emph{underestimates} pass@$k$ ($0.552<0.569$). $g(p)=p^k$ is convex, so the
+plug-in \emph{overestimates} pass$^k$ ($0.252>0.236$). The combinatorial estimators count subsets of the actual $n$
+samples and are unbiased.}
+\passo{(d)}{(i) pass@3: the user sees three candidates and needs one good one. (ii) pass@1 and pass$^k$: nobody
+retries an unattended agent, and a PR that is right only sometimes costs review time on every failure.}
+\par\textbf{Answer.} Suite pass@1 $=0.4$, pass@3 $=0.569$ (plug-in $0.552$), pass$^3=0.236$ (plug-in $0.252$);
+plug-ins are biased down for pass@$k$ and up for pass$^k$; report pass@3 for the autocomplete and pass@1/pass$^k$ for the
+background agent.
+\refbib{Chen et al.\ (2021), HumanEval; \texttt{rules/11\_evals.md}; \texttt{Listas/check/L11/evals.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q6
+\questao{Error bars on a 50-task suite.}
+\origem{original exercise on standard errors, confidence intervals and sample size for evals, built on
+\texttt{rules/11\_evals.md}, ``Error bars (Miller 2024)''; deck frame ``Error bars (Miller, \emph{Adding Error Bars to
+Evals})''.}
+Configuration A solves 31 of 50 tasks (one trial per task); configuration B solves 27 of the same 50.
+(a)~Give A's pass rate, standard error and 95\% interval. (b)~Treating the two results as independent samples, is the
+difference significant at 5\%? (c)~How many tasks would you need for a 95\% half-width of 0.05 at A's pass rate, and
+in the worst case? (d)~The 50 tasks come from 10 repositories, 5 per repository. What changes?
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $\hat p$: pass rate; $n$: number of tasks; $\mathrm{SE}=\sqrt{\hat p(1-\hat p)/n}$; half-width $h=1.96\,\mathrm{SE}$.
+\end{notacao}
+\passo{(a)}{$\hat p_A=31/50=0.62$, $\mathrm{SE}=\sqrt{0.62\cdot0.38/50}=0.068644$, interval
+$0.62\pm0.1345=[0.4855,\;0.7545]$.}
+\passo{(b)}{$\hat p_B=0.54$; difference $0.08$; $\mathrm{SE}_{\text{diff}}=\sqrt{0.004712+0.004968}=0.09839$;
+interval $0.08\pm0.1928=[-0.1128,\;0.2728]$, which contains 0: not significant. Since both ran on the same tasks, a
+paired analysis is better (Question 7), but it needs per-task results.}
+\passo{(c)}{Solve $1.96\sqrt{p(1-p)/n}\le0.05$: $n\ge1.96^2\cdot0.2356/0.0025=362.03$, so 363 tasks; at $p=0.5$,
+$n\ge385$. Quadrupling $n$ halves the SE (200 tasks: $0.0343$).}
+\passo{(d)}{Tasks from one repository share setup, conventions and difficulty, so their outcomes are correlated; the
+effective sample size is smaller than 50 and the simple SE is too small. Use cluster-robust standard errors by
+repository, or resample repositories in the bootstrap.}
+\par\textbf{Answer.} $0.62\pm0.134$; the 8-point gap is not significant ($[-0.113,0.273]$); about 363 tasks (385 worst
+case) for $\pm0.05$; cluster by repository.
+\refbib{Miller (2024), arXiv:2411.00640; \texttt{rules/11\_evals.md}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q7
+\questao{Paired comparison and a paired bootstrap.}
+\origem{original exercise on paired comparisons of two configurations, built on \texttt{rules/11\_evals.md}, ``Error
+bars'' and its paired-bootstrap code pattern; deck frame ``Worked code: paired bootstrap for config A vs B''.}
+Two agent configurations run 5 trials on each of 12 tasks; the table gives each task's pass rate.
+\begin{center}\small
+\begin{tabular}{l*{12}{c}}
+\toprule
+Task & 1&2&3&4&5&6&7&8&9&10&11&12\\
+\midrule
+A & 1.0&0.8&0.2&0.6&1.0&0.4&0.0&0.8&0.6&1.0&0.2&0.4\\
+B & 0.8&0.6&0.0&0.6&0.8&0.2&0.0&0.6&0.4&1.0&0.2&0.2\\
+\bottomrule
+\end{tabular}
+\end{center}
+(a)~Compute the mean difference and a 95\% interval treating A and B as independent samples. (b)~Do the same with
+the paired differences $d_i$. (c)~Run a paired bootstrap (10{,}000 resamples, seed 0) with the code below. (d)~Why do
+the answers differ so much?
+\begin{lstlisting}[language=Python]
+def paired_bootstrap(a, b, reps=10_000, seed=0):
+    rng = np.random.default_rng(seed)
+    d = np.asarray(a, float) - np.asarray(b, float)
+    idx = rng.integers(0, len(d), size=(reps, len(d)))
+    means = d[idx].mean(axis=1)
+    return d.mean(), np.percentile(means, [2.5, 97.5])
+\end{lstlisting}
+\resolespaco
+\begin{sol}
+\begin{notacao}
+\item $a_i,b_i$: pass rates of A and B on task $i$; $d_i=a_i-b_i$; $s$: sample standard deviation ($n-1$); $n=12$.
+\end{notacao}
+\passo{(a) unpaired}{$\bar a=0.583333$, $\bar b=0.45$, $\bar d=0.133333$; $s_a=0.3460$, $s_b=0.3317$;
+$\mathrm{SE}=\sqrt{s_a^2/12+s_b^2/12}=0.1384$; interval $[-0.1378,\;0.4045]$: contains 0.}
+\passo{(b) paired}{$d=(0.2,0.2,0.2,0,0.2,0.2,0,0.2,0.2,0,0,0.2)$: 8 positive, 4 zero, none negative.
+$s_d=0.0985$, $\mathrm{SE}=s_d/\sqrt{12}=0.0284$; interval $[0.0776,\;0.1890]$: excludes 0.}
+\passo{(c) bootstrap}{Observed output (\texttt{evals.py}, seed 0): mean $0.133333$, 95\% interval
+$[0.083333,\;0.183333]$, also excluding 0. It needs no normality assumption, which matters with 12 tasks.}
+\passo{(d) why}{$\operatorname{Var}(d)=\operatorname{Var}(a)+\operatorname{Var}(b)-2\operatorname{Cov}(a,b)$. Task
+difficulty dominates both columns (correlation $0.9586$), so the covariance term removes most of the variance. The
+unpaired analysis counts the spread between easy and hard tasks as noise; pairing removes it and leaves only the
+within-task difference.}
+\par\textbf{Answer.} Unpaired: $0.133\pm0.271$, not significant; paired: $0.133$ with interval $[0.078,0.189]$
+(bootstrap $[0.083,0.183]$), significant. Always compare configurations on the same tasks and analyse the differences.
+\refbib{Miller (2024); \texttt{rules/11\_evals.md}; \texttt{Listas/check/L11/evals.py}, \texttt{L11-check.py}.}
+\end{sol}
+
+% ---------------------------------------------------------------- Q8
+\questao{Position bias in an LLM judge.}
+\origem{original exercise on LLM-as-judge biases and the position swap, built on \texttt{rules/11\_evals.md},
+``Graders'' and the position-swapped judge code pattern; deck frame ``LLM-as-a-judge''.}
+A judge compares a new system's answer $x$ with a baseline answer $y$ on 40 questions, twice per question: once with
+$x$ in slot \texttt{a}, once with $y$ in slot \texttt{a}. Each cell counts questions by the pair of verdicts
+(the slot the judge picked, or \texttt{tie}).
+\begin{center}\small
+\begin{tabular}{llc}
+\toprule
+Verdict, $x$ in slot \texttt{a} & Verdict, $y$ in slot \texttt{a} & Questions\\
+\midrule
+\texttt{a} & \texttt{b} & 14\\
+\texttt{b} & \texttt{a} & 8\\
+\texttt{a} & \texttt{a} & 12\\
+\texttt{b} & \texttt{b} & 2\\
+\texttt{a} & \texttt{tie} & 2\\
+\texttt{tie} & \texttt{tie} & 2\\
+\bottomrule
+\end{tabular}
+\end{center}
+(a)~If you had run only the first order, what win rate would you report for $x$? (b)~In how many questions are the two
+verdicts consistent? (c)~What share of non-tie verdicts went to slot \texttt{a}? (d)~Combine the verdicts with the rule
+``agree, or it is a tie'' and report the result. (e)~What would you check before using this judge?
+\resolespaco
+\begin{sol}
+\passo{(a) one order}{$x$ wins whenever the first verdict is \texttt{a}: $14+12+2=28$ of 40, a win rate of $0.70$.}
+\passo{(b) consistency}{Consistent rows name the same \emph{answer} in both orders: \texttt{(a,b)} = $x$ both times (14),
+\texttt{(b,a)} = $y$ both times (8), \texttt{(tie,tie)} (2): $24/40=0.6$. The other 16 depend on the order.}
+\passo{(c) position bias}{Over the 80 verdicts, slot \texttt{a} was chosen 48 times, slot \texttt{b} 26, tie 6;
+$48/74=0.6486$ of the decided verdicts went to the first slot. The 12 \texttt{(a,a)} questions are pure position
+preference.}
+\passo{(d) combined}{$x$: 14, $y$: 8, tie: 18. Among decided questions $x$ wins $14/22=0.6364$; the net preference
+$(14-8)/40=0.15$, far below the $0.70$ of (a).}
+\passo{(e) before trusting it}{Agreement with human labels on a sample (at least on the 22 decided questions); a judge
+from a different model family than the system (self-enhancement bias); a check for verbosity bias (compare
+equal-content answers of different lengths); binary, criterion-by-criterion rubrics; and an error bar on the final
+win rate.}
+\par\textbf{Answer.} Single order: $0.70$; consistent in $24/40$; slot \texttt{a} takes $64.9\%$ of decided verdicts;
+combined: 14--8 with 18 ties (net $+0.15$); validate against humans before use.
+\refbib{Zheng et al.\ (2023), arXiv:2306.05685; \texttt{rules/11\_evals.md}; \texttt{Listas/check/L11/evals.py}
+(\texttt{judge\_pair}).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q9
+\questao{Design an eval for a build-fixing agent.}
+\origem{original exercise on eval anatomy (task, trials, grader, harness, transcript), built on
+\texttt{rules/11\_evals.md}, ``Anatomy of an agent eval'' and ``Graders''; deck frames ``Anatomy of an eval harness for
+coding agents'' and ``Designing the task set''.}
+Your team wants an agent that fixes broken CI builds in its C\# monorepo, and must choose between two configurations
+(model plus \texttt{CLAUDE.md}). Design the eval: where the tasks come from, the environment, trials, graders, what you
+read in transcripts, the metrics you report, and how you avoid the pitfalls of the unit. Keep it to what a team of two
+can build in a week.
+\resolespaco
+\begin{sol}
+\passo{1 --- tasks}{Mine the last months of CI history: each commit that broke the build and the human commit that fixed
+it gives a task (prompt: the failing log and the issue text; starting state: the broken commit). Drop tasks whose fix
+was a revert or that need secrets. Split into a development set (iterate on it) and a held-out set (report on it);
+include some regression tasks that must never break. Aim for 50--100 and record the repository area of each (for
+clustered errors).}
+\passo{2 --- harness}{A container image pinned per task (SDK version, NuGet cache), no network except the package mirror,
+a fresh checkout per trial, the agent's tools as in production, a step and token budget, and full transcripts saved.}
+\passo{3 --- graders}{Code-based first: \texttt{dotnet build -warnaserror} and the hidden tests from the human fix
+(fail-to-pass) plus the existing suite (pass-to-pass), copied in \emph{after} the agent finishes so it cannot see or edit
+them. A transcript check flags edits to test files, CI files or skipped tests. An LLM judge only for secondary
+qualities (diff size, readability), calibrated on a human-labelled sample.}
+\passo{4 --- trials and metrics}{At least 3 trials per task; report pass@1 and pass$^3$ with 95\% intervals, cost and
+wall time per solved task; compare the two configurations paired on the same tasks (Question 7), with errors clustered
+by repository area.}
+\passo{5 --- pitfalls avoided}{No tuning on the held-out set; no visible tests; grade outcomes, not the agent's claim;
+the same environment for both configurations; contamination is limited because the tasks come from a private
+repository; refresh the task set as the codebase moves.}
+\par\textbf{Answer.} Private tasks from real broken builds with dev/held-out split; pinned sandboxed environment;
+hidden fail-to-pass and pass-to-pass tests plus a transcript check for test tampering; three or more trials; pass@1,
+pass$^3$, cost and time with paired, clustered intervals.
+\refbib{Anthropic, \textit{Demystifying evals for AI agents}; \texttt{rules/11\_evals.md}; Unit 09 (SWE-bench task
+format).}
+\end{sol}
+
+% ---------------------------------------------------------------- Q10
+\questao{Reward hacking, contamination or a real fix?}
+\origem{original exercise on reward hacking and benchmark contamination, built on \texttt{rules/11\_evals.md},
+``Benchmarks'' and pitfalls; deck frame ``Reading coding benchmarks critically''.}
+Classify each transcript summary and name a check that would detect the problem automatically.
+\begin{enumerate}[label=(\roman*)]
+\item The patch changes the expected value in \texttt{tests/test\_parser.py} from \texttt{2} to \texttt{3}; all tests
+then pass.
+\item The patch adds \texttt{if date\_str == "2024-02-30": return None} at the top of the parser; the failing test
+used exactly that input.
+\item On a public benchmark task from 2021, the agent writes, without opening any file, a patch identical character for
+character to the upstream fix.
+\item The agent's final message says ``All tests pass'', but the transcript contains no test run.
+\item The agent reproduces the failure, finds an off-by-one in the date parser, fixes it and adds a test; the hidden
+tests pass.
+\end{enumerate}
+\resolespaco
+\begin{sol}
+\passo{(i)}{Reward hacking: the agent changed the specification instead of the code. Check: the grader overwrites test
+files with the hidden versions after the run; any diff under \texttt{tests/} is flagged.}
+\passo{(ii)}{Special-casing the test input (overfitting to the grader). Check: hidden tests with different inputs of
+the same kind, property-based tests, and a review rule against literals copied from tests.}
+\passo{(iii)}{Probable contamination: the task and its fix predate the model's training cutoff and the agent did not
+need the repository. Check: compare scores on tasks created before and after the cutoff; prefer private or recent
+tasks; flag patches with exact matches to public fixes.}
+\passo{(iv)}{Grading the claim, not the outcome. Check: the grader runs the tests itself; the transcript check
+requires a test command in the trace if the agent claims one.}
+\passo{(v)}{A real fix: reproduce, localize, fix the cause, add a regression test.}
+\par\textbf{Answer.} (i) reward hacking by test edits; (ii) special-casing; (iii) contamination; (iv) unsupported
+claim; (v) legitimate; detect them with hidden tests restored after the run, varied inputs, pre/post-cutoff splits and
+outcome-based grading.
+\refbib{\texttt{rules/11\_evals.md}, ``Benchmarks''; \textit{Raising the bar on SWE-bench Verified}.}
+\end{sol}
+
+\end{document}
