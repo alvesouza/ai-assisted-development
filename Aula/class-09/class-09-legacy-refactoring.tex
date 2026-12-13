@@ -5,10 +5,39 @@
 \author{Self-study course}
 \date{}
 
+% deck-local macros
+\newcommand{\src}[1]{{\footnotesize\color{gray}#1}}
+\newcommand{\defn}[2]{\begin{block}{Definition: #1}#2\end{block}}
+\newcommand{\prop}[2]{\begin{block}{Proposition: #1}#2\end{block}}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,sealed,interface,async,await,readonly,decimal,namespace,using,get,set,params,override,virtual,protected}}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Motivation: an agent in code nobody dares to touch
+  \item Formal setup: legacy code, behaviour, unit tests, sensing and separation, seams, characterization tests, SWE-bench tasks
+  \item Mechanism: the change algorithm, three propositions about safety nets, the dependency-breaking catalogue, sprout and wrap, monster methods, debugging, SWE-bench and Agentless, migrations
+  \item Worked examples (six, five from Lista L09)
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Code: golden masters, seams and differential tests in Python and C\#
+  \item Empirical side: measuring agent bug fixing and refactor safety
+  \item Pitfalls
+  \item In-class exercises
+  \item Lab, readings, self-check, summary
+\end{enumerate}
+\end{column}
+\end{columns}
 \end{frame}
 
 \begin{frame}{Where this sits}
@@ -23,24 +52,27 @@
 \end{center}
 \small
 \begin{itemize}
-  \item Stanford CS146S has no legacy-code unit; this class fills that gap.
-  \item Research depth: Cornell CS 6158 (Fall 2026) paper weeks on fault localization for repair agents and on \emph{code translation} (whole-project translation, COBOL translation).
+  \item Class 08 asked whether to accept \emph{new} code. Today the code is old, untested, and nobody fully understands it.
+  \item Stanford CS146S has no legacy-code unit (gap (b) in the syllabus research); this class fills that gap.
+  \item Research depth: Cornell CS 6158 (Fall 2026) paper weeks on fault localization for repair agents and on \emph{code translation}.
   \item Agent foundations: Berkeley CS294/194-196 (Fall 2024) lecture \emph{Agents for Software Development: SWE-agent, OpenHands} (Graham Neubig).
   \item Main book: Michael Feathers, \emph{Working Effectively with Legacy Code}.
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Learning goals}
+By the end of this class you can:
 \begin{enumerate}
-  \item Apply Feathers' legacy code change algorithm with an agent doing the legwork.
-  \item Find seams and their enabling points; break a dependency to get code under test.
-  \item Write characterization tests that pin down what the code \emph{does}, not what it should do.
-  \item Use sprout and wrap to add behaviour without editing untested code.
-  \item Debug with an agent: reproduce, localize, repair, validate.
-  \item Plan a large migration as many small, verified, agent-executed steps.
+  \item Reproduce, localize and fix a bug with an agent, SWE-bench style: issue text in, patch plus regression test out.
+  \item Explain Feathers' definition of legacy code and why it matters more when an agent is the editor.
+  \item Put an untested module under \textbf{characterization tests} before any agent refactor.
+  \item Find \textbf{seams} and their enabling points; break a dependency with a named technique.
+  \item Add behaviour to untested code with sprout and wrap; take a monster method apart in safe steps.
+  \item Plan a large migration or translation as many small, verifiable, mechanical changes.
 \end{enumerate}
 \end{frame}
 
+% ===============================================================
 \section{Motivation}
 \begin{frame}{Legacy code, and why agents make it both easier and riskier}
 \begin{itemize}
@@ -51,80 +83,16 @@
 \end{itemize}
 \begin{columns}[T]
 \begin{column}{0.48\textwidth}
-\textcolor{warn}{\textbf{Edit and Pray}}\\\small Plan carefully, edit, then poke around to see if anything broke.
+\textcolor{warn}{\textbf{Edit and Pray}}\\\small Plan carefully, edit, then ``poke around further to make sure that you didn't break anything''.
 \end{column}
 \begin{column}{0.48\textwidth}
-\textcolor{ok}{\textbf{Cover and Modify}}\\\small Put tests around the code first; let them tell you what changed. (Feathers ch 2, Working with Feedback.)
+\textcolor{ok}{\textbf{Cover and Modify}}\\\small ``Covering software means covering it with tests''; the tests tell you quickly whether the effects were good or bad. (Feathers ch 2.)
 \end{column}
 \end{columns}
 \end{frame}
 
-\section{Mechanism}
-\begin{frame}{The legacy code change algorithm (Feathers ch 2)}
-\begin{center}
-\begin{tikzpicture}[node distance=4mm and 5mm, font=\small,
-  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=24mm, minimum height=11mm},
-  ag/.style={font=\footnotesize, text=ok, align=center}]
-  \node[st] (a) {1. Identify\\change points};
-  \node[st, right=of a] (b) {2. Find\\test points};
-  \node[st, right=of b] (c) {3. Break\\dependencies};
-  \node[st, right=of c] (d) {4. Write\\tests};
-  \node[st, right=of d] (e) {5. Change\\and refactor};
-  \foreach \x/\y in {a/b,b/c,c/d,d/e} \draw[-Stealth, thick] (\x) -- (\y);
-  \node[ag, below=3mm of a] {agent: map\\call sites};
-  \node[ag, below=3mm of b] {agent: list\\observable effects};
-  \node[ag, below=3mm of c] {you decide;\\agent applies};
-  \node[ag, below=3mm of d] {agent drafts;\\you audit};
-  \node[ag, below=3mm of e] {agent, behind\\green tests};
-\end{tikzpicture}
-\end{center}
-\small
-\begin{itemize}
-  \item Step 3 is the dangerous one: you change code \emph{before} it has tests. Use small, mechanical, preferably tool-assisted refactorings only.
-  \item The human keeps the judgement steps: which seam, which behaviour must be preserved, when to stop.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Sensing and separation (Feathers ch 3)}
-Two reasons to break a dependency before testing:
-\begin{itemize}
-  \item \textbf{Sensing}: the code computes something you cannot observe (it writes to a database, sends an email, mutates a global).
-  \item \textbf{Separation}: you cannot even run the code in a test harness (it opens a socket, needs a licence server, reads the clock).
-\end{itemize}
-The usual tool for both is a \textbf{fake object}: a stand-in that records what was asked of it (sensing) and needs no infrastructure (separation).
-\keyidea{Ask the agent: ``List every effect this method has outside its return value, and every external resource it touches.'' That list is your sensing and separation plan.}
-\end{frame}
-
-\begin{frame}{The seam model (Feathers ch 4)}
-\begin{columns}[T]
-\begin{column}{0.52\textwidth}
-\begin{itemize}
-  \item A \textbf{seam} is a place where you can alter behaviour in your program without editing in that place.
-  \item Every seam has an \textbf{enabling point}: the place where you decide which behaviour to use.
-  \item Seam types: \textbf{preprocessing} seams (macros), \textbf{link} seams (swap what is linked or loaded), \textbf{object} seams (polymorphism: pass a different object).
-  \item In C\# and Python, object seams are the default choice.
-\end{itemize}
-\end{column}
-\begin{column}{0.46\textwidth}
-\begin{center}
-\begin{tikzpicture}[font=\footnotesize,
-  box/.style={draw, rounded corners, align=center, minimum width=26mm, minimum height=8mm}]
-  \node[box, fill=accent!12] (call) {\texttt{svc.Total(id)}};
-  \node[box, fill=gray!10, below=8mm of call] (iface) {\texttt{IRateSource}};
-  \node[box, fill=ok!15, below left=8mm and -6mm of iface] (real) {DbRateSource\\(production)};
-  \node[box, fill=yellow!20, below right=8mm and -6mm of iface] (fake) {FakeRateSource\\(test)};
-  \draw[-Stealth] (call) -- node[right, font=\scriptsize] {seam} (iface);
-  \draw[-Stealth] (iface) -- (real);
-  \draw[-Stealth] (iface) -- (fake);
-  \node[font=\scriptsize, text=warn, align=center] at ($(real)!0.5!(fake)+(0,-11mm)$) {enabling point: the constructor argument};
-\end{tikzpicture}
-\end{center}
-\end{column}
-\end{columns}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example (C\#): a class you cannot test}
-\begin{lstlisting}[language={[Sharp]C}]
+\begin{frame}[fragile]{A concrete problem: ``fix the December discount''}
+\begin{lstlisting}[language=CSharp]
 public class InvoiceService
 {
     public decimal Total(int invoiceId)
@@ -140,23 +108,700 @@ public class InvoiceService
 \end{lstlisting}
 \small
 \begin{itemize}
-  \item Separation problems: \texttt{Database} statics and \texttt{DateTime.Now}.
-  \item Nothing to sense: the result is a return value, so once separated it is easy to pin down.
+  \item A ticket says the December discount is wrong. You ask an agent to fix it. It edits three lines, ``tidies'' the rounding, and the build is green: there are no tests.
+  \item Which behaviour did it change besides December? Nobody can say. This is Edit and Pray at machine speed.
 \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Break the dependencies: Extract Interface + Parameterize Constructor}
-\begin{lstlisting}[language={[Sharp]C}]
+\begin{frame}{Why the feedback loop has to come first}
+\small
+Feathers ch 2: good unit tests (1) run fast and (2) help us localize problems. His arithmetic, recomputed (\texttt{numbers.py}):
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+30{,}000 tests (3{,}000 classes $\times$ 10) & per test & whole suite\\
+\midrule
+``slow'' unit tests & 0.1 s & 50 min\\
+fast unit tests & 0.01 s & 5 min\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item ``A unit test that takes 1/10th of a second to run is a slow unit test.''
+  \item A test is \emph{not} a unit test if it talks to a database, communicates across a network, touches the file system, or needs special environment setup (ch 2).
+  \item An agent runs the suite after every step. If one run takes 50 minutes, it will stop running it, and you are back to Edit and Pray. Your own timings: measure them.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Formal setup}
+\begin{frame}{Legacy code: the definition we use}
+\defn{legacy code (Feathers, Preface)}{``To me, legacy code is simply code without tests.'' \quad ``Code without tests is bad code. It doesn't matter how well written it is \ldots\ With tests, we can change the behavior of our code quickly and verifiably. Without them, we really don't know if our code is getting better or worse.''}
+\begin{itemize}
+  \item The definition is \emph{operational}: it points to the remedy (add tests), not to a judgement about age or style.
+  \item A clean module written by an agent last week, with no tests, is legacy code by this definition.
+  \item Corollary for agent work: the amount of agent autonomy a module can take is bounded by how much of its behaviour is pinned by fast tests.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Four reasons to change software (Feathers ch 1)}
+\small
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Change & What changes & What must stay the same\\
+\midrule
+Adding a feature & new functionality & existing functionality\\
+Fixing a bug & a small part of functionality & everything else\\
+Refactoring (improving design) & structure & functionality\\
+Optimizing & resource usage (time, memory) & functionality\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item ``In all four cases, we want to change some functionality, some behavior, but we want to preserve much more.''
+  \item ``The big deal is that we often don't know how much of that behavior is at risk when we make our changes.''
+  \item Refactoring is ``improving design without changing its behavior'', done as ``a series of small structural modifications, supported by tests''.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Behaviour, stated precisely}
+\small
+\defn{observable behaviour}{For a program unit $P$ and an input $x$ from its input domain $X$ (arguments, state, clock, files, responses of collaborators), let $\mathrm{obs}(P,x)$ be everything an outside observer can see: the return value, any exception, and every effect on collaborators (writes, calls, messages).}
+\defn{behaviour-preserving change (refactoring)}{$P \to P'$ preserves behaviour on $X$ iff $\mathrm{obs}(P',x) = \mathrm{obs}(P,x)$ for every $x \in X$.}
+\begin{itemize}
+  \item Exceptions and side effects are part of $\mathrm{obs}$: ``throws on an unknown region'' is behaviour to keep.
+  \item Hidden inputs (the clock, a global, a database row) belong to $x$. If you cannot control them, you cannot even state what to preserve.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Sensing and separation (Feathers ch 3)}
+\defn{the two reasons to break a dependency}{\textbf{Sensing}: ``We break dependencies to sense when we can't access values our code computes.''\\
+\textbf{Separation}: ``We break dependencies to separate when we can't even get a piece of code into a test harness to run.''}
+\small
+\begin{itemize}
+  \item In the notation above: separation means you cannot \emph{run} $P$ on a chosen $x$ (it needs the real database or clock); sensing means you cannot \emph{see} part of $\mathrm{obs}(P,x)$ (it writes to a display, a socket, a global).
+  \item A \textbf{fake object} ``impersonates some collaborator of your class when it is being tested''; it serves both purposes.
+  \item A \textbf{mock object} is a fake ``that perform[s] assertions internally''. Feathers: ``simple fake objects suffice in most situations.''
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A fake object has two sides (Feathers ch 3)}
+\begin{center}
+\begin{tikzpicture}[font=\small,
+  box/.style={draw, rounded corners, align=center, minimum width=30mm, minimum height=10mm}]
+  \node[box, fill=accent!12] (sale) {\texttt{Sale}\\\texttt{scan(barcode)}};
+  \node[box, fill=gray!10, right=22mm of sale] (iface) {\texttt{IDisplay}\\\texttt{ShowLine(text)}};
+  \node[box, fill=yellow!20, below=12mm of iface] (fake) {\texttt{FakeDisplay}\\\texttt{LastLine}};
+  \node[box, fill=ok!15, right=18mm of fake] (test) {test\\asserts on \texttt{LastLine}};
+  \node[box, fill=gray!5, right=18mm of iface] (real) {real cash register\\display};
+  \draw[-Stealth, thick] (sale) -- node[above, font=\footnotesize] {calls} (iface);
+  \draw[-Stealth] (iface) -- (real);
+  \draw[-Stealth] (iface) -- node[left, font=\footnotesize] {implemented by} (fake);
+  \draw[-Stealth, thick, warn] (test) -- node[above, font=\footnotesize] {reads} (fake);
+  \node[font=\footnotesize, text=accent, align=center, below=2mm of sale] {the class under test\\sees only the interface side};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item One side implements the collaborator's interface (separation); the other side exposes what was asked of it to the test (sensing).
+  \item ``Fake objects support real tests'': the test does not prove the screen works, but it localizes a failure to \texttt{Sale} or not.
+\end{itemize}
+\src{Feathers' point-of-sale example (\texttt{Sale}, \texttt{Display}, \texttt{FakeDisplay.getLastLine}), drawn with C\# names.}
+\end{frame}
+
+\begin{frame}{Seams and enabling points (Feathers ch 4)}
+\defn{seam}{``A seam is a place where you can alter behavior in your program without editing in that place.''}
+\defn{enabling point}{``Every seam has an enabling point, a place where you can make the decision to use one behavior or another.''}
+\footnotesize
+\begin{center}
+\begin{tabular}{@{}p{28mm}p{44mm}p{56mm}@{}}
+\toprule
+Seam type & How behaviour is swapped & Enabling point\\
+\midrule
+Preprocessing (C, C++) & a macro replaces a call & a preprocessor define (e.g.\ \texttt{TESTING})\\
+Link & link or load a different library & build script or classpath, outside the program text\\
+Object & pass or create a different object & where the object is chosen: an argument, a constructor\\
+\bottomrule
+\end{tabular}
+\end{center}
+``In general, object seams are the best choice in object-oriented languages.''
+\end{frame}
+
+\begin{frame}{Characterization tests (Feathers ch 13)}
+\defn{characterization test}{``A characterization test is a test that characterizes the actual behavior of a piece of code. There's no `Well, it should do this' or `I think it does that.' The tests document the actual current behavior of the system.''}
+\small
+Feathers' algorithm:
+\begin{enumerate}
+  \item Use a piece of code in a test harness.
+  \item Write an assertion that you know will fail.
+  \item Let the failure tell you what the behavior is.
+  \item Change the test so that it expects the behavior that the code produces.
+  \item Repeat.
+\end{enumerate}
+In our notation: choose a finite sample $S \subset X$ and record $\mathrm{obs}(P,x)$ for each $x \in S$. They ``don't have any moral authority''.
+\end{frame}
+
+\begin{frame}{SWE-bench tasks, stated as objects}
+\small
+\defn{SWE-bench task (Jimenez et al.)}{A tuple $(R_c,\ I,\ F2P,\ P2P)$: repository $R$ at commit $c$ (the parent of the real fix), issue text $I$, and two hidden test sets taken from the fixing PR.
+\begin{itemize}
+  \item $F2P$ (FAIL\_TO\_PASS): tests that fail on $R_c$ and pass after the gold patch.
+  \item $P2P$ (PASS\_TO\_PASS): tests that pass both before and after.
+\end{itemize}
+A candidate patch $\delta$ \textbf{resolves} the task iff every test in $F2P \cup P2P$ passes on $R_c + \delta$.}
+\begin{itemize}
+  \item $F2P$ encodes the issue; $P2P$ encodes ``do not break anything else''.
+  \item Resolve rate of an agent = resolved tasks / attempted tasks.
+  \item The tests are applied by the harness after the agent stops; the agent sees only $R_c$ and $I$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Coupling count of an extraction (Feathers ch 22)}
+\small
+\defn{coupling count}{``The number of values that pass into and out of the method you are extracting.'' Accesses of instance variables do not count.}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=Java]
+void process(int a, int b, int c) {
+    int maximum;
+    if (a > b)
+        maximum = a;
+    else
+        maximum = b;
+    ...
+}
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=Java]
+void process(int a, int b, int c) {
+    int maximum = max(a,b);
+    ...
+}
+\end{lstlisting}
+Count $= 2$ in ($a$, $b$) $+\ 1$ out ($\mathit{maximum}$) $= 3$.
+\end{column}
+\end{columns}
+\begin{itemize}
+  \item Low count = fewer places to get a type or a variable wrong. Count 0 (a command with no parameters or result) is the safest of all.
+  \item Use it as a risk score when you review an agent's ``Extract Method'' steps.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Mechanism}
+\begin{frame}{The legacy code change algorithm (Feathers ch 2)}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 3mm, font=\small,
+  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=22mm, minimum height=11mm},
+  ag/.style={font=\footnotesize, text=ok, align=center}]
+  \node[st] (a) {1. Identify\\change points};
+  \node[st, right=of a] (b) {2. Find\\test points};
+  \node[st, right=of b] (c) {3. Break\\dependencies};
+  \node[st, right=of c] (d) {4. Write\\tests};
+  \node[st, right=of d] (e) {5. Make changes\\and refactor};
+  \foreach \x/\y in {a/b,b/c,c/d,d/e} \draw[-Stealth, thick] (\x) -- (\y);
+  \node[ag, below=3mm of a] {agent: map\\call sites};
+  \node[ag, below=3mm of b] {agent: list\\observable effects};
+  \node[ag, below=3mm of c] {you decide;\\agent applies};
+  \node[ag, below=3mm of d] {agent drafts;\\you audit};
+  \node[ag, below=3mm of e] {agent, behind\\green tests};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Steps 1--2 are where an agent's code search helps most; steps 3--4 need the most supervision.
+  \item Step 3 is the dangerous one: you change code \emph{before} it has tests. Use small, mechanical, preferably tool-assisted refactorings only.
+  \item Feathers' goal for each episode: point ``not only to code that provides some new feature, but also its tests''. Tested areas grow ``like islands rising out of the ocean''.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The legacy code dilemma, and how to break the cycle}
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\small,
+  box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=10mm}]
+  \node[box, fill=warn!10] (t) {to change code safely,\\we need tests};
+  \node[box, fill=warn!10, below=14mm of t] (c) {to put tests in place,\\we must change code};
+  \draw[-Stealth, thick] (t.east) to[bend left=50] (c.east);
+  \draw[-Stealth, thick] (c.west) to[bend left=50] (t.west);
+  \node[box, fill=ok!15, below=8mm of c, minimum width=44mm] (x) {break in: conservative,\\tool-checked first edits};
+  \draw[-Stealth, thick, ok] (x) -- (c);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.52\textwidth}
+\small
+``When we change code, we should have tests in place. To put tests in place, we often have to change code.'' (ch 2)
+\begin{itemize}
+  \item The first incisions are made without tests, so they must be ``very conservative''.
+  \item \textbf{Preserve Signatures} (ch 23): copy signatures exactly; no clean-up on the way.
+  \item \textbf{Lean on the Compiler} (ch 23): let type errors list every place a change reaches.
+  \item Accept scars: ``you often have to suspend your sense of aesthetics a bit'' (ch 2).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 1: a characterization suite sees only its sample}
+\prop{coverage of a behaviour change}{Let a suite record $\mathrm{obs}(P,x)$ for $x \in S \subset X$, and let $P'$ differ from $P$ exactly on $D = \{x : \mathrm{obs}(P',x) \neq \mathrm{obs}(P,x)\}$. The suite fails on $P'$ iff $D \cap S \neq \emptyset$.}
+\small
+\textbf{Proof.} Each test compares $\mathrm{obs}(P',x)$ with the recorded $\mathrm{obs}(P,x)$ for one $x \in S$. It fails iff $x \in D$. The suite fails iff some test fails, i.e.\ iff some $x \in S$ lies in $D$. $\square$
+\begin{itemize}
+  \item A behaviour change confined to inputs you did not sample is invisible, however many tests you have.
+  \item Line coverage does not measure $D \cap S$: one input per branch covers every line and still misses a rounding change at a midpoint.
+  \item So input choice is the human's job: boundaries, extreme values, odd states, the cases the change touches (Feathers' heuristics, ch 13).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1 in practice: one row catches a rounding change}
+\small
+Lista L09, Q7 pins \texttt{LegacyPricing.Total} with 10 inputs. Suppose an agent ``modernizes'' \texttt{Math.Round(t, 2)} to round midpoints away from zero.
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Suite & rows that change & verdict\\
+\midrule
+all 10 rows & 1 (\texttt{2.345}: 2.34 $\to$ 2.35) & \textcolor{warn}{fails}\\
+9 rows, no midpoint case & 0 & \textcolor{ok}{passes}\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Computed with \texttt{numbers.py}: decimal re-implementation, half-to-even vs half-up.
+  \item Both suites execute the same lines. Only the one that samples $D$ (midpoints) detects the change.
+  \item Practical rule: when you ask an agent for characterization cases, also ask ``which inputs would distinguish a plausible refactoring mistake?'' and check its list yourself.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 2: tests and code changed together prove nothing}
+\prop{no evidence from a co-edited suite}{If one step changes both the code ($P \to P'$) and the recorded expectations ($E \to E'$), then ``$P'$ passes $E'$'' is consistent with \emph{any} behaviour change: for every $P'$ there is an $E'$ (its own outputs) that it passes.}
+\small
+\textbf{Argument.} Take $E'(x) := \mathrm{obs}(P',x)$ on $S$. Then $P'$ passes $E'$ by construction, whether or not $\mathrm{obs}(P',x)=\mathrm{obs}(P,x)$. The passing run carries no information about preservation. $\square$
+\begin{itemize}
+  \item This is exactly what an agent does when it ``fixes'' a failing characterization test by updating the expected value.
+  \item Rule: characterization tests are \textbf{read-only} during a refactor. Check it: \texttt{git diff --exit-code -- tests/characterization/} must succeed.
+  \item A deliberate behaviour change is a separate commit, where an expectation changes on purpose and a reviewer reads why.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 3: fixes need a test that fails first}
+\prop{a reproducer is evidence}{A regression test $t$ gives evidence for a fix $\delta$ only if $t$ fails on the code before $\delta$ and passes after it. If $t$ passes before $\delta$, the green run after $\delta$ says nothing about the bug.}
+\small
+\begin{itemize}
+  \item This is the FAIL\_TO\_PASS idea of SWE-bench, applied to your own work: run the new test on the old commit and watch it fail.
+  \item PASS\_TO\_PASS is the other half: every test that passed before still passes after.
+  \item \emph{The Pragmatic Programmer} \S18: ``The best way to start fixing a bug is to make it reproducible. After all, if you can't reproduce it, how will you know if it is ever fixed?'' They want it reproducible ``with a single command''.
+  \item \S31: if the agent cannot say \emph{why} its change fixes the failure, treat the fix as a coincidence (Tip 44, ``Don't Program by Coincidence'').
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The seam model, drawn (Feathers ch 4)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\small
+\begin{itemize}
+  \item A call is an object seam only if you can change which method runs \emph{without editing the caller}.
+  \item \texttt{new FormulaCell(...)} followed by \texttt{cell.Recalculate()} in the same method: no enabling point, so no seam.
+  \item Take \texttt{Cell cell} as a parameter instead: now ``the enabling point is the argument list''.
+  \item In C\# the usual seams are constructor-injected interfaces, virtual methods, and an injected \texttt{TimeProvider} for time.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum width=26mm, minimum height=8mm}]
+  \node[box, fill=accent!12] (call) {\texttt{svc.Total(id)}};
+  \node[box, fill=gray!10, below=8mm of call] (iface) {\texttt{IInvoiceData}};
+  \node[box, fill=ok!15, below left=8mm and -6mm of iface] (real) {DbInvoiceData\\(production)};
+  \node[box, fill=yellow!20, below right=8mm and -6mm of iface] (fake) {FakeData\\(test)};
+  \draw[-Stealth] (call) -- node[right, font=\scriptsize] {seam} (iface);
+  \draw[-Stealth] (iface) -- (real);
+  \draw[-Stealth] (iface) -- (fake);
+  \node[font=\scriptsize, text=warn, align=center] at ($(real)!0.5!(fake)+(0,-11mm)$) {enabling point: the constructor argument};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Seams in C\# and in Python}
+\small
+\begin{center}
+\begin{tabular}{@{}p{30mm}p{48mm}p{50mm}@{}}
+\toprule
+Dependency & C\# seam (enabling point) & Python seam (enabling point)\\
+\midrule
+database, HTTP client & constructor takes an interface (the \texttt{new} call) & constructor or function takes a callable (the call site)\\
+\texttt{DateTime.Now} & \texttt{TimeProvider} parameter (\texttt{new}) & \texttt{today=date.today} default argument (the call)\\
+static helper & instance delegator behind an interface & module attribute replaced in the test (the test's setup)\\
+one awkward call & \texttt{protected virtual} method, testing subclass & method overridden in a test subclass\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Replacing a module attribute at test time behaves like a link seam: the enabling point is outside the code under test. Make it obvious (``make sure that the difference between test and production environments is obvious'', ch 4).
+  \item Prefer the explicit object seam; reserve the others for pervasive dependencies.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The dependency-breaking catalogue (Feathers ch 25)}
+\footnotesize
+Ask an agent for these \emph{by name}; a named technique has known steps you can check.
+\begin{center}
+\begin{tabular}{@{}p{50mm}p{84mm}@{}}
+\toprule
+Technique & Use when\\
+\midrule
+Extract Interface & a collaborator class must be replaced by a fake\\
+Parameterize Constructor & the constructor creates its own collaborator (\texttt{new Db()}, the clock)\\
+Subclass and Override Method & a few methods do the awkward work; override them in a test subclass\\
+Extract and Override Call & one call (static, global) is the problem; wrap it in a virtual method\\
+Introduce Static Setter & a singleton must be replaced in tests\\
+Adapt Parameter & a parameter type is hard to fake; wrap it in a narrow interface\\
+Break Out Method Object & a monster method needs its locals as testable fields\\
+Encapsulate Global Refs.; Replace Global Ref.\ with Getter & code reads or writes globals directly\\
+\bottomrule
+\end{tabular}
+\end{center}
+\src{Chapter 25 lists 24 techniques; this table shows the ones named in \texttt{rules/09\_legacy-refactoring.md}.}
+\end{frame}
+
+\begin{frame}{Parameterize Constructor and Extract Interface: the book's steps}
+\small
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Parameterize Constructor}
+\begin{enumerate}
+  \item Identify the constructor; make a copy of it.
+  \item Add a parameter for the object whose creation you are replacing; assign it instead of creating it.
+  \item Make the old constructor call the new one, passing the object it used to create.
+\end{enumerate}
+\textcolor{ok}{Old callers compile and behave as before.}
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{Extract Interface}
+\begin{enumerate}
+  \item Create an empty interface.
+  \item Make the class implement it (cannot break anything; compile and run tests).
+  \item Use the interface where you want to substitute the object.
+  \item Compile; add one method declaration per error the compiler reports.
+\end{enumerate}
+\end{column}
+\end{columns}
+\vspace{2mm}
+\begin{itemize}
+  \item Step 4 is Lean on the Compiler: the interface ends up exactly as wide as the code needs.
+  \item C\# note from ch 25: ``adding an interface does not affect existing calls to non-virtual methods'', unlike C++.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Subclass and Override; Extract and Override Call; statics}
+\small
+\textbf{Subclass and Override Method} (ch 25 steps)
+\begin{enumerate}
+  \item Find the smallest set of methods to override to separate or sense.
+  \item Make each overridable (in .NET, explicitly: \texttt{virtual}); at least \texttt{protected} in Java and C\#.
+  \item Create a test subclass that overrides them; build it in the harness.
+\end{enumerate}
+\textbf{Extract and Override Call}: copy the problem call's signature (Preserve Signatures), create a new method with it on the current class, replace the call with a call to the new method; then override it in a test subclass.
+\vspace{1mm}
+
+\textbf{Statics and singletons}: Introduce Instance Delegator (instance method that forwards to the static), then inject the instance; or Introduce Static Setter to swap a singleton's instance in tests (then reset it).
+\end{frame}
+
+\begin{frame}{Adding behaviour without touching untested code (Feathers ch 6)}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, scale=0.85, transform shape,
+  box/.style={draw, rounded corners, align=center, minimum width=26mm, minimum height=8mm}]
+  \node[box, fill=gray!15] (old) at (0,0) {old method\\(untested)};
+  \node[box, fill=ok!15] (new) at (40mm,0) {sprouted method\\(new, test-first)};
+  \draw[-Stealth, thick] (old) -- node[above, font=\scriptsize] {one new call} (new);
+  \node[font=\scriptsize\bfseries, anchor=south west] at ($(old.north west)+(0,1mm)$) {Sprout};
+  \node[box, fill=accent!12] (w) at (20mm,-20mm) {\texttt{Pay()}\\(new, same name)};
+  \node[box, fill=gray!15] (d) at (0,-38mm) {\texttt{DispatchPayment()}\\old body, renamed};
+  \node[box, fill=ok!15] (l) at (40mm,-38mm) {\texttt{LogPayment()}\\new, test-first};
+  \draw[-Stealth] (w) -- (d); \draw[-Stealth] (w) -- (l);
+  \node[font=\scriptsize\bfseries, anchor=south west] at ($(w.north west)+(0,1mm)$) {Wrap};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.5\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Sprout Method/Class}: write the new logic in a new, tested method or class; call it from one line in the old code.
+  \item \textbf{Wrap Method}: rename the old method, create one with the old name and signature that calls it plus the new behaviour.
+  \item Ideal agent tasks: the new code is small and test-first; the edit to legacy code is one line you can review in seconds.
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{1mm}
+\small\textcolor{warn}{\textbf{Pitfall}} (ch 8): when we sprout or wrap, ``we don't significantly modify the existing code, so it isn't going to get any better for a while''. Schedule the cover-and-modify work.
+\end{frame}
+
+\begin{frame}{Code you do not understand (Feathers ch 16)}
+\footnotesize
+\begin{center}
+\begin{tabular}{@{}p{24mm}p{52mm}p{52mm}@{}}
+\toprule
+Technique & Feathers & Agent version\\
+\midrule
+Notes/sketching & sketch the objects and what calls what & ask for a call graph and a list of effects per branch; check them against runs\\
+Listing markup & print it; group responsibilities, line up blocks, circle extractions, mark effects & ask the agent to annotate block ends and to list variables each change reaches\\
+Scratch refactoring & ``refactor it whatever way you want \ldots\ just don't check it in again. Throw that code away.'' & a throwaway branch; never merge it\\
+Delete unused code & ``that is what version-control systems are for'' & only after checking reflection, config and scheduled jobs\\
+\bottomrule
+\end{tabular}
+\end{center}
+\pitfall{Ch 16 names the risk of scratch refactoring: ``we make some gross mistake \ldots\ that leads us to think that the system is doing something that it isn't''. An agent's fluent summary carries the same risk: verify against runs.}
+\end{frame}
+
+\begin{frame}{Following effects through a change (listing markup, ch 16)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 10mm,
+  ch/.style={draw, rounded corners, fill=warn!15, align=center, minimum height=7mm},
+  v/.style={draw, rounded corners, fill=yellow!20, align=center, minimum height=7mm},
+  o/.style={draw, rounded corners, fill=accent!12, align=center, minimum height=7mm}]
+  \node[ch] (c) {changed line:\\discount rule};
+  \node[v, right=of c, yshift=8mm] (s) {\texttt{sum}};
+  \node[v, right=of c, yshift=-8mm] (f) {\texttt{discounted} flag};
+  \node[v, right=of s] (t) {\texttt{tax}};
+  \node[o, right=of t] (r) {return value\\\texttt{Total}};
+  \node[o, right=of f, xshift=12mm] (log) {audit log\\write};
+  \draw[-Stealth] (c) -- (s); \draw[-Stealth] (c) -- (f);
+  \draw[-Stealth] (s) -- (t); \draw[-Stealth] (t) -- (r); \draw[-Stealth] (s) to[bend left=35] (r);
+  \draw[-Stealth] (f) -- (log);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Mark the changed lines; then every variable whose value can change as a result and every affected call; repeat until nothing new is marked.
+  \item The leaves are what your tests must observe: here the return value \emph{and} the log write (a sensing need).
+  \item An agent can produce this propagation list quickly; you check each edge in the code before trusting it.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Monster methods: two shapes (Feathers ch 22)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, x=0.85mm, y=1mm]
+  \node at (14,44) {\textbf{bulleted}};
+  \foreach \y/\w in {38/26, 34/20, 30/24, 24/18, 20/26, 16/22, 10/24, 6/16}
+    \draw[fill=accent!20] (0,\y) rectangle (\w,\y+2.5);
+  \node at (60,44) {\textbf{snarled}};
+  \foreach \y/\x/\w in {38/46/26, 34/50/22, 30/54/18, 26/58/14, 22/62/10, 18/58/14, 14/54/18, 10/50/22, 6/46/26}
+    \draw[fill=warn!20] (\x,\y) rectangle (\x+\w,\y+2.5);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Bulleted}: ``nearly no indentation'', a sequence of chunks. Easier, but temporaries declared in one chunk are used in the next.
+  \item \textbf{Snarled}: ``dominated by a single large, indented section''. Test: try to line up the blocks; ``if you start to feel vertigo'', it is snarled.
+  \item Bulleted methods lean towards \emph{find sequences}; snarled towards \emph{skeletonize} (extract conditions and bodies separately).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Monster methods: the safe moves}
+\small
+\begin{itemize}
+  \item \textbf{Automated refactoring only}: ``When doing automated refactoring without tests, use the tool exclusively.'' No reordering statements, no splitting expressions by hand.
+  \item \textbf{Introduce Sensing Variable}: a temporary field set inside the method so a test can see which path ran; delete it after the session.
+  \item \textbf{Extract What You Know}: two to five lines you can name, with a low coupling count; then test the extracted method.
+  \item \textbf{Gleaning Dependencies}: pin the critical logic with tests, then extract the secondary code the tests do not cover.
+  \item \textbf{Break Out Method Object}: the method becomes a class; its locals become fields you can test.
+  \item \textbf{Extract small pieces first}, and ``be prepared to redo extractions''.
+\end{itemize}
+\keyidea{Give an agent the same discipline: one named refactoring per step, tests green after each, no edits outside the step.}
+\end{frame}
+
+\begin{frame}{Why: what goes wrong in a manual Extract Method (ch 22)}
+\small
+Feathers' list of the most common errors:
+\begin{enumerate}
+  \item Forgetting to pass a variable; declaring it as a local in the new method instead (the compiler may not notice if an instance variable has the same name).
+  \item Naming the extracted method so it hides or overrides a base-class method.
+  \item Passing parameters or assigning return values wrongly; returning or accepting the wrong types.
+\end{enumerate}
+\begin{itemize}
+  \item An agent editing text is a \emph{manual} refactorer: it has no tool guarantee. All three errors are available to it.
+  \item Countermeasures: low coupling count, the IDE or Roslyn refactoring where possible, a characterization suite run after every step, and a diff small enough to read.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Debugging with an agent: reproduce, localize, repair, validate}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 7mm, font=\small,
+  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=25mm, minimum height=10mm}]
+  \node[st] (r) {Reproduce\\(failing test)};
+  \node[st, right=of r] (l) {Localize\\(files, functions)};
+  \node[st, right=of l] (p) {Repair\\(candidate patches)};
+  \node[st, right=of p] (v) {Validate\\(tests, review)};
+  \foreach \x/\y in {r/l,l/p,p/v} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[-Stealth, thick, warn] (v.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\footnotesize] {fails: back to localize} (l.south);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item PP \S18 tips: ``Fix the Problem, Not the Blame'' (24), ``Don't Panic'' (25), ``\,`select' Isn't Broken'' (26), ``Don't Assume It---Prove It'' (27).
+  \item Rubber ducking: explain the bug step by step. The agent is a tireless duck, but it also talks back with confident guesses.
+  \item PP's checklist starts with: ``Is the problem being reported a direct result of the underlying bug, or merely a symptom?''
+  \item After the fix: why was this not caught earlier? Add the test; look for the same conditions elsewhere.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Binary search over history: \texttt{git bisect}}
+\prop{bisect cost}{If commits $c_0$ (good) to $c_N$ (bad) contain one first bad commit and the test is deterministic, bisection finds it in at most $\lceil \log_2 N \rceil$ test runs.}
+\small
+\textbf{Why.} Each run halves the candidate range; after $k$ runs at most $\lceil N/2^k \rceil$ candidates remain, which reaches 1 when $k = \lceil \log_2 N \rceil$. For $N = 300$: 9 runs; for $N = 1000$: 10 (\texttt{numbers.py}).
+\begin{itemize}
+  \item PP \S18: ``you can always rely on a good old-fashioned binary search''; ``if you `changed only one thing' \ldots\ that one thing was likely to be responsible''.
+  \item \texttt{git bisect run <cmd>}: exit code 0 marks good, 1--127 except 125 marks bad, 125 skips (git documentation).
+  \item The proposition assumes a deterministic test. A flaky reproducer misleads bisect (Worked example 6).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{How SWE-bench grades a patch}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 5mm,
+  box/.style={draw, rounded corners, align=center, minimum width=18mm, minimum height=9mm}]
+  \node[box, fill=gray!10] (issue) {issue text $I$};
+  \node[box, fill=gray!10, below=of issue] (repo) {repo at $c$\\(parent of fix)};
+  \node[box, fill=accent!15, right=of issue, yshift=-7mm] (agent) {agent\\(no tests visible)};
+  \node[box, fill=yellow!20, right=of agent] (patch) {patch $\delta$};
+  \node[box, fill=warn!10, right=of patch, yshift=7mm] (f2p) {F2P tests\\must now pass};
+  \node[box, fill=ok!15, right=of patch, yshift=-7mm] (p2p) {P2P tests\\must still pass};
+  \node[box, right=of f2p, yshift=-7mm, fill=gray!5] (res) {resolved iff\\all pass};
+  \draw[-Stealth] (issue) -- (agent); \draw[-Stealth] (repo) -- (agent);
+  \draw[-Stealth] (agent) -- (patch);
+  \draw[-Stealth] (patch) -- (f2p); \draw[-Stealth] (patch) -- (p2p);
+  \draw[-Stealth] (f2p) -- (res); \draw[-Stealth] (p2p) -- (res);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Built from real GitHub issues and the tests of the PRs that resolved them.
+  \item The same structure is the lab's part (a): closed issues, \texttt{git checkout <fix>\^{}}, issue text only, then the PR's tests and the full suite.
+\end{itemize}
+\pitfall{A patch that passes F2P can still special-case the test input. Read it as you would a human's.}
+\end{frame}
+
+\begin{frame}{Agentless and OpenHands: two designs for repair}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=3mm and 6mm,
+  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=20mm, minimum height=9mm}]
+  \node[st] (f) {files};
+  \node[st, right=of f] (c) {classes /\\functions};
+  \node[st, right=of c] (e) {edit lines};
+  \node[st, right=of e, fill=yellow!20] (s) {sample\\candidate patches};
+  \node[st, right=of s, fill=ok!15] (v) {reproduction +\\regression tests,\\rank};
+  \foreach \x/\y in {f/c,c/e,e/s,s/v} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] ([yshift=-2mm]f.south west) -- node[below=2mm] {localize (hierarchical)} ([yshift=-2mm]e.south east);
+  \node[below=3mm of s] {repair};
+  \node[below=3mm of v] {validate};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item \textbf{Agentless}: a simple non-agentic pipeline; narrowing files $\to$ functions $\to$ lines before generating any patch.
+  \item \textbf{OpenHands}: an open platform where agents act through code execution, a shell and a browser.
+  \item Lesson from both: localization quality often decides success. A patch in the wrong place cannot be right.
+  \item For you: ask the agent to \emph{localize first and show its evidence} (stack trace, failing assertion, bisect result) before it writes any patch.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Large migrations: how to decompose (Hard Parts ch 4)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=6mm,
+  q/.style={draw, diamond, aspect=2.4, fill=gray!10, align=center, inner sep=1pt},
+  a/.style={draw, rounded corners, align=center, minimum width=26mm, minimum height=8mm}]
+  \node[q] (d) {decomposable?};
+  \node[q, below=of d] (s) {structured into\\components?};
+  \node[a, fill=ok!15, below left=7mm and -6mm of s] (cb) {component-based\\decomposition};
+  \node[a, fill=yellow!20, below right=7mm and -6mm of s] (tf) {tactical\\forking};
+  \draw[-Stealth] (d) -- node[right] {yes} (s);
+  \draw[-Stealth] (s) -- node[left] {yes} (cb);
+  \draw[-Stealth] (s) -- node[right] {no (ball of mud)} (tf);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item First question: is the codebase decomposable at all?
+  \item Clear components $\Rightarrow$ component-based decomposition; an unstructured mess $\Rightarrow$ tactical forking.
+  \item Tactical forking deletes what each copy does not need instead of extracting pieces, ``avoiding the constant unraveling effect of extraction''.
+\end{itemize}
+\end{column}
+\end{columns}
+\src{Ford, Richards, Sadalage \& Dehghani, \emph{Software Architecture: The Hard Parts}, ch 4, Figure 4-1 (decision tree), redrawn.}
+\end{frame}
+
+\begin{frame}{Component-based decomposition patterns (Hard Parts ch 5)}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=3mm and 2.5mm,
+  st/.style={draw, rounded corners, fill=accent!12, align=center, text width=17mm, minimum height=12mm}]
+  \node[st] (a) {Identify and size components};
+  \node[st, right=of a] (b) {Gather common domain components};
+  \node[st, right=of b] (c) {Flatten components};
+  \node[st, right=of c] (d) {Determine component dependencies};
+  \node[st, right=of d] (e) {Create component domains};
+  \node[st, right=of e, fill=ok!15] (f) {Create domain services};
+  \foreach \x/\y in {a/b,b/c,c/d,d/e,e/f} \draw[-Stealth, thick] (\x) -- (\y);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Used ``in sequence when moving a monolithic application to a distributed one, and then individually as maintenance is applied''.
+  \item Each pattern is a refactoring of the monolith's source, so each step is behaviour-preserving and can be gated by the same tests.
+  \item Agent fit: many steps are mechanical (moving namespaces, merging duplicated components) once a human has decided the target.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Migrations at fleet scale, and code translation}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 7mm,
+  box/.style={draw, rounded corners, align=center, minimum width=24mm, minimum height=9mm}]
+  \node[box, fill=accent!15] (r) {one transformation\\recipe};
+  \node[box, fill=gray!10, right=of r, yshift=9mm] (p1) {repo 1: agent PR};
+  \node[box, fill=gray!10, right=of r] (p2) {repo 2: agent PR};
+  \node[box, fill=gray!10, right=of r, yshift=-9mm] (p3) {repo $n$: agent PR};
+  \node[box, fill=ok!15, right=of p2] (g) {each gated by\\build + tests};
+  \foreach \p in {p1,p2,p3} {\draw[-Stealth] (r) -- (\p); \draw[-Stealth] (\p) -- (g);}
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Spotify's background coding agent (Part 1): migrations become many small agent PRs, each gated by build and tests.
+  \item Cornell CS 6158 papers show whole-project translation is still hard. Translate in small units and validate with \textbf{differential tests}: old and new on the same inputs.
+  \item ``It compiles'' is not evidence of equivalence; Proposition 1 applies to the differential test's input generator too.
+\end{itemize}
+\keyidea{A migration is a sequence of small behaviour-preserving steps, each one verifiable. Agents make each step cheap; they do not remove the need for steps.}
+\end{frame}
+
+% ===============================================================
+\section{Worked examples}
+\begin{frame}[fragile]{Worked example 1 (C\#): separate \texttt{InvoiceService}}
+\small \textbf{Problem.} Get the motivating \texttt{InvoiceService.Total} into a harness without changing behaviour. \textbf{Method.} Two \emph{separation} problems (\texttt{Database} statics, \texttt{DateTime.Now}), nothing to sense: Extract Interface + Parameterize Constructor.
+\begin{lstlisting}[language=CSharp]
 public interface IInvoiceData
 {
     IReadOnlyList<Line> Lines(int invoiceId);
     decimal TaxRate();
 }
-
 public class InvoiceService(IInvoiceData data, TimeProvider clock)
 {
     public InvoiceService() : this(new DbInvoiceData(), TimeProvider.System) { }
-
     public decimal Total(int invoiceId)
     {
         var sum = data.Lines(invoiceId).Sum(l => l.Qty * l.Price);
@@ -165,49 +810,270 @@ public class InvoiceService(IInvoiceData data, TimeProvider clock)
     }
 }
 \end{lstlisting}
-\small Both techniques are in Feathers ch 25. The old constructor keeps every existing caller compiling: the behaviour of production code is unchanged.
+\src{\texttt{DbInvoiceData} forwards to the old statics; the no-argument constructor keeps callers compiling; \texttt{GetLocalNow}, as the original read local time.}
 \end{frame}
 
-\begin{frame}{Characterization tests (Feathers ch 13)}
-A characterization test pins down the \emph{actual} behaviour, bugs included. Feathers' procedure:
-\begin{enumerate}
-  \item Use a piece of code in a test harness.
-  \item Write an assertion that you know will fail.
-  \item Let the failure tell you what the behaviour is.
-  \item Change the test so that it expects the behaviour the code produces.
-  \item Repeat.
-\end{enumerate}
+\begin{frame}[fragile]{Worked example 1: pin it, then let the agent fix December}
+\begin{lstlisting}[language=CSharp]
+[Theory]
+[InlineData(6, "106.00")]    // observed, not derived from a spec
+[InlineData(12, "100.70")]   // December discount applied BEFORE tax
+public void Total_characterization(int month, string expected)
+{
+    var clock = new FixedClock(new DateTimeOffset(2026, month, 1, 12, 0, 0, TimeSpan.Zero));
+    var svc = new InvoiceService(new FakeData(0.06m, new Line(2, 50m)), clock);
+    Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), svc.Total(1));
+}
+\end{lstlisting}
 \small
 \begin{itemize}
-  \item An agent is fast at steps 2--4 across hundreds of inputs. Your job is choosing \emph{which} inputs matter (boundaries, December, zero lines, rounding).
-  \item If the behaviour looks wrong, \textbf{record it and keep it}. Fixing it is a separate, deliberate change.
+  \item \texttt{FixedClock}: a \texttt{TimeProvider} subclass overriding \texttt{GetUtcNow} and \texttt{LocalTimeZone} (UTC); \texttt{FakeData} returns fixed lines and rate. The rule file's alternative: \texttt{FakeTimeProvider} from \texttt{Microsoft.Extensions.TimeProvider.Testing}.
+  \item Check: $100 \times 1.06 = 106.00$; $100 \times 0.95 \times 1.06 = 100.70$ (\texttt{numbers.py}). In a scratch xUnit project the tests pass and the legacy class throws in the harness.
+  \item \textbf{Interpretation.} The December ticket is now a deliberate change: one expectation changes on purpose, in its own commit. Any other agent edit turns a row red.
 \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: characterization tests in xUnit}
-\begin{lstlisting}[language={[Sharp]C}]
-class FakeData(decimal rate, params Line[] lines) : IInvoiceData
+\begin{frame}[fragile]{Worked example 2: characterize a pricing method (Lista L09, Q7)}
+\small Original exercise (Lista L09, Q7). ``You must let an agent restructure this method. There is no specification and no test.''
+\begin{lstlisting}[language=CSharp]
+public static decimal Total(string tier, int qty, decimal unit, string? coupon)
 {
-    public IReadOnlyList<Line> Lines(int _) => lines;
-    public decimal TaxRate() => rate;
-}
-
-[Theory]
-[InlineData(6, 106.00)]    // observed, not derived from a spec
-[InlineData(12, 100.70)]   // December discount applied BEFORE tax
-public void Total_characterization(int month, double expected)
-{
-    var clock = new FakeTimeProvider(new DateTimeOffset(2026, month, 1, 0, 0, 0, TimeSpan.Zero));
-    var svc = new InvoiceService(new FakeData(0.06m, new Line(2, 50m)), clock);
-    Assert.Equal((decimal)expected, svc.Total(1));
+    decimal t = qty * unit;
+    if (tier == "B") t = t * 0.95m;
+    else if (tier == "C") { if (qty > 10) t = t * 0.9m; else t = t - 2; }
+    if (coupon != null && coupon.StartsWith("X")) t -= 5;
+    if (coupon == "XMAS" && qty >= 3) t *= 0.97m;
+    if (t < 0) t = 0;
+    return Math.Round(t, 2);
 }
 \end{lstlisting}
-\small \texttt{FakeTimeProvider} comes from \texttt{Microsoft.Extensions.TimeProvider.Testing}. Check: $100 \times 0.95 \times 1.06 = 100.70$.
+(a) The procedure when you do not know the correct output. (b) Inputs that exercise every branch and visible boundary, with the value returned. (c) Which recorded behaviours look like bugs, and what to do now. (d) The xUnit test.
 \end{frame}
 
-\begin{frame}[fragile]{Python: golden-master characterization over many inputs}
+\begin{frame}{Worked example 2: method and recorded values}
+\small
+\textbf{(a)} Call it in a harness, assert $-1$ everywhere, run, copy each \texttt{Actual} from the failure into the assertion.\\
+\textbf{(b)} One row per branch and boundary, plus the odd cases:
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llrrlr@{}}
+\toprule
+Case & tier & qty & unit & coupon & \texttt{Total}\\
+\midrule
+plain tier & A & 1 & 10.00 & -- & 10.00\\
+tier B ($\times0.95$) & B & 4 & 2.50 & -- & 9.50\\
+tier C, qty $>10$ ($\times0.9$) / qty $=10$ ($-2$) & C & 11 / 10 & 1.00 & -- & 9.90 / 8.00\\
+negative clamped to 0 & C & 1 & 1.50 & -- & 0\\
+X-coupon then XMAS: $(30-5)\times0.97$ & A & 3 & 10 & XMAS & 24.25\\
+XMAS needs qty $\ge 3$: $20-5$ & A & 2 & 10 & XMAS & 15\\
+case-sensitive coupon / tier & A / b & 3 / 4 & 10 / 2.50 & xmas / -- & 30 / 10.00\\
+banker's rounding of 2.345 & A & 1 & 2.345 & -- & 2.34\\
+\bottomrule
+\end{tabular}
+\end{center}
+Values as in the list (confirmed there by \texttt{dotnet test}); re-derived here with a decimal re-implementation in \texttt{numbers.py}.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2: suspicious rows, the test, interpretation}
+\small
+\textbf{(c)} Suspicious: the flat $-2$ per order for tier C; any coupon starting with ``X'' takes 5 off; the 5 is taken before the 3\%; \texttt{"xmas"} and \texttt{"b"} not recognized; midpoint rounding to even. \textbf{Pin them all; fix none in the refactor.} List them in an issue; each becomes its own PR.
+\begin{lstlisting}[language=CSharp]
+[Theory]
+[InlineData("A", 1, "10.00", null, "10.00")]
+[InlineData("C", 1, "1.50", null, "0")]          // minus 2 goes negative, clamped
+[InlineData("A", 3, "10", "XMAS", "24.25")]
+[InlineData("A", 1, "2.345", null, "2.34")]      // banker's rounding
+// ... the other six rows of the table
+public void Total_is_pinned(string tier, int qty, string unit, string? coupon, string expected)
+{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    Assert.Equal(decimal.Parse(expected, inv),
+                 LegacyPricing.Total(tier, qty, decimal.Parse(unit, inv), coupon));
+}
+\end{lstlisting}
+Decimals travel as strings: attributes cannot hold \texttt{decimal} constants. \textbf{Interpretation:} only now may the agent refactor, with the rule that it must not edit this file (Proposition 2).
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3: seams for a clock and a static DB (Lista L09, Q8)}
+\footnotesize Original exercise (Lista L09, Q8). Existing callers use \texttt{new LateFeeService()} and must not change.
+\begin{lstlisting}[language=CSharp]
+public class LateFeeService
+{
+    public decimal FeeFor(int invoiceId)
+    {
+        var inv = Db.LoadInvoice(invoiceId);      // static helper: opens the production database
+        var days = (DateTime.Now.Date - inv.Due.Date).Days;
+        if (days <= 0) return 0m;
+        return Math.Min(days * 0.5m, inv.Amount * 0.1m);
+    }
+}
+\end{lstlisting}
+(a) Which two dependencies keep \texttt{FeeFor} out of a harness; sense or separate? (b) Choose techniques from Feathers' catalogue; show the refactored class. (c) Each seam's enabling point. (d) Tests: due date, four days late, the cap.
+
+\textbf{(a)} \texttt{Db.LoadInvoice} and \texttt{DateTime.Now}, both broken to \emph{separate}; nothing to sense (a return value).
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3: (b) the refactored class}
+\begin{lstlisting}[language=CSharp]
+public interface IInvoiceSource { Invoice Load(int id); }
+public sealed class DbInvoiceSource : IInvoiceSource   // instance delegator over the static
+{ public Invoice Load(int id) => Db.LoadInvoice(id); }
+
+public class LateFeeService(IInvoiceSource invoices, TimeProvider clock)
+{
+    public LateFeeService() : this(new DbInvoiceSource(), TimeProvider.System) { }
+    public decimal FeeFor(int invoiceId)
+    {
+        var inv = invoices.Load(invoiceId);
+        var days = (clock.GetLocalNow().Date - inv.Due.Date).Days;   // local, as before
+        if (days <= 0) return 0m;
+        return Math.Min(days * 0.5m, inv.Amount * 0.1m);
+    }
+}
+\end{lstlisting}
+\small Introduce Instance Delegator + Extract Interface for the static; Parameterize Constructor for both. (The list writes the constructors out explicitly; the primary-constructor form here is equivalent.) Smaller-diff alternative: Extract and Override Call (Code 4).
+\end{frame}
+
+\begin{frame}{Worked example 3: (c) enabling points, (d) tests, interpretation}
+\small
+\textbf{(c)} Both are object seams. The enabling point is the constructor call: \texttt{new LateFeeService()} in production (real database, system clock); \texttt{new LateFeeService(fake, fixedClock)} in the test.
+\vspace{1mm}
+
+\textbf{(d)} Fixed clock in UTC, one fake invoice due 2026-03-10 with amount 100:
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Today & days late & fee $=\min(0.5\,d,\ 0.1 \times 100)$ & expected\\
+\midrule
+2026-03-10 & 0 & --- & 0\\
+2026-03-14 & 4 & $\min(2.0,\ 10)$ & 2.0\\
+2026-05-01 & 52 & $\min(26,\ 10)$ & 10\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The list's four tests passed under \texttt{dotnet test}; the fourth shows the legacy class throws in the harness. Day counts recomputed in \texttt{numbers.py}.
+  \item \textbf{Interpretation.} A seam must not change behaviour: switching to \texttt{GetUtcNow()} ``while we are here'' would change the fee near midnight. That is the kind of silent edit to look for in an agent's diff.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: refactor the state-rate conditional (Lista L09, Q4)}
+\small Hunt \& Thomas, PP ch 6 \S33, Exercise 38, printed p.~188 [PDF p.~214]; answer in Appendix B, p.~302. ``The following code has obviously been updated several times over the years, but the changes haven't improved its structure. Refactor it.''
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=C,basicstyle=\ttfamily\tiny]
+if (state == TEXAS) {
+    rate = TX_RATE;
+    amt = base * TX_RATE;
+    calc = 2*basis(amt) + extra(amt)*1.05;
+}
+else if ((state == OHIO) || (state == MAINE)) {
+    rate = (state == OHIO) ? OH_RATE : ME_RATE;
+    amt = base * rate;
+    calc = 2*basis(amt) + extra(amt)*1.05;
+    if (state == OHIO)
+        points = 2;
+}
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=C,basicstyle=\ttfamily\tiny]
+else {
+    rate = 1;
+    amt = base;
+    calc = 2*basis(amt) + extra(amt)*1.05;
+}
+\end{lstlisting}
+\textbf{Method.} Legacy code in Feathers' sense: pin first. Record \texttt{(rate, amt, calc, points)} for every state (Texas, Ohio, Maine and two others), several bases, and initial \texttt{points} of 0 and 7, to pin that \texttt{points} is \emph{unchanged} outside Ohio.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: steps}
+\small
+\textbf{What varies?} Only the rate (by state) and one Ohio side effect. \texttt{calc} is the same expression in all branches; \texttt{amt = base} is \texttt{base * 1}.
 \begin{lstlisting}[language=Python]
-import json, pathlib, pytest
+RATE = {TEXAS: TX_RATE, OHIO: OH_RATE, MAINE: ME_RATE}   # every other state: 1
+POINTS = {OHIO: 2}                                       # every other state: unchanged
+
+def new(state, base, points):
+    rate = RATE.get(state, 1)
+    amt = base * rate
+    calc = 2*basis(amt) + extra(amt)*1.05
+    return rate, amt, calc, POINTS.get(state, points)
+
+cases = list(itertools.product(range(5), bases, [0, 7]))   # 5 x 7 x 2
+diffs = [c for c in cases if old(*c) != new(*c)]
+assert not diffs
+\end{lstlisting}
+\texttt{old} is the printed code transcribed; \texttt{basis} and \texttt{extra} are stand-ins (the exercise does not define them). File: \texttt{Listas/check/L09/refactor\_rates.py}.
+\end{frame}
+
+\begin{frame}{Worked example 4: answer and interpretation}
+\begin{itemize}
+  \item \textbf{Observed}: \texttt{70 cases, 0 differ} (rerun for this deck). Only then is \texttt{old} deleted.
+  \item \textbf{Answer.} A rate table with default 1, one computation of \texttt{amt} and \texttt{calc}, and the single Ohio rule for \texttt{points}. The book's answer (p.~302): a \texttt{rate\_lookup} array; ``make sure that every test is performed just once, and make all the calculations common''.
+  \item \textbf{What this unit adds}: the differential test that shows the refactoring preserved behaviour, including the easy-to-miss ``\texttt{points} unchanged'' path (the 0 and 7 initial values).
+  \item \textbf{Agent prompt}: ``first a golden-master test over these inputs; then the refactoring; tests green; do not edit the test''.
+\end{itemize}
+\keyidea{PP \S33 quotes Fowler: ``Don't try to refactor and add functionality at the same time''; ``Make sure you have good tests before you begin''; ``Take short, deliberate steps''.}
+\end{frame}
+
+\begin{frame}{Worked example 5: grade patches the SWE-bench way (Lista L09, Q9)}
+\small Original exercise (Lista L09, Q9). Before the fix (with the fixing PR's tests added) $t_1$--$t_4$ pass and $t_5, t_6$ fail; after the gold patch all six pass. Three agent patches:
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Patch & $t_1$ & $t_2$ & $t_3$ & $t_4$ & $t_5$ & $t_6$\\
+\midrule
+P1 & pass & pass & pass & pass & pass & \textcolor{warn}{fail}\\
+P2 & pass & pass & \textcolor{warn}{fail} & pass & pass & pass\\
+P3 & pass & pass & pass & pass & pass & pass\\
+\bottomrule
+\end{tabular}
+\end{center}
+(a) Which tests are F2P and which P2P? (b) Which patches resolve the task? (c) P2's author says $t_3$ ``tested the old, buggy behaviour''. (d) 13 of 40 tasks resolved: rate, and why hide the tests?
+\end{frame}
+
+\begin{frame}{Worked example 5: steps and answer}
+\small
+\begin{itemize}
+  \item \textbf{(a)} F2P = fail before, pass after gold = $\{t_5, t_6\}$ (they encode the issue). P2P = pass before and after = $\{t_1,\dots,t_4\}$ (regression guard).
+  \item \textbf{(b)} Resolved iff all of F2P $\cup$ P2P pass. P1 fails $t_6$ (issue only partly fixed); P2 breaks $t_3$ (regression); \textbf{only P3 resolves}.
+  \item \textbf{(c)} It does not count: the gold patch kept $t_3$ passing, so the task's definition of correct includes $t_3$. If $t_3$ really pinned a bug, the task is mis-specified; human review of tasks removes such cases rather than accepting P2.
+  \item \textbf{(d)} $13/40 = 0.325$, i.e.\ 32.5\%. Hidden tests: an agent that can read them can satisfy them instead of the issue (special-casing inputs, editing tests): reward hacking.
+\end{itemize}
+\textbf{Interpretation.} P2P is Proposition 3's other half: a fix is judged by what it breaks as well as by what it repairs. Numbers reproduced by \texttt{Listas/check/L09-check.py}.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 6: bisect, flakiness, and an agent's fix (Lista L09, Q10)}
+\small Original exercise (Lista L09, Q10). Invoice totals are wrong in production; v1.4 was correct; 300 commits since. (a) Worst-case bisect runs? (b) The reproducer fails spuriously on a \emph{good} commit with probability 0.1; worst case, all nine steps test good commits. Probability of being misled with one run per step? With ``bad only if all 3 runs fail''? (c) The agent's fix, suite green:
+\begin{lstlisting}[language=Python]
+-    assert invoice_total(order_with_coupon_and_backorder()) == 118.37
++    assert invoice_total(order_with_coupon_and_backorder()) == 118.38
+ def invoice_total(order):
++    if order.coupon == "XMAS" and order.backordered:
++        return round(raw_total(order) * 0.97, 2)
+     ...
+\end{lstlisting}
+\textbf{(a)} $\lceil \log_2 300 \rceil = \lceil 8.23 \rceil = 9$ runs.\\
+\textbf{(b)} Single runs: $1 - 0.9^9 = 1 - 0.3874 = 0.6126$. Triple runs: a good commit is misjudged with $0.1^3 = 0.001$, the search with $1-(1-0.001)^9 = 0.00896$, at $9 \times 3 = 27$ runs (\texttt{numbers.py}).
+\end{frame}
+
+\begin{frame}{Worked example 6: (c) audit the fix}
+\begin{itemize}
+  \item It edits the expected value of an existing test to match the new output: the test no longer pins old behaviour (Proposition 2).
+  \item It special-cases the exact input of the failing scenario; nothing explains why \texttt{XMAS} with a backorder should differ: programming by coincidence (PP \S31) and reward hacking in one diff.
+  \item \textbf{Require}: a test that fails before and passes after the fix \emph{without} editing existing assertions (F2P + P2P); the root cause tied to the first bad commit found by bisect; the fix at that cause; tests and code changed in separate, reviewable steps.
+\end{itemize}
+\keyidea{Before bisecting, make the failure deterministic (fix the seed, the clock, the ordering). Repetition buys reliability at a cost of runs; determinism buys it for free.}
+\end{frame}
+
+% ===============================================================
+\section{Code}
+\begin{frame}[fragile]{Code 1 (Python): a golden master over many inputs}
+\begin{lstlisting}[language=Python]
+import json, pathlib
 from legacy.pricing import quote          # untouched legacy function
 
 CASES = [(qty, tier, region) for qty in (0, 1, 9, 10, 999)
@@ -226,139 +1092,437 @@ def run_all():
 def test_quote_matches_golden():
     assert run_all() == json.loads(GOLDEN.read_text())
 \end{lstlisting}
-\small Generate \texttt{quote\_golden.json} once from the current code, review it, commit it. Any refactor that changes one entry fails loudly.
+\small 30 cases. Write \texttt{json.dumps(run\_all())} to the file once, \emph{read it}, commit it. Scratch check with a stand-in \texttt{quote}: 30 recorded, 10 as \texttt{raises KeyError}.
 \end{frame}
 
-\begin{frame}{Adding behaviour without touching untested code (Feathers ch 6)}
-Chapter 6, \emph{I Don't Have Much Time and I Have to Change It}:
-\begin{itemize}
-  \item \textbf{Sprout Method / Sprout Class}: write the new logic in a new, fully tested method or class; call it from one line in the old code.
-  \item \textbf{Wrap Method / Wrap Class}: rename the old method, create a new one with the old name that calls it plus the new behaviour (a decorator).
-\end{itemize}
-\keyidea{These are ideal agent tasks: the new code is small, isolated and test-first; the edit to legacy code is one line you can review in seconds.}
-\pitfall{Sprouting forever leaves the old code untouched and the design worse. Schedule the real cover-and-modify work.}
-\end{frame}
+\begin{frame}[fragile]{Code 2 (Python): Parameterize Constructor with defaults}
+\begin{lstlisting}[language=Python]
+from datetime import date
 
-\begin{frame}{Code you do not understand; monster methods}
+class LateFees:
+    def __init__(self, load=Db.load_invoice, today=date.today):   # defaults = old behaviour
+        self._load, self._today = load, today
+
+    def fee_for(self, invoice_id):
+        due, amount = self._load(invoice_id)
+        days = (self._today() - due).days
+        return 0 if days <= 0 else min(days * 0.5, amount * 0.1)
+
+inv = lambda _id: (date(2026, 3, 10), 100.0)
+assert LateFees(inv, lambda: date(2026, 3, 14)).fee_for(1) == 2.0
+assert LateFees(inv, lambda: date(2026, 5, 1)).fee_for(1) == 10.0
+\end{lstlisting}
 \small
-\textbf{Feathers ch 16, \emph{I Don't Understand the Code Well Enough to Change It}}
 \begin{itemize}
-  \item Notes and sketches, listing markup, \textbf{scratch refactoring} (refactor freely to learn, then throw it away), deleting unused code.
-  \item Agent version: ask for a call graph, a list of side effects per branch, and a scratch refactor on a throwaway branch. Never merge the scratch branch.
-\end{itemize}
-\textbf{Feathers ch 22, \emph{I Need to Change a Monster Method and I Can't Write Tests for It}}
-\begin{itemize}
-  \item Bulleted methods (long, flat sections) vs snarled methods (deep nesting).
-  \item Lean on automated refactoring tools; use \textbf{sensing variables} to observe intermediate values; extract small, well-understood pieces first.
-  \item Break Out Method Object (ch 25) turns the monster into a class whose locals become fields you can test.
+  \item Enabling point: the constructor call. \texttt{LateFees()} still uses the database and the real date, so callers are unchanged.
+  \item Verify: the asserts above, and that \texttt{LateFees().fee\_for(1)} still reaches \texttt{Db} (in scratch, a \texttt{Db} stand-in that raises).
 \end{itemize}
 \end{frame}
 
-\section{Debugging}
-\begin{frame}{Debugging with an agent: reproduce, localize, repair, validate}
+\begin{frame}[fragile]{Code 3 (Python): a differential test for a rewrite or translation}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Property-based} (rule file pattern)
+\begin{lstlisting}[language=Python]
+from hypothesis import given, strategies as st
+from legacy import price as old_price
+from rewritten import price as new_price
+
+@given(st.integers(0, 10_000),
+       st.sampled_from(["A", "B", "C"]))
+def test_same_behaviour(qty, tier):
+    assert new_price(qty, tier) == old_price(qty, tier)
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Stdlib only} (no extra package)
+\begin{lstlisting}[language=Python]
+import random
+
+def test_same_behaviour(trials=10_000, seed=1):
+    rng = random.Random(seed)
+    for _ in range(trials):
+        qty = rng.randint(0, 10_000)
+        tier = rng.choice("ABC")
+        assert new_price(qty, tier) == \
+               old_price(qty, tier), (qty, tier)
+\end{lstlisting}
+\end{column}
+\end{columns}
+\small
+\begin{itemize}
+  \item Fixed seed: a failure reproduces exactly (PP \S18). Report the failing input in the assertion message.
+  \item Add hand-picked boundaries (0, the tier thresholds) to random inputs: random sampling may never hit $D$ (Proposition 1).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4 (C\#): Sprout Method and Extract and Override Call}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{lstlisting}[language=CSharp,basicstyle=\ttfamily\tiny]
+public void PostEntries(List<Entry> entries)
+{
+    var fresh = UniqueEntries(entries);  // one-line edit
+    foreach (var e in fresh) e.Post();
+    ledger.AddAll(fresh);
+}
+// sprouted: new, written test-first
+public List<Entry> UniqueEntries(IEnumerable<Entry> es) =>
+    es.Where(e => !ledger.Contains(e.Id))
+      .DistinctBy(e => e.Id).ToList();
+\end{lstlisting}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{lstlisting}[language=CSharp,basicstyle=\ttfamily\tiny]
+public class LateFees
+{
+    public decimal FeeFor(int id)
+    {
+        var inv = Load(id);
+        var days = (Today() - inv.Due.Date).Days;
+        ...
+    }
+    protected virtual Inv Load(int id) => LegacyDb.LoadInvoice(id);
+    protected virtual DateTime Today() => DateTime.Now.Date;
+}
+class TestingLateFees(Inv inv, DateTime today) : LateFees
+{
+    protected override Inv Load(int id) => inv;
+    protected override DateTime Today() => today;
+}
+\end{lstlisting}
+\end{column}
+\end{columns}
+\small
+\begin{itemize}
+  \item Left: Feathers' ch 6 \texttt{TransactionGate} idea in C\#; the legacy loop is untouched apart from one call.
+  \item Right: the smaller-diff alternative to Worked example 3. Both ran in the scratch xUnit project (13 tests passed).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5: how to verify an agent's refactor, step by step}
+\begin{lstlisting}[language=bash]
+# 1. characterization tests are read-only during the refactor
+git diff --exit-code -- tests/Characterization/      # non-zero exit = tests were edited
+
+# 2. run the suite after every agent step, with coverage of the module
+dotnet test --collect "XPlat Code Coverage"
+
+# 3. one refactoring per commit; read each diff
+git log --oneline -- src/Legacy/
+
+# 4. a regression appeared somewhere in history: let the test search for it
+git bisect start <bad> <good>
+git bisect run ./repro.sh          # exit 0 good, 1-127 (not 125) bad, 125 skip
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Step 1 enforces Proposition 2; step 2 is the lab's coverage measurement; step 4 is Worked example 6, automated.
+  \item Sensitivity check: change one constant in the legacy code by hand (e.g.\ \texttt{0.95m} $\to$ \texttt{0.96m}) and confirm the suite goes red; then revert. A suite that stays green does not sample that behaviour.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Empirical side}
+\begin{frame}{Measuring an agent on real bugs (lab part (a))}
 \begin{center}
-\begin{tikzpicture}[node distance=4mm and 7mm, font=\small,
-  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=25mm, minimum height=10mm}]
-  \node[st] (r) {Reproduce\\(failing test)};
-  \node[st, right=of r] (l) {Localize\\(files, functions)};
-  \node[st, right=of l] (p) {Repair\\(candidate patches)};
-  \node[st, right=of p] (v) {Validate\\(tests, review)};
-  \foreach \x/\y in {r/l,l/p,p/v} \draw[-Stealth, thick] (\x) -- (\y);
-  \draw[-Stealth, thick, warn] (v.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\footnotesize] {fails: back to localize} (l.south);
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 5mm,
+  box/.style={draw, rounded corners, align=center, minimum width=22mm, minimum height=10mm}]
+  \node[box, fill=gray!10] (i) {closed issue\\with test in PR};
+  \node[box, right=of i] (c) {\texttt{git checkout}\\\texttt{<fix>\^{}}};
+  \node[box, fill=accent!15, right=of c] (a) {agent gets\\issue text only};
+  \node[box, fill=warn!10, right=of a] (t) {PR tests, then\\full suite};
+  \node[box, fill=ok!15, right=of t] (cmp) {compare with\\merged diff};
+  \foreach \x/\y in {i/c,c/a,a/t,t/cmp} \draw[-Stealth] (\x) -- (\y);
 \end{tikzpicture}
 \end{center}
 \small
 \begin{itemize}
-  \item \emph{The Pragmatic Programmer} \S18 Debugging: fix the problem, not the blame; reproduce first; read the error; rubber-duck. The agent is a tireless rubber duck.
-  \item Agentless (Xia et al.) is a non-agentic baseline built on exactly these phases: localize, repair, validate.
-  \item Insist on a \textbf{failing test before the fix}. A fix without a reproducer is a guess.
-  \item \S31 Programming by Coincidence: if the agent cannot say \emph{why} the fix works, it has not found the cause.
+  \item Quantities: PR tests passing on the agent patch (out of 3); patches matching the merged root cause (judged and justified); files touched and diff size vs the merged fix.
+  \item Cap each run's steps; record the transcript. With 3 issues you have an anecdote with evidence, not an estimate: report counts, not rates.
+  \item ``Same root cause or a symptom patch?'' is the question the tests cannot answer for you.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{SWE-bench-style issue fixing}
+\begin{frame}{Measuring refactor safety (lab part (b))}
+\small
+\begin{center}
+\begin{tabular}{@{}p{62mm}p{68mm}@{}}
+\toprule
+Quantity & How\\
+\midrule
+branch coverage of the module, before / after characterization & \texttt{dotnet test --collect "XPlat Code Coverage"}\\
+cyclomatic complexity of the refactored method, before / after & a Roslyn analyzer or IDE metrics\\
+characterization tests changed by the agent (target 0) & \texttt{git diff} on the test files\\
+red test runs during the refactor, and their causes & log every run\\
+\bottomrule
+\end{tabular}
+\end{center}
 \begin{itemize}
-  \item SWE-bench (Jimenez et al.): a task is a real GitHub issue plus the repository at the commit before the fix. The agent must produce a patch.
-  \item Grading runs two test sets: \textbf{FAIL\_TO\_PASS} (tests the real fix made pass) and \textbf{PASS\_TO\_PASS} (tests that must keep passing).
-  \item That is precisely the self-study exercise in the lab: take closed issues, check out the parent commit, give the agent only the issue text.
-  \item Compare the agent's patch with the merged one: same root cause? same place? smaller or larger? tests added?
+  \item Coverage says which lines your sample \emph{executes}; it does not say which behaviour changes it would \emph{detect} (Proposition 1). Pair it with the sensitivity check of Code 5.
+  \item Red runs are data, not failures: each one is a behaviour change the suite caught. Zero red runs over a long refactor is worth a second look at the suite.
+  \item Values: measure them; none are given here.
 \end{itemize}
-\pitfall{A patch that passes FAIL\_TO\_PASS can still special-case the test input. Read it as you would a human's.}
 \end{frame}
 
-\section{Migrations}
-\begin{frame}{Large refactorings and migrations}
+\begin{frame}{Threats to validity}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Bug-fixing measurements}
+\begin{itemize}
+  \item \textbf{Leakage}: the issue thread, linked PR or later commits reach the agent's context.
+  \item \textbf{Visible tests}: the agent satisfies the tests, not the issue (WE5 (d)).
+  \item \textbf{Weak F2P tests}: a symptom patch passes them.
+  \item \textbf{Flaky tests}: a pass or fail that does not reproduce (WE6).
+  \item \textbf{Old public issues} may be in a model's training data; prefer recent or private ones.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Refactor measurements}
+\begin{itemize}
+  \item \textbf{Sample bias}: the characterization inputs were chosen by the same person who judges the refactor.
+  \item \textbf{Hidden inputs}: clock, culture, file system make a ``pinned'' value depend on the machine (the list saw \texttt{9,90} from a comma-decimal locale).
+  \item \textbf{Co-edited tests} (Proposition 2).
+  \item \textbf{One run}: agent output varies; rerun and report the spread.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ===============================================================
+\section{Pitfalls}
+\begin{frame}{Pitfalls 1: order of work}
+\begin{itemize}
+  \item \textbf{Letting the agent refactor before any characterization test exists.} Edit and Pray with a faster editor.
+  \item \textbf{Accepting a ``fix'' without a test that fails before and passes after} (Proposition 3; \texttt{rules/testing.md} \#1).
+  \item \textbf{Agent changes tests and code in the same step}: the test no longer pins old behaviour (Proposition 2). Lock the files; diff them.
+  \item \textbf{One giant agent diff} mixing rename, extract and behaviour change: review becomes impossible. Separate refactor commits from behaviour commits.
+  \item \textbf{``Fixing'' suspicious behaviour during the refactor}: pin it, file it, change it later on purpose.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 2: wrong tools for the safety net}
+\begin{itemize}
+  \item \textbf{Mocking everything} to get a class into a harness, then asserting on call sequences: tests that pass while the real integration is broken, and that break on every refactor.
+  \item \textbf{A seam that changes behaviour}: UTC instead of local time, a default that differs from production (WE3).
+  \item \textbf{Trusting coverage}: every line executed, the midpoint never sampled (Proposition 1).
+  \item \textbf{Golden files nobody read}: recording output pins whatever it is, including an exception you did not know about. Read the file before committing it.
+  \item \textbf{Locale and clock in expected values}: pin them explicitly (invariant culture, fixed clock).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 3: understanding and migrations}
+\begin{itemize}
+  \item \textbf{Reading the agent's confident explanation of unknown code as fact.} Verify it against runs (ch 16's scratch-refactoring risk, at machine speed).
+  \item \textbf{Deleting ``dead'' code} that is reached by reflection, configuration or a scheduled job.
+  \item \textbf{Merging the scratch refactoring.} It was for learning; throw it away.
+  \item \textbf{Translating line by line and trusting it because it compiles.} Use differential tests.
+  \item \textbf{Big-bang rewrite by agent}: fast to produce, impossible to verify. Many small steps, each gated.
+  \item \textbf{Sprouting forever}: the old code never improves (ch 8).
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{In-class exercises}
+\begin{frame}[fragile]{Exercise 1: is this call a seam? (Feathers ch 4)}
+\small Feathers' \texttt{CustomSpreadsheet} examples (Java). For each version: is the call to \texttt{Recalculate} a seam? If so, where is the enabling point?
+\begin{columns}[T]
+\begin{column}{0.32\textwidth}
+\textbf{(A)}
+\begin{lstlisting}[language=Java,basicstyle=\ttfamily\tiny]
+public Spreadsheet buildMartSheet() {
+    ...
+    Cell cell = new FormulaCell(
+        this, "A1", "=A2+A3");
+    ...
+    cell.Recalculate();
+    ...
+}
+\end{lstlisting}
+\end{column}
+\begin{column}{0.32\textwidth}
+\textbf{(B)}
+\begin{lstlisting}[language=Java,basicstyle=\ttfamily\tiny]
+public Spreadsheet buildMartSheet(
+        Cell cell) {
+    ...
+    cell.Recalculate();
+    ...
+}
+\end{lstlisting}
+\end{column}
+\begin{column}{0.33\textwidth}
+\textbf{(C)}
+\begin{lstlisting}[language=Java,basicstyle=\ttfamily\tiny]
+public Spreadsheet buildMartSheet(
+        Cell cell) {
+    ...
+    Recalculate(cell);
+    ...
+}
+private static void Recalculate(
+        Cell cell) {
+    ...
+}
+\end{lstlisting}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Exercise 1: answer (from the book)}
+\begin{itemize}
+  \item \textbf{(A) No.} ``There is no enabling point.'' The class of the cell is decided when the object is created in the same method; you cannot change which \texttt{Recalculate} runs without editing the method.
+  \item \textbf{(B) Yes.} ``The enabling point is the argument list of \texttt{buildMartSheet}'': a test passes whatever kind of \texttt{Cell} it wants.
+  \item \textbf{(C) Yes}, the tricky one. ``We don't have to edit \texttt{buildMartSheet} to change behavior at that call.'' Delete \texttt{static}, make the method \texttt{protected}, and override it in a \texttt{TestingCustomSpreadsheet}; the enabling point is where the object is created (production class vs testing subclass).
+\end{itemize}
+\keyidea{A seam is defined by what you can change \emph{without editing the call site}. When an agent proposes ``make it testable'', ask it to name the seam and its enabling point.}
+\end{frame}
+
+\begin{frame}[fragile]{Exercise 2: \texttt{string\_tail} (PP Ex.\ 32; Lista L09, Q2)}
+\small Hunt \& Thomas, PP ch 6 \S31, Exercise 32, printed p.~176 [PDF p.~202]; answer in Appendix B, p.~298. ``This piece of C code might work some of the time, on some machines. Then again, it might not. What's wrong?''
+\begin{lstlisting}[language=C]
+/* Truncate string to its last maxlen chars */
+void string_tail(char *string, int maxlen) {
+    int len = strlen(string);
+    if (len > maxlen) {
+        strcpy(string, string + (len - maxlen));
+    }
+}
+\end{lstlisting}
+Hint: think about what the C standard promises for \texttt{strcpy}, and about what a passing test run proves.
+\end{frame}
+
+\begin{frame}[fragile]{Exercise 2: answer}
 \small
 \begin{itemize}
-  \item \emph{Software Architecture: The Hard Parts}, ch 4 (Architectural Decomposition): component-based decomposition vs tactical forking; start by measuring the codebase.
-  \item Ch 5 (Component-Based Decomposition Patterns): identify and size components; gather common domain components; flatten components; determine component dependencies; create component domains; create domain services.
-  \item Agent fleets: one well-specified transformation recipe applied across many repos, one PR each, each gated by CI (Spotify's background coding agent post, Part 1).
-  \item Code translation (Cornell CS 6158 papers): translate in small units with tests carried across; equivalence is checked by the tests, not by reading.
+  \item Source \texttt{string + (len - maxlen)} and destination \texttt{string} overlap. The C standard leaves \texttt{strcpy} between overlapping objects \emph{undefined}. A forward byte copy happens to work; an optimized or backward copy can corrupt the string.
+  \item Smaller issues: \texttt{strlen} returns \texttt{size\_t}, stored in \texttt{int}; a negative \texttt{maxlen} reads past the string.
 \end{itemize}
-\keyidea{A migration is a sequence of small behaviour-preserving steps, each one verifiable. Agents make each step cheap; they do not remove the need for steps.}
-\end{frame}
-
-\begin{frame}{Pitfalls}
+\begin{lstlisting}[language=C]
+void string_tail_fixed(char *s, size_t maxlen) {
+    size_t len = strlen(s);
+    if (len > maxlen)
+        memmove(s, s + (len - maxlen), maxlen + 1);   /* +1 copies the NUL */
+}
+\end{lstlisting}
 \begin{itemize}
-  \item \textbf{Refactor and behaviour change in one commit}: reviewers cannot tell which line changed what. Separate them.
-  \item \textbf{The agent ``fixes'' a characterization test} to match its new behaviour. Lock golden files; diff them in review.
-  \item \textbf{Deleting ``dead'' code} that is reached by reflection, configuration, or a scheduled job.
-  \item \textbf{Big-bang rewrite} by agent: fast to produce, impossible to verify.
-  \item \textbf{Mocks everywhere}: tests that pass while the real integration is broken.
-  \item \textbf{No reproducer}: ``I think this fixes it'' is not a debugging result.
+  \item The list compiled both with \texttt{gcc -O2}: the book version also gave the right strings on that machine. That is the coincidence: a passing run is no evidence that undefined behaviour is absent. Matches the book's answer (p.~298).
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Lab brief}
-\labbox{\textbf{Lab 09 --- Legacy refactoring} (\texttt{Labs/lab-09-legacy-refactoring/})
-\begin{enumerate}
-  \item[(a)] Pick 3 closed issues from an open-source repo. Check out each parent commit and have the agent fix the issue from its text alone, SWE-bench style. Compare with the merged fix.
-  \item[(b)] Take a legacy module with no tests: write characterization tests (Feathers ch 13), break one dependency at a seam, then run an agent-driven refactor with the tests as a guardrail.
+\begin{frame}[fragile]{Exercise 3: a logger that passes its unit test (PP Ex.\ 33; Lista L09, Q3)}
+\small PP ch 6 \S31, Exercise 33, printed p.~177 [PDF p.~203]. ``This code comes from a general-purpose Java tracing suite. The function writes a string to a log file. It passes its unit test, but fails when one of the Web developers uses it. What coincidence does it rely on?''
+\begin{lstlisting}[language=Java]
+public static void debug(String s) throws IOException {
+    FileWriter fw = new FileWriter("debug.log", true);
+    fw.write(s);
+    fw.flush();
+    fw.close();
+}
+\end{lstlisting}
+\pause
+\textbf{Answer.} It relies on being allowed to create and write \texttt{debug.log} in the current working directory on a local disk. The book (p.~299): it fails ``in an applet context with security restrictions against writing to the local disk''. Today: a read-only container, a serverless function. Also: the working directory differs between test and production; no try-with-resources. Fix: inject the destination (a seam!), fall back to an available sink.
+\end{frame}
+
+\begin{frame}{Exercise 4: choose the technique, count the coupling}
+\small
+Name a dependency-breaking technique from ch 25 for each situation:
+\begin{enumerate}[(a)]
+  \item The constructor of \texttt{ReportJob} does \texttt{\_conn = new SqlConnection(cs)}.
+  \item \texttt{Checkout} calls \texttt{Mailer.Instance.Send(...)} on a singleton.
+  \item One method is testable except for a single static call \texttt{AuditLog.Write(...)}, whose argument you want to see in the test.
+  \item A 400-line method whose locals hold the intermediate results you want to test.
 \end{enumerate}
-\textbf{Measurable output}: (a) issues fixed out of 3 under the real FAIL\_TO\_PASS / PASS\_TO\_PASS tests; (b) characterization suite green before and after the refactor, with line coverage of the module before vs after.\\
-\textbf{Deliverables}: patches, golden files, transcripts, 300-word reflection written without AI help.}
+(e) Coupling count: you extract \texttt{net = gross - discount; tax = net * rate;}, where \texttt{gross}, \texttt{discount}, \texttt{rate} are locals defined earlier and \texttt{net}, \texttt{tax} are both used afterwards. What is the count, and is this a good first extraction?
+\end{frame}
+
+\begin{frame}{Exercise 4: answers}
+\small
+\begin{enumerate}[(a)]
+  \item \textbf{Parameterize Constructor} (with Extract Interface over the connection or a repository) so the test passes a fake; the old constructor forwards the real one.
+  \item \textbf{Introduce Static Setter} on the singleton (reset it after each test), or better, Parameterize Constructor so \texttt{Checkout} receives the mailer.
+  \item \textbf{Extract and Override Call}: a \texttt{protected virtual} method wraps the call; the testing subclass records the argument (sensing).
+  \item \textbf{Break Out Method Object}: the method becomes a class; its locals become fields a test can read.
+\end{enumerate}
+\textbf{(e)} 3 values in (\texttt{gross}, \texttt{discount}, \texttt{rate}) + 2 out (\texttt{net}, \texttt{tax}) = \textbf{5}. Two outputs mean a tuple or two methods: not a good \emph{first} extraction. Start with a lower count, e.g.\ \texttt{Net(gross, discount)} (count 3), or a count-0 command (Feathers ch 22).
+\end{frame}
+
+% ===============================================================
+\section{Wrap-up}
+\begin{frame}{Lab brief}
+\small
+\labbox{\textbf{Lab 09 --- Legacy refactoring} (\texttt{Labs/lab-09-legacy-refactoring/}; C\#, xUnit + Verify or approval-style snapshots)
+\begin{enumerate}
+  \item[(a)] Pick 3 closed issues whose fix PR includes a test. Check out \texttt{<fix>\^{}}, give the agent only the issue text, run the PR's tests and the full suite, compare with the merged diff.
+  \item[(b)] Take a legacy .NET module with a hard dependency: sketch it without the agent; write characterization tests (ch 13) and measure branch coverage; break one dependency at a seam (ch 4, ch 25) as its own commit; let the agent refactor a monster method (ch 22) with the tests as guardrail, forbidding edits to them; run tests after every step.
+\end{enumerate}
+\textbf{Measurable output}: PR tests passing / 3; root-cause matches / 3; branch coverage before/after; cyclomatic complexity before/after; characterization tests changed (target 0); red runs.\\
+\textbf{Deliverables}: \texttt{swe/}, \texttt{legacy/}, \texttt{RESULTS.md}, \texttt{transcript/}, \texttt{REFLECTION.md} (300 words, without AI).}
 \end{frame}
 
 \begin{frame}{Readings}
-\footnotesize
+\scriptsize
 \textbf{Books}
 \begin{itemize}
-  \reading{Feathers, \emph{Working Effectively with Legacy Code}, ch 1--4}{change, feedback, sensing, seams}
-  \reading{Feathers, ch 6, ch 13, ch 16, ch 22, ch 25}{sprout/wrap, characterization, monsters, techniques}
-  \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 3 \S18; ch 6 \S31, \S33}{debugging, coincidence, refactoring}
-  \reading{Ford et al., \emph{Software Architecture: The Hard Parts}, ch 4, ch 5}{decomposition}
+  \reading{Feathers, \emph{Working Effectively with Legacy Code}, ch 1 Changing Software; ch 2 Working with Feedback}{}
+  \reading{Feathers, ch 3 Sensing and Separation; ch 4 The Seam Model}{}
+  \reading{Feathers, ch 13 I Need to Make a Change, but I Don't Know What Tests to Write}{}
+  \reading{Feathers, ch 16 I Don't Understand the Code Well Enough to Change It}{}
+  \reading{Feathers, ch 22 I Need to Change a Monster Method and I Can't Write Tests for It}{}
+  \reading{Feathers, ch 25 Dependency-Breaking Techniques}{}
+  \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 3 \S18 Debugging; ch 6 \S31 Programming by Coincidence, \S33 Refactoring}{}
+  \reading{Ford et al., \emph{Software Architecture: The Hard Parts}, ch 4 Architectural Decomposition; ch 5 Component-Based Decomposition Patterns}{}
 \end{itemize}
 \textbf{Web}
 \begin{itemize}\scriptsize
-  \item SWE-bench --- \url{https://arxiv.org/abs/2310.06770}
-  \item Agentless --- \url{https://arxiv.org/abs/2407.01489}
-  \item OpenHands --- \url{https://arxiv.org/abs/2407.16741}
-  \item Cornell CS 6158 code-translation paper --- \url{https://arxiv.org/abs/2412.08035}
-  \item Spotify, background coding agent, Part 1 --- \url{https://engineering.atspotify.com/2025/11/spotifys-background-coding-agent-part-1}
+  \item SWE-bench \url{https://arxiv.org/abs/2310.06770} \quad Agentless \url{https://arxiv.org/abs/2407.01489} \quad OpenHands \url{https://arxiv.org/abs/2407.16741}
+  \item Whole-project code translation (Cornell CS 6158 reading) \url{https://arxiv.org/abs/2412.08035}
+  \item Spotify, \emph{From Migration Scripts to Agent Fleets} \url{https://engineering.atspotify.com/2025/11/spotifys-background-coding-agent-part-1}
+  \item Fowler's refactoring catalogue \url{https://refactoring.com}
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
+\small
 \begin{enumerate}
-  \item State Feathers' definition of legacy code. Why is it useful when working with agents?
-  \item What is a seam? What is its enabling point? Give an object seam from your own code.
-  \item Distinguish sensing from separation with one example of each.
-  \item Your characterization test reveals a bug. What do you do, and in which commit?
-  \item When would you sprout a class rather than wrap a method?
-  \item Explain FAIL\_TO\_PASS vs PASS\_TO\_PASS. Which one catches a fix that breaks something else?
-  \item Why is a big-bang agent rewrite hard to verify even when all tests pass?
+  \item Why is ``code without tests'' a more useful definition of legacy code than ``old code''?
+  \item Name the five steps of Feathers' legacy code change algorithm and where an agent helps.
+  \item What is a seam's enabling point? Give one for an object seam in C\#.
+  \item How do you write a characterization test for a method whose correct output you do not know?
+  \item In SWE-bench, what is the difference between fail-to-pass and pass-to-pass tests?
+  \item Why does Agentless localize hierarchically before generating patches?
+  \item Which dependency-breaking technique would you ask for to test a method that calls \texttt{DateTime.Now} and a static database helper?
+  \item How would you validate an agent's translation of a module into another language?
+  \item Why does a passing suite prove nothing when the same commit edited the expectations (Proposition 2)?
 \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
 \begin{itemize}
   \item Legacy code is code without tests. Cover first, then modify --- and only then hand the change to an agent.
-  \item Seams with enabling points let you separate and sense; Extract Interface and Parameterize Constructor are the workhorses.
-  \item Characterization tests pin current behaviour, bugs included; golden files scale them.
-  \item Debug as reproduce $\to$ localize $\to$ repair $\to$ validate, with a failing test first.
+  \item A suite detects a change only where it samples (Prop.\ 1); co-edited tests prove nothing (Prop.\ 2); a fix needs a test that fails first (Prop.\ 3).
+  \item Seams with enabling points let you separate and sense; ask for dependency-breaking techniques by name and check their steps.
+  \item Characterization tests pin current behaviour, bugs included; golden masters and differential tests scale them.
+  \item Monster methods come apart in small, tool-checked, low-coupling steps; sprout and wrap add behaviour without touching untested code.
+  \item Debug as reproduce $\to$ localize $\to$ repair $\to$ validate; grade fixes by F2P and P2P.
   \item Migrations are many small verified steps; agents make each step cheap.
 \end{itemize}
-\keyidea{Next class: the code the agent writes and the agent itself are both attack surfaces.}
+\end{frame}
+
+\begin{frame}{Next class}
+\begin{center}
+\begin{tikzpicture}[node distance=8mm, box/.style={draw, rounded corners, align=center, minimum width=40mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (c) {Class 09\\legacy code and refactoring};
+  \node[box, fill=accent!15, right=of c] (n) {\textbf{Class 10}\\Security of AI-written code\\and agentic systems};
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Today the risk was an agent silently changing behaviour. Next: the code the agent writes and the agent itself are both attack surfaces.
+  \item Carry over: seams and fakes make security tests possible; ``tests read-only during a change'' becomes ``least privilege for the agent''.
+\end{itemize}
+\keyidea{Before next class: list every tool and permission your coding agent has in one of your repositories.}
 \end{frame}
 
 \end{document}

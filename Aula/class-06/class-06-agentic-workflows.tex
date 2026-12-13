@@ -5,19 +5,47 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: why one-shot prompting stops scaling
+      \item Formal setup: workflows, the five patterns, plans and work items, the
+        orchestrator/worker contract, isolation, autonomy
+      \item Reliability of chains and verifiers (Propositions 1--2)
+      \item Parallel time, cost and merge overhead (Propositions 3--4)
+      \item Conflicts, budgets, bounded loops (Propositions 5--7)
+      \item Subagents and multi-agent orchestration with Claude Code
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{6}
+      \item Five worked examples (list L06; AIMA Ex.~11.7)
+      \item Code: a Python orchestrator, a stub worker, C\#
+      \item Empirical side: measuring workflows
+      \item Pitfalls, in-class exercises
+      \item Lab 06, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
 \end{frame}
 
 \begin{frame}{Where this sits}
   \begin{itemize}
     \item \textbf{Previous:} Class 05 --- context engineering: memory files, skills, hooks,
-      compaction, subagents as isolation.
-    \item \textbf{This class:} how to \emph{run} agents on real work --- autonomy levels, the
-      plan $\to$ act $\to$ verify loop, reflection, subagents, parallel worktrees, background
-      agents, and orchestrating several agents on one large project.
+      compaction, and what a subagent's isolation costs (Proposition 7 there).
+    \item \textbf{This class:} how to \emph{run} agents on real work --- workflow patterns,
+      autonomy levels, plan $\to$ act $\to$ verify, reflection, subagents, parallel worktrees,
+      background and headless agents, and orchestrating several agents on one large project.
     \item \textbf{Next:} Class 07 --- Testing and verifying AI-written code (the ``verify'' step in
       depth).
     \item \textbf{Model course:} Stanford CS146S Fall 2025 week 4 (``How to be an agent
@@ -29,18 +57,25 @@
 \end{frame}
 
 \begin{frame}{Learning goals}
-  \begin{enumerate}
+  By the end of this class you can:
+  \begin{enumerate}\small
+    \item Name the five workflow patterns, draw each, and say who owns the control flow.
     \item Run explore $\to$ plan $\to$ implement $\to$ verify, and name the artefact of each phase.
+    \item Compute the reliability of a chain, with and without a verifier and retries; the wall
+      time and cost of a fan-out; the conflict risk of overlapping scopes; a spend bound.
     \item Choose an autonomy level from risk, reversibility and verifiability.
     \item Use reflection with external feedback, and explain why intrinsic self-correction is
       unreliable.
-    \item Use subagents (planner, implementer, reviewer, scout) and know when they cost more than
-      they save.
-    \item Orchestrate several agents on a large project: module split, contracts first, one
-      worktree each, scoped tools, merge order, budgets.
-    \item Compare workflows on time, tokens, diff size and defects.
+    \item Orchestrate several agents: module split, contracts first, one worktree and toolset
+      each, a written worker contract, ordered merges, budgets --- and write the orchestrator.
+    \item Compare workflows on success, cost and time per accepted change.
   \end{enumerate}
 \end{frame}
+
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
 
 \begin{frame}{Motivation: why one-shot prompting stops scaling}
   \begin{columns}[T]
@@ -65,32 +100,290 @@
   pull request.}
 \end{frame}
 
-\begin{frame}{Autonomy is a dial}
+\begin{frame}{Two concrete puzzles (list L06, Questions 9 and 10)}
+  \begin{itemize}
+    \item \textbf{Four agents, not four times faster.} A feature splits into items of 60, 45, 45
+      and 30 agent-minutes. One agent: 210 minutes. Four agents in parallel worktrees: 120
+      minutes --- a speed-up of 1.75, not 4. Two merge conflicts: 170 minutes. Eight agents:
+      122.5 minutes, \emph{slower} than four (list L06, Question 10, checked solution).
+    \item \textbf{More review, worse answer.} An agent writes \texttt{parse\_duration}. Asked to
+      ``double-check'' three times, it first agrees, then changes \texttt{m} from minutes to
+      months, then confirms the wrong version (list L06, Question 9).
+  \end{itemize}
+  \vspace{0.1cm}
+  \textbf{Question for today:} what quantities decide whether a workflow --- more steps, more
+  agents, more review rounds --- helps? By the end of the class each puzzle is a proposition
+  with hypotheses you can check.
+\end{frame}
+
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: workflow vs agent (who owns the control flow)}
+  \begin{itemize}
+    \item A \textbf{step} is one unit of work with an input, an output and, ideally, a
+      \textbf{check}: a program that accepts or rejects the output (tests, type checker, build).
+    \item A \textbf{workflow} is a set of LLM calls and checks whose order and branching are fixed
+      by \emph{your code}: a directed graph you could draw before running it.
+    \item An \textbf{agent} is a loop in which the \emph{model} chooses the next action and tool
+      from environment feedback, until it stops or hits a cap (Class 03).
+    \item Agents are steps \emph{inside} workflows: this class's orchestrator is a workflow
+      (Python decides fan-out, acceptance, merge order) whose workers are agents.
+  \end{itemize}
+  \keyidea{Pick the lowest tier that works: single call $\to$ workflow $\to$ agent
+  (\texttt{rules/agents.md} \#1). Every place where the model decides control flow is a place
+  where errors compound and costs vary.}
+  {\footnotesize Taxonomy from Anthropic, \emph{Building effective agents}, introduced in Class
+  03; not re-derived here.}
+\end{frame}
+
+\begin{frame}{Definition 2: the five workflow patterns}
+  \small
+  \begin{tabular}{p{2.5cm}p{4.9cm}p{5.3cm}}
+    \toprule
+    Pattern & Control flow & In a coding workflow \\
+    \midrule
+    Prompt chaining & fixed sequence; each call takes the previous output; checks (``gates'')
+      between calls & explore $\to$ plan $\to$ implement $\to$ commit, a check after each \\
+    Routing & classify the input, then send it to one specialised path & triage an issue to
+      bug-fix, feature or docs pipeline \\
+    Parallelization & \emph{sectioning}: independent subtasks at once; \emph{voting}: the same
+      task several times & one worktree per module; $N$ candidate patches, keep one that passes \\
+    Orchestrator--workers & a lead splits the task at run time, delegates, synthesises & plan
+      file $\to$ headless workers $\to$ coordinator merges \\
+    Evaluator--optimizer & generate, evaluate, feed back, repeat up to a cap & test--fix loop;
+      reviewer comments $\to$ revision \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Pattern names and definitions: Anthropic, \emph{Building effective agents}
+  (Class 03). The right-hand column is this course's mapping.}
+\end{frame}
+
+\begin{frame}{Patterns 1--2: prompt chaining and routing}
   \centering
   \begin{tikzpicture}[
-      lv/.style={draw=accent, thick, rounded corners, minimum width=2.25cm, minimum height=1.05cm,
-        align=center, font=\scriptsize},
+      c/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=1.6cm,
+        minimum height=0.75cm, align=center, font=\scriptsize},
+      g/.style={draw=ok, thick, diamond, aspect=1.6, fill=ok!12, inner sep=1pt, font=\scriptsize},
       arr/.style={-{Stealth}, thick}]
-    \node[lv, fill=accent!5] (a) {suggest\\you apply};
-    \node[lv, fill=accent!12, right=0.25cm of a] (b) {edit with approval\\per change};
-    \node[lv, fill=accent!20, right=0.25cm of b] (c) {auto-accept edits;\\approve shell};
-    \node[lv, fill=accent!30, right=0.25cm of c] (d) {autonomous in\\sandbox + budget};
-    \node[lv, fill=accent!40, right=0.25cm of d] (e) {background agent\\opens a PR};
-    \draw[arr] ([yshift=-0.35cm]a.south west) -- ([yshift=-0.35cm]e.south east)
-      node[midway, below, font=\scriptsize] {more autonomy needs stronger automated verification and a sandbox};
+    \node[font=\scriptsize] (in) {in};
+    \node[c, right=0.4cm of in] (l1) {call 1\\explore};
+    \node[g, right=0.4cm of l1] (g1) {check};
+    \node[c, right=0.4cm of g1] (l2) {call 2\\plan};
+    \node[g, right=0.4cm of l2] (g2) {check};
+    \node[c, right=0.4cm of g2] (l3) {call 3\\implement};
+    \node[font=\scriptsize, right=0.4cm of l3] (out) {out};
+    \draw[arr] (in) -- (l1); \draw[arr] (l1) -- (g1); \draw[arr] (g1) -- node[above, font=\tiny] {pass} (l2);
+    \draw[arr] (l2) -- (g2); \draw[arr] (g2) -- node[above, font=\tiny] {pass} (l3); \draw[arr] (l3) -- (out);
+    \draw[arr, warn] (g1.south) -- ++(0,-0.45) node[below, font=\tiny, text=warn] {stop / retry};
+    \draw[arr, warn] (g2.south) -- ++(0,-0.45) node[below, font=\tiny, text=warn] {stop / retry};
+    \node[font=\scriptsize\bfseries, anchor=west] at ([yshift=0.7cm]in.north west) {Prompt chaining};
+    % routing
+    \node[font=\scriptsize] (rin) at (0.2,-2.6) {issue};
+    \node[c, right=0.4cm of rin] (cls) {classifier\\call};
+    \node[c, right=1.2cm of cls, yshift=0.75cm] (h1) {bug-fix path};
+    \node[c, right=1.2cm of cls] (h2) {feature path};
+    \node[c, right=1.2cm of cls, yshift=-0.75cm] (h3) {docs path};
+    \draw[arr] (rin) -- (cls);
+    \foreach \h in {h1,h2,h3} \draw[arr] (cls.east) -- (\h.west);
+    \node[font=\scriptsize\bfseries, anchor=west] at ([yshift=1.05cm]rin.north west) {Routing};
+    \node[font=\scriptsize, align=left, anchor=west] at (7.6,-2.6)
+      {exactly one path runs;\\a misroute is a silent error:\\log the class, sample-check it};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Chaining trades latency for accuracy: each call does one easier job, and a gate stops a
+      bad intermediate result before it propagates (Proposition 1 says why that matters).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Pattern 3: parallelization (sectioning and voting)}
+  \centering
+  \begin{tikzpicture}[
+      c/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=1.5cm,
+        minimum height=0.6cm, align=center, font=\scriptsize},
+      arr/.style={-{Stealth}, thick}]
+    \node[font=\scriptsize\bfseries] at (2.2,1.5) {Sectioning};
+    \node[c] (sp) at (0,0) {split\\(code)};
+    \foreach \y/\n in {0.9/db, 0/api, -0.9/ui} \node[c] (w\n) at (2.2,\y) {worker: \n};
+    \node[c] (ag) at (4.4,0) {gather\\+ merge};
+    \foreach \n in {db,api,ui} { \draw[arr] (sp.east) -- (w\n.west); \draw[arr] (w\n.east) -- (ag.west); }
+    \node[font=\scriptsize\bfseries] at (9.6,1.5) {Voting};
+    \node[c] (t) at (7.4,0) {same task};
+    \foreach \y/\n in {0.9/1, 0/2, -0.9/3} \node[c] (v\n) at (9.6,\y) {sample \n};
+    \node[c, fill=ok!12, draw=ok] (vote) at (11.8,0) {majority, or\\first that passes};
+    \foreach \n in {1,2,3} { \draw[arr] (t.east) -- (v\n.west); \draw[arr] (v\n.east) -- (vote.west); }
   \end{tikzpicture}
   \vspace{0.2cm}
   \begin{itemize}\small
-    \item Decide by: \textbf{verifiability} (is there a strong automatic check?),
-      \textbf{reversibility} (can git undo it?), \textbf{blast radius} (what can it touch?).
-    \item Irreversible actions --- push, deploy, delete, send, pay --- stay behind a human gate at
-      every level.
-    \item Claude Code permission modes (\texttt{-{}-permission-mode}): \texttt{manual},
-      \texttt{acceptEdits}, \texttt{plan}, \texttt{auto}, \texttt{dontAsk},
-      \texttt{bypassPermissions}; plus allow/deny rules in \texttt{settings.json}. Bypass only
-      in a sandbox with no secrets.
+    \item \textbf{Sectioning} buys wall time when the parts are independent; Propositions 3--5
+      price it (max vs sum, merges, conflicts).
+    \item \textbf{Voting} buys accuracy only when each sample is right more often than not:
+      Class 02, Proposition 4 proved $M_3(p)-p=p(2p-1)(1-p)$, so majority voting helps iff
+      $p>\tfrac12$ and samples are independent. Not re-proved here.
+    \item For code you can execute, do not vote: run the tests on each candidate and keep one
+      that passes (Class 02, worked example on voting).
   \end{itemize}
 \end{frame}
+
+\begin{frame}{Patterns 4--5: orchestrator--workers and evaluator--optimizer}
+  \centering
+  \begin{tikzpicture}[
+      c/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=1.6cm,
+        minimum height=0.65cm, align=center, font=\scriptsize},
+      arr/.style={-{Stealth}, thick}]
+    \node[font=\scriptsize\bfseries] at (2.4,1.6) {Orchestrator--workers};
+    \node[c, fill=accent!25] (o) at (0,0) {orchestrator\\splits at run time};
+    \foreach \y/\n in {1.0/1, 0.2/2, -0.6/3} \node[c] (w\n) at (2.6,\y) {worker \n};
+    \node[font=\scriptsize] at (2.6,-1.15) {$k$ decided by the lead};
+    \node[c, fill=accent!25] (s) at (5.0,0) {synthesise\\+ verify};
+    \foreach \n in {1,2,3} { \draw[arr] (o.east) -- (w\n.west); \draw[arr] (w\n.east) -- (s.west); }
+    \node[font=\scriptsize\bfseries] at (9.0,1.6) {Evaluator--optimizer};
+    \node[c] (gen) at (7.4,0.3) {generator};
+    \node[c, fill=ok!12, draw=ok] (ev) at (10.4,0.3) {evaluator\\(tests, reviewer)};
+    \draw[arr] (gen.east) -- node[above, font=\tiny] {candidate} (ev.west);
+    \draw[arr, warn] (ev.south) -- ++(0,-0.6) -| node[pos=0.25, below, font=\tiny, text=warn]
+      {fail: feedback, round $j{+}1\le N$} (gen.south);
+    \draw[arr, ok] (ev.north) -- ++(0,0.4) node[right, font=\tiny, text=ok] {pass: stop};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item \textbf{Orchestrator--workers} differs from sectioning in \emph{who} splits: the lead
+      decides the subtasks after reading the task. In this class the split is written to a plan
+      file and approved before code fans it out --- the run-time part becomes reviewable.
+    \item \textbf{Evaluator--optimizer} is reflection made into a workflow: it helps when the
+      evaluator brings information the generator lacks, and it needs a cap $N$
+      (Proposition 7).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 3: plan file and work items}
+  \begin{itemize}\small
+    \item A \textbf{plan} is a file (here \texttt{.agent/plans/<slug>.md}, \texttt{rules/core.md}
+      \#3): ordered steps, the files each touches, and the check that proves each. It survives
+      context resets and is reviewed like code.
+    \item A \textbf{work item} is a tuple
+      \[
+        I_i=(g_i,\ O_i,\ R_i,\ \iota,\ c_i,\ B_i,\ A_i),
+      \]
+      with goal $g_i$; files it \textbf{owns} $O_i$; files it may \textbf{read} $R_i$; the frozen
+      \textbf{interface} $\iota$ it must not change; a \textbf{check} command $c_i$; a
+      \textbf{budget} $B_i$ (money, wall clock); allowed \textbf{tools} $A_i$.
+    \item A split is \textbf{parallel-safe} if scopes are pairwise disjoint,
+      $O_i\cap O_j=\varnothing$ for $i\ne j$, and every shared type lives in $\iota$, landed on
+      \texttt{main} before fan-out.
+    \item Overlapping $O_i$ means \emph{sequential} work, not parallel (rule file, step 1).
+  \end{itemize}
+  \keyidea{A plan file is AIMA's hierarchy of high-level actions written for a team of agents:
+  it encodes how the work decomposes, so each worker searches a small space (list L06,
+  Question 6).}
+\end{frame}
+
+\begin{frame}{Definition 4: the orchestrator/worker contract}
+  \footnotesize
+  \begin{tabular}{p{2.2cm}p{5.2cm}p{5.2cm}}
+    \toprule
+    Clause & What the orchestrator gives or demands & Enforced by \\
+    \midrule
+    Input & a self-contained brief: item, paths, constraints, report format & the brief text
+      (\texttt{rules/agents.md} \#10) \\
+    Workspace & its own worktree and branch & \texttt{git worktree add} / \texttt{claude -w} \\
+    Allowed tools & whitelist $A_i$; MCP servers for this item only & \texttt{-{}-allowedTools},
+      \texttt{-{}-mcp-config} + \texttt{-{}-strict-mcp-config} \\
+    Budget & money cap $B_i$, wall-clock cap & \texttt{-{}-max-budget-usd} (with \texttt{-p});
+      a process timeout \\
+    Output schema & a JSON result, a commit on its branch & \texttt{-{}-output-format json};
+      optional \texttt{-{}-json-schema} \\
+    Acceptance check & success, committed, diff $\subseteq O_i$, $c_i$ green & the
+      \emph{orchestrator}, never the worker \\
+    Stop rule & blocked $\Rightarrow$ write the blocker in the plan file, stop & brief +
+      review \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.15cm}
+
+  {\footnotesize Every flag above appears in \texttt{claude -{}-help} (Claude Code 2.1.346).
+  ``Verification stays in the main loop'' (\texttt{rules/agents.md} \#12).}
+\end{frame}
+
+\begin{frame}{Definition 5: isolation --- workspace, scope, tools}
+  \begin{itemize}
+    \item \textbf{Workspace isolation:} a \emph{git worktree} is a second checkout of the same
+      repository on its own branch. Parallel sessions cannot overwrite each other's files;
+      their changes meet only at merge.
+    \item \textbf{Scope isolation:} worker $i$ may change only paths in $O_i$. A worktree does not
+      give you this; the acceptance check does (\texttt{git diff -{}-name-only} $\subseteq O_i$).
+    \item \textbf{Tool isolation:} the whitelist $A_i$ is stronger than any instruction
+      (\texttt{rules/agents.md} \#3): a reviewer with no \texttt{Edit} cannot edit.
+    \item \textbf{Context isolation:} each worker starts fresh and sees only its brief; its cost
+      and its lossy report were priced in Class 05, Proposition 7.
+  \end{itemize}
+  \pitfall{A worktree isolates \emph{files on disk}, not \emph{work}. Two worktrees that edit the
+  same file still conflict --- later, at merge time (Proposition 5).}
+\end{frame}
+
+\begin{frame}{Definition 6: autonomy is a dial, with fixed human checkpoints}
+  \centering
+  \begin{tikzpicture}[
+      lv/.style={draw=accent, thick, rounded corners, minimum width=2.25cm, minimum height=1.0cm,
+        align=center, font=\scriptsize},
+      arr/.style={-{Stealth}, thick}]
+    \node[lv, fill=accent!5] (a) {L1 suggest\\you apply};
+    \node[lv, fill=accent!12, right=0.25cm of a] (b) {L2 edit with\\approval per change};
+    \node[lv, fill=accent!20, right=0.25cm of b] (c) {L3 auto-accept\\edits; approve shell};
+    \node[lv, fill=accent!30, right=0.25cm of c] (d) {L4 autonomous in\\sandbox + budget};
+    \node[lv, fill=accent!40, right=0.25cm of d] (e) {L5 background\\agent opens a PR};
+    \draw[arr] ([yshift=-0.3cm]a.south west) -- ([yshift=-0.3cm]e.south east)
+      node[midway, below, font=\scriptsize] {more autonomy needs stronger automated verification and a sandbox};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Decide by \textbf{verifiability} (strong automatic check?), \textbf{reversibility} (can
+      git undo it?), \textbf{blast radius} (what can it touch?).
+    \item \textbf{Human checkpoints} at every level: approve the plan (before fan-out); approve
+      each merge (after the checks); and any irreversible action --- push, deploy, delete, send,
+      pay.
+    \item Claude Code \texttt{-{}-permission-mode}: \texttt{manual}, \texttt{acceptEdits},
+      \texttt{plan}, \texttt{auto}, \texttt{dontAsk}, \texttt{bypassPermissions}; plus allow/deny
+      rules in settings. Bypass only in a sandbox with no secrets.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{3.9cm}p{4.2cm}p{4.6cm}}
+    \toprule
+    Assumption & What it buys & What breaks if dropped \\
+    \midrule
+    Steps succeed independently & products of probabilities (Props.~1--2) & correlated errors:
+      retries repeat the same mistake \\
+    The check never rejects a correct output & retries cannot hurt & flaky tests turn good steps
+      into failures \\
+    Workers do not wait on each other & wall time $=\max$ (Prop.~3) & a worker blocked on an
+      interface serialises the fan-out \\
+    Merges are serial and cost $m$ & a closed-form optimum $k^*$ (Prop.~4) & conflicts add
+      a random extra cost \\
+    Workers edit only their scope & zero textual conflicts (Prop.~5) & overlap: conflicts at
+      merge \\
+    Caps are enforced per run & a spend bound you can state up front (Prop.~6) & one uncapped
+      run makes the bound infinite \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Each proposition defines its own symbols. All prices and sizes in examples are
+  \emph{hypothetical} or quoted from list L06's checked solutions; timings of real runs: measure
+  them.}
+\end{frame}
+
+% =====================================================================
+% 4. CORE THEORY
+% =====================================================================
+\section{Reliability of chains}
 
 \begin{frame}{Plan $\to$ act $\to$ verify (execution monitoring)}
   \centering
@@ -98,10 +391,10 @@
       st/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.3cm,
         minimum height=0.9cm, align=center, font=\footnotesize},
       arr/.style={-{Stealth}, thick}]
-    \node[st] (p) {plan step $k$\\\scriptsize files + check};
+    \node[st] (p) {plan step $j$\\\scriptsize files + check};
     \node[st, right=1.3cm of p] (a) {act\\\scriptsize small diff};
     \node[st, right=1.3cm of a, fill=ok!12, draw=ok] (v) {verify\\\scriptsize run the check};
-    \node[st, right=1.3cm of v] (n) {commit;\\\scriptsize step $k{+}1$};
+    \node[st, right=1.3cm of v] (n) {commit;\\\scriptsize step $j{+}1$};
     \draw[arr] (p) -- (a); \draw[arr] (a) -- (v);
     \draw[arr] (v) -- node[above, font=\scriptsize] {pass} (n);
     \draw[arr, warn] (v.south) -- ++(0,-0.7) -| node[pos=0.25, below, font=\scriptsize]
@@ -113,50 +406,129 @@
     \item AIMA ch.~11 (\emph{Planning and Acting in the Real World}): plans fail on contact with
       the world, so an executing agent monitors outcomes and replans. Each plan step therefore
       carries its own check.
-    \item A plan is a file (this repo: \texttt{.agent/plans/<slug>.md}) --- it survives context
-      resets and is reviewed like code.
+    \item Some goals are \emph{maintenance} goals --- ``the suite stays green'' must hold after
+      every step, not only at the end (AIMA Ex.~11.1; list L06, Question 5): enforce them with a
+      hook or CI on every commit.
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: explore $\to$ plan $\to$ code $\to$ commit}
-\begin{lstlisting}
-# 1 EXPLORE (no edits)
-Read app/billing/ and tests/billing/. Explain how invoices are rounded today and
-list every call site of round_money(). Do not change any file.
-# 2 PLAN (written to a file, reviewed by me)
-Write .agent/plans/invoice-rounding.md: steps, files per step, and the test that
-proves each step. Note anything in the spec you find ambiguous. Stop after writing.
-# 3 CODE (one step at a time)
-Implement step 1 only. Run `pytest -q tests/billing`. Show me the diff and the
-test output. If a test fails for a reason the plan did not expect, stop and say so.
-# 4 COMMIT
-Commit with a message that cites the plan step; open a draft PR.
-\end{lstlisting}
-  {\small Pattern from Anthropic's \emph{Claude Code best practices}. Plan mode
-  (\texttt{-{}-permission-mode plan}) enforces step 1--2 behaviour: read and propose, no edits.}
+\begin{frame}{Proposition 1: a chain is only as reliable as the product of its steps}
+  \begin{proposition}[Chain reliability]
+    A workflow runs $k$ steps in sequence; it succeeds iff every step succeeds. If step $i$
+    succeeds with probability $p_i$, independently of the others, then
+    \[
+      P(\text{chain succeeds})=\prod_{i=1}^{k}p_i,\qquad\text{and with }p_i=p:\ \ p^k .
+    \]
+    To reach a target $R$ with $k$ equal steps, each step needs $p\ge R^{1/k}$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Let $S_i$ be the event ``step $i$ succeeds''. Success of the chain is
+      $S_1\cap\dots\cap S_k$.
+    \item Independence: $P(\bigcap_i S_i)=\prod_i P(S_i)=\prod_i p_i$ (induction on $k$, using
+      $P(A\cap S_{k})=P(A)\,P(S_k)$ for $A=\bigcap_{i<k}S_i$).
+    \item $p^k\ge R\iff k\ln p\ge\ln R\iff p\ge R^{1/k}$ (both logs negative, $\ln$ increasing).
+      $\square$
+  \end{enumerate}
+  {\footnotesize Independence is a hypothesis, not a fact about agents: an early wrong assumption
+  makes later steps fail together. Use the formula as a baseline, and test it (Empirical side).}
 \end{frame}
 
-\begin{frame}{Tracer bullets, prototypes and verification}
+\begin{frame}{Proposition 1 in numbers}
   \begin{columns}[T]
     \column{0.5\textwidth}
-    \textbf{Pragmatic Programmer \S10, \S11}
+    \small Scratch script \texttt{c06\_calc.py}:
+    \begin{center}
+      \begin{tabular}{ccc}
+        \toprule
+        $p$ & $k$ & $p^k$ \\
+        \midrule
+        0.95 & 10 & 0.5987 \\
+        0.90 & 10 & 0.3487 \\
+        0.99 & 20 & 0.8179 \\
+        0.99 & 50 & 0.6050 \\
+        \bottomrule
+      \end{tabular}
+    \end{center}
     \begin{itemize}\small
-      \item \textbf{Tracer bullet:} thin, end-to-end, \emph{kept}. Proves the architecture;
-        grows by small verified increments.
-      \item \textbf{Prototype:} throwaway, explores one risk.
-      \item With agents, prototypes are nearly free. The discipline: label them, learn, delete
-        them --- never let a prototype become the product by accident.
+      \item At $p=0.95$ the chain drops below one half at $k=14$ steps.
+      \item For 90\% over 10 steps, each step needs $p\ge0.9^{1/10}=0.9895$.
     \end{itemize}
     \column{0.5\textwidth}
-    \textbf{What counts as verification}
-    \begin{itemize}\small
-      \item Evidence you can re-run: test output, type checker, build, a screenshot of the
-        running app, a benchmark.
-      \item Not evidence: the agent saying ``done'', ``should work'', or ``all tests pass''
-        without the output.
-      \item Ask for the command and its output; re-run it yourself on anything that merges.
-    \end{itemize}
+    \centering
+    \begin{tikzpicture}[x=0.19cm, y=3.6cm]
+      \draw[-{Stealth}] (0,0) -- (32,0) node[below left, font=\scriptsize] {steps $k$};
+      \draw[-{Stealth}] (0,0) -- (0,1.08) node[above, font=\scriptsize] {$p^k$};
+      \foreach \y in {0.5,1} \draw (0,\y) -- (-0.5,\y) node[left, font=\tiny] {\y};
+      \foreach \x in {10,20,30} \draw (\x,0) -- (\x,-0.03) node[below, font=\tiny] {\x};
+      \draw[gray, dashed] (0,0.5) -- (30,0.5);
+      \draw[thick, ok, domain=0:30, samples=31] plot (\x, {0.99^\x});
+      \draw[thick, accent, domain=0:30, samples=31] plot (\x, {0.95^\x});
+      \draw[thick, warn, domain=0:30, samples=31] plot (\x, {0.9^\x});
+      \node[font=\tiny, text=ok, anchor=west] at (30,0.74) {0.99};
+      \node[font=\tiny, text=accent, anchor=west] at (30,0.25) {0.95};
+      \node[font=\tiny, text=warn, anchor=west] at (30,0.06) {0.90};
+    \end{tikzpicture}
   \end{columns}
+  \keyidea{Long unchecked chains fail by default. Either shorten the chain, raise $p$ per step,
+  or add checks that stop a bad step from propagating (next proposition).}
+\end{frame}
+
+\begin{frame}{Proposition 2: what a verifier with retries does to a step}
+  \begin{proposition}[Verified step]
+    Each attempt at a step is correct with probability $p$, independently. A check never rejects
+    a correct output and rejects a wrong one with probability $d$ (its detection rate). A
+    rejected attempt is retried, at most $r$ times. Let $x=(1-p)d$ and
+    $S=\sum_{j=0}^{r}x^j=\frac{1-x^{r+1}}{1-x}$. Then the step ends
+    \[
+      \text{correct: } pS,\qquad
+      \text{silently wrong: } (1-p)(1-d)\,S,\qquad
+      \text{visibly failed: } x^{r+1}.
+    \]
+    With a perfect check ($d=1$): $P(\text{correct})=1-(1-p)^{r+1}$; a chain of $k$ such steps
+    succeeds with probability $\big(1-(1-p)^{r+1}\big)^k$.
+  \end{proposition}
+  {\footnotesize ``Visibly failed'' is the good failure: the workflow stops and reports. ``Silently
+  wrong'' is accepted by the check and flows on.}
+\end{frame}
+
+\begin{frame}{Proposition 2: proof}
+  \begin{enumerate}
+    \item Attempt $j+1$ ($j=0,\dots,r$) happens iff the first $j$ attempts were wrong \emph{and}
+      rejected: probability $x^j$, by independence.
+    \item Given that it happens, the step ends correct with probability $p$ (accepted, since the
+      check never rejects a correct output), or silently wrong with probability $(1-p)(1-d)$
+      (wrong and accepted).
+    \item Sum over $j$: correct $=\sum_{j=0}^r x^j p=pS$; silently wrong $=(1-p)(1-d)S$.
+    \item Otherwise all $r+1$ attempts were wrong and rejected: $x^{r+1}$.
+    \item Check: $p+(1-p)(1-d)=1-x$, so the three add up to $(1-x)S+x^{r+1}=1$.
+    \item $d=1$: $x=1-p$, $pS=p\,\frac{1-(1-p)^{r+1}}{p}=1-(1-p)^{r+1}$; the chain result follows
+      from Proposition 1. $\square$
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Proposition 2 in numbers: the check's detection rate is the ceiling}
+  \small
+  $p=0.9$ per attempt, $r=2$ retries, a 10-step chain (scratch script \texttt{c06\_calc.py}):
+  \begin{center}
+    \begin{tabular}{lcccc}
+      \toprule
+      Check & step correct & step silently wrong & step visibly failed & chain of 10 \\
+      \midrule
+      none ($d=0$) & 0.9000 & 0.1000 & 0 & 0.3487 \\
+      partial ($d=0.8$) & 0.9778 & 0.0217 & 0.0005 & 0.7986 \\
+      perfect ($d=1$) & 0.9990 & 0 & 0.0010 & 0.9900 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item With $d=0.8$, the chance that at least one of the 10 steps is silently wrong is
+      $1-(1-0.0217)^{10}=0.1972$.
+    \item Silent errors per step are at least $(1-p)(1-d)$ whatever $r$ is: retries cannot fix
+      what the check does not see. Raise $d$ (better tests, Class 07) before raising $r$.
+    \item Caveats: feedback from a failed attempt can raise $p$ on the retry (Reflexion); a
+      shared misunderstanding makes attempts correlated and lowers it.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{Reflection: when self-correction works}
@@ -169,11 +541,239 @@ Commit with a message that cites the plan step; open a draft PR.
       sometimes made them worse.
     \item \textbf{Self-Debug} (Chen et al., 2023): models fix code better when they see execution
       results and explain the code line by line.
+    \item In Proposition 2's terms: intrinsic review is a ``check'' with unknown $d$ that can
+      also reject \emph{correct} outputs --- the hypothesis that made retries harmless is gone.
   \end{itemize}
   \keyidea{Feedback must carry new information: a compiler error, a failing test, a linter, a
-  reviewer with a different context. ``Double-check your work'' is not a verifier.}
+  reviewer with a different context. ``Double-check your work'' is not a verifier
+  (\texttt{rules/agents.md} \#20).}
   {\small Biswas \& Talukdar ch.~4 (Reflection and Introspection) covers the agent-design side.}
 \end{frame}
+
+\section{Parallel work}
+
+\begin{frame}{Proposition 3: parallel wall time is the max, cost is the sum}
+  \begin{proposition}[Fan-out]
+    $k$ workers with wall times $t_1,\dots,t_k$ and costs $c_1,\dots,c_k$ start together, do not
+    wait on each other, and a gather step waits for all of them. Then
+    \[
+      T_{\text{par}}=\max_i t_i,\qquad T_{\text{seq}}=\sum_i t_i,\qquad
+      \text{cost}_{\text{par}}=\text{cost}_{\text{seq}}=\sum_i c_i,
+    \]
+    and the speed-up $T_{\text{seq}}/T_{\text{par}}\le k$, with equality iff all $t_i$ are equal.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Worker $i$ finishes at time $t_i$; the gather starts when the last one finishes, at
+      $\max_i t_i$. Sequentially, worker $i$ starts when $i-1$ ends: total $\sum_i t_i$.
+    \item Each worker does the same work either way, so each cost $c_i$ is unchanged.
+    \item $\sum_i t_i\le k\max_i t_i$, with equality iff every $t_i=\max_i t_i$. $\square$
+  \end{enumerate}
+  {\footnotesize Cost does not fall; it usually rises, because each worker re-reads the shared
+  context (brief, plan, contracts) in a cold context: Class 05, Proposition 7. Anthropic reports
+  its multi-agent research system uses many more tokens than a single agent.}
+\end{frame}
+
+\begin{frame}{Sequential vs parallel on a timeline (list L06, Question 10(b))}
+  \centering
+  \begin{tikzpicture}[x=0.05cm, y=0.5cm,
+      bar/.style={draw=white, font=\tiny, inner sep=0pt}]
+    \node[font=\scriptsize, anchor=east] at (-2,4.5) {one agent};
+    \fill[warn!35] (0,4.1) rectangle (20,4.9); \node[font=\tiny] at (10,4.5) {contracts};
+    \fill[accent!30] (20,4.1) rectangle (80,4.9); \node[font=\tiny] at (50,4.5) {db 60};
+    \fill[accent!20] (80,4.1) rectangle (125,4.9); \node[font=\tiny] at (102.5,4.5) {api 45};
+    \fill[accent!30] (125,4.1) rectangle (170,4.9); \node[font=\tiny] at (147.5,4.5) {worker 45};
+    \fill[accent!20] (170,4.1) rectangle (200,4.9); \node[font=\tiny] at (185,4.5) {ui 30};
+    \fill[ok!35] (200,4.1) rectangle (210,4.9); \node[font=\tiny] at (205,5.2) {merge};
+    \node[font=\scriptsize, anchor=west] at (212,4.5) {210 min};
+    \node[font=\scriptsize, anchor=east] at (-2,1.6) {four agents};
+    \fill[warn!35] (0,0.1) rectangle (20,3.1); \node[font=\tiny] at (10,1.6) {contracts};
+    \fill[accent!30] (20,2.4) rectangle (80,3.1); \node[font=\tiny] at (50,2.75) {db 60};
+    \fill[accent!20] (20,1.6) rectangle (65,2.3); \node[font=\tiny] at (42.5,1.95) {api 45};
+    \fill[accent!30] (20,0.8) rectangle (65,1.5); \node[font=\tiny] at (42.5,1.15) {worker 45};
+    \fill[accent!20] (20,0.1) rectangle (50,0.7); \node[font=\tiny] at (35,0.4) {ui 30};
+    \foreach \i in {0,1,2,3} {
+      \fill[ok!35] (80+10*\i,0.1) rectangle (89.5+10*\i,3.1);
+      \node[font=\tiny] at (85+10*\i,1.6) {m};
+    }
+    \node[font=\scriptsize, anchor=west] at (122,1.6) {120 min};
+    \draw[-{Stealth}] (0,-0.4) -- (235,-0.4) node[below left, font=\scriptsize] {minutes};
+    \foreach \x in {0,60,120,180} \draw (\x,-0.4) -- (\x,-0.6) node[below, font=\tiny] {\x};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Parallel part: $\max(60,45,45,30)=60$ instead of $180$ (Proposition 3). But contracts
+      (20) and the four serial merges ($4\times10$) do not shrink: $20+60+40=120$.
+    \item Speed-up $210/120=1.75$; the bound $k=4$ needs equal items \emph{and} free merges.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4: how many agents? Merges set the optimum}
+  \begin{proposition}[Fan-out with serial merges]
+    A change needs contracts first ($C$ minutes), then $W$ minutes of work split into $k$ equal
+    items run in parallel, then $k$ serial merges of $m$ minutes each (no conflicts). Then
+    \[
+      T(k)=C+\frac{W}{k}+mk,
+    \]
+    which over real $k>0$ is minimised at $k^*=\sqrt{W/m}$, with $T(k^*)=C+2\sqrt{Wm}$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item By Proposition 3 the parallel phase takes $\max_i W/k=W/k$; merges add $mk$.
+    \item $T'(k)=-W/k^2+m=0\iff k=\sqrt{W/m}$; $T''(k)=2W/k^3>0$, so this is the minimum.
+    \item $T(k^*)=C+W/\sqrt{W/m}+m\sqrt{W/m}=C+2\sqrt{Wm}$. (Or AM--GM: $W/k+mk\ge2\sqrt{Wm}$.)
+      $\square$
+  \end{enumerate}
+  {\footnotesize The integer optimum is $\lfloor k^*\rfloor$ or $\lceil k^*\rceil$, since $T$ is
+  convex. Unequal items replace $W/k$ by the largest item, which only makes $T$ larger.}
+\end{frame}
+
+\begin{frame}{Proposition 4 in numbers (list L06, Question 10(b))}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \small $C=20$, $W=180$, $m=10$ minutes (list's data; checked solution and
+    \texttt{c06\_calc.py}):
+    \begin{itemize}\small
+      \item $k^*=\sqrt{18}=4.24$; $T(k^*)=104.85$.
+      \item Integers: $T(3)=110$, $T(4)=105$, $T(5)=106$: four agents.
+      \item Parallel beats one agent (210) only for $2\le k\le17$.
+      \item If a merge costs $m=25$ (slow CI, rebases): $k^*=2.68$, $T(2)=160$, $T(3)=155$.
+    \end{itemize}
+    \keyidea{$k^*$ grows only like $\sqrt{W/m}$. Cheap merges --- fast CI, frozen contracts ---
+    buy more than extra agents.}
+    \column{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}[x=0.5cm, y=0.028cm]
+      \begin{scope}
+        \clip (0,90) rectangle (10.5,235);
+        \draw[thick, accent, domain=1:10, samples=60] plot (\x, {20+180/\x+10*\x});
+        \draw[thick, warn, dashed, domain=1:10, samples=60] plot (\x, {20+180/\x+25*\x});
+        \foreach \k in {1,...,10} \fill[accent] (\k, {20+180/\k+10*\k}) circle (1.3pt);
+      \end{scope}
+      \draw[gray, dashed] (0,210) -- (10.5,210) node[right, font=\tiny] {210};
+      \draw[-{Stealth}] (0,90) -- (11,90) node[below left, font=\scriptsize] {$k$};
+      \draw[-{Stealth}] (0,90) -- (0,240) node[above, font=\scriptsize] {$T(k)$};
+      \foreach \x in {2,4,6,8,10} \draw (\x,90) -- (\x,86) node[below, font=\tiny] {\x};
+      \foreach \y in {100,150,200} \draw (0,\y) -- (-0.15,\y) node[left, font=\tiny] {\y};
+      \node[font=\tiny, text=accent] at (8,158) {$m=10$};
+      \node[font=\tiny, text=warn] at (4.5,222) {$m=25$};
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+\section{Conflicts, budgets, loops}
+
+\begin{frame}{Proposition 5: overlapping scopes conflict, disjoint ones cannot}
+  \vspace{-0.2cm}
+  \begin{proposition}[Scope overlap]
+    (a) A repository has $n$ files. Two workers edit uniformly random file sets of sizes $a$ and
+    $b$, independently. Then
+    \[
+      P(\text{they share a file})=1-\binom{n-a}{b}\Big/\binom{n}{b},
+    \]
+    and for $k$ workers with sizes $a_1,\dots,a_k$:
+    \[
+      P(\text{no shared file})=\prod_{i=1}^{k}\binom{n-\sum_{j<i}a_j}{a_i}\Big/\binom{n}{a_i}.
+    \]
+
+    (b) If every worker changes only paths inside its scope $O_i$, and the scopes are disjoint
+    sets of paths, merging the branches produces no textual conflict.
+  \end{proposition}
+  {\footnotesize (a) is a crude model: real edits cluster on hot files (a route table every feature
+  touches). (b) is the design rule: make overlap impossible, not unlikely.}
+\end{frame}
+
+\begin{frame}{Proposition 5: proof}
+  \begin{enumerate}
+    \item[(a)] Fix the first worker's set $A$, $|A|=a$. The second chooses one of $\binom nb$
+      equally likely $b$-sets; those avoiding $A$ are the $b$-subsets of the other $n-a$ files:
+      $\binom{n-a}{b}$. Take the complement.
+    \item[] For $k$ workers condition in order: given that workers $1..i-1$ used disjoint sets
+      ($\sum_{j<i}a_j$ files), worker $i$ avoids all of them with probability
+      $\binom{n-\sum_{j<i}a_j}{a_i}/\binom{n}{a_i}$; multiply (chain rule).
+    \item[(b)] Git's three-way merge works path by path against the common base. A path changed
+      on only one side takes that side's version; a textual conflict needs the same path changed
+      on both sides. Disjoint scopes and ``changes $\subseteq O_i$'' mean no path is changed on
+      two branches. $\square$
+  \end{enumerate}
+  \vspace{0.1cm}
+  \pitfall{(b) rules out \emph{textual} conflicts only. Two items can still break each other
+  through connascence of meaning, algorithm, timing or identity (FSA ch.~3; list L06,
+  Question 2): that is why shared contracts are frozen and the full suite runs after each merge.}
+\end{frame}
+
+\begin{frame}{Proposition 5 in numbers}
+  \small
+  Hypothetical: each worker edits 4 uniformly random files (scratch script
+  \texttt{c06\_calc.py}).
+  \begin{center}
+    \begin{tabular}{lcc}
+      \toprule
+      Repository size & two workers share a file & four workers: some pair shares \\
+      \midrule
+      $n=40$ & 0.3555 & 0.9432 \\
+      $n=200$ & 0.0782 & 0.3907 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item The risk grows with the number of \emph{pairs}, $\binom k2$, not with $k$: four workers
+      have six pairs. Birthday-problem arithmetic.
+    \item Small repositories and big items are the dangerous case: at $n=40$ and 8 files each,
+      two workers already overlap with probability 0.8632.
+    \item With declared, disjoint scopes enforced by the acceptance check, the textual-conflict
+      probability is 0 by part (b) --- the orchestrator's demo (Code section) shows the converse:
+      two items with the same scope, the second merge conflicts.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 6: caps bound total spend}
+  \begin{proposition}[Spend bound]
+    A coordinator run capped at $B_0$ launches $k$ worker runs, worker $i$ capped at $B_i$ and
+    relaunched at most $R_i$ times. Assume each capped run stops once its spend reaches its cap,
+    overshooting by at most the cost $\delta$ of one model call. Then
+    \[
+      \text{total spend}\ \le\ B_0+\delta+\sum_{i=1}^{k}(1+R_i)\,(B_i+\delta).
+    \]
+  \end{proposition}
+  \textbf{Proof.} Every run is either the coordinator or one of the at most $1+R_i$ runs of
+  worker $i$; each run spends at most its cap plus $\delta$; add over runs. $\square$
+  \begin{itemize}\footnotesize
+    \item Hypothetical: four workers at USD 5, coordinator at USD 3, no relaunches, $\delta=$ USD
+      0.40: bound $=$ USD 25.00 (\texttt{c06\_calc.py}).
+    \item In Claude Code, \texttt{-{}-max-budget-usd} works only with \texttt{-p}; the result
+      subtypes of version 2.1.346 include \texttt{error\_max\_budget\_usd}. How far a run can overshoot is
+      not stated in the help text: measure it, and keep $\delta$ in the bound.
+    \item Drop one cap and the bound is gone (\texttt{rules/agents.md} \#4).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 7: an evaluator--optimizer loop under a cap}
+  \begin{proposition}[Bounded refinement]
+    A loop generates a candidate, evaluates it, and stops on a pass or after $N$ rounds. (a) If
+    each round terminates, the loop terminates after at most $N$ rounds. (b) If each round passes
+    independently with probability $q>0$, then
+    \[
+      P(\text{pass within }N)=1-(1-q)^N,\qquad
+      \mathbb{E}[\text{rounds}]=\frac{1-(1-q)^N}{q}\ \le\ \min\!\Big(N,\frac1q\Big).
+    \]
+  \end{proposition}
+  \textbf{Proof.} (a) The round counter rises by one per round and the loop exits at $N$.
+  (b) Let $G$ be the first passing round, geometric with parameter $q$; rounds $=\min(G,N)$.
+  $P(G>N)=(1-q)^N$. For a non-negative integer variable,
+  $\mathbb{E}[\min(G,N)]=\sum_{j=0}^{N-1}P(G>j)=\sum_{j=0}^{N-1}(1-q)^j=\frac{1-(1-q)^N}{q}$.
+  $\square$
+  \vspace{0.1cm}
+
+  {\small Numbers (\texttt{c06\_calc.py}): $q=0.5,N=3$: pass $0.875$, $1.75$ rounds expected;
+  $q=0.2,N=3$: $0.488$, $2.44$; $q=0.2,N=10$: $0.8926$, $4.46$. A round costs a model call and an
+  evaluation, so $N$ also caps cost (Class 03, Proposition 5, for the agent loop itself).}
+\end{frame}
+
+% =====================================================================
+% 5. MECHANISM: SUBAGENTS AND ORCHESTRATION
+% =====================================================================
+\section{Subagents and orchestration}
 
 \begin{frame}{Subagent roles: planner, implementer, reviewer, scout}
   \centering
@@ -182,24 +782,26 @@ Commit with a message that cites the plan step; open a draft PR.
         align=center, font=\footnotesize},
       arr/.style={-{Stealth}, thick}]
     \node[ag, fill=accent!12] (m) {main session\\\scriptsize you + coordinator};
-    \node[ag, fill=ok!10, draw=ok, below left=0.9cm and 2.4cm of m] (sc) {scout\\\scriptsize read-only search};
-    \node[ag, fill=ok!10, draw=ok, below left=0.9cm and -0.2cm of m] (pl) {planner\\\scriptsize writes plan file};
-    \node[ag, fill=ok!10, draw=ok, below right=0.9cm and -0.2cm of m] (im) {implementer\\\scriptsize edits, runs tests};
-    \node[ag, fill=warn!10, draw=warn, below right=0.9cm and 2.4cm of m] (rv) {reviewer\\\scriptsize read-only, fresh eyes};
+    \node[ag, fill=ok!10, draw=ok, below left=0.9cm and 2.4cm of m] (sc) {scout\\\scriptsize read-only, haiku};
+    \node[ag, fill=ok!10, draw=ok, below left=0.9cm and -0.2cm of m] (pl) {planner\\\scriptsize writes plan, opus};
+    \node[ag, fill=ok!10, draw=ok, below right=0.9cm and -0.2cm of m] (im) {implementer\\\scriptsize edits, sonnet};
+    \node[ag, fill=warn!10, draw=warn, below right=0.9cm and 2.4cm of m] (rv) {reviewer\\\scriptsize read-only, opus};
     \foreach \x in {sc,pl,im,rv} \draw[arr] (m) -- (\x);
   \end{tikzpicture}
   \vspace{0.15cm}
   \begin{itemize}\small
     \item Coordinator / worker / delegator (Biswas ch.~6). Workers get a fresh context, a scoped
-      toolset and possibly a cheaper model; they return a short result.
+      toolset and possibly a cheaper model; they return a short result (\texttt{file:line}, not
+      contents: \texttt{rules/agents.md} \#2).
     \item Costs: each worker re-reads context, lacks your implicit knowledge, and its summary can
-      drop the one detail that mattered. Start with a roster of one.
+      drop the one detail that mattered. Start with a roster of one (\#7); one level of nesting
+      (\#19); no delegation for a handful of tool calls (\#17).
     \item A reviewer with the \emph{same} context as the author shares its blind spots: give it the
       diff and the spec, not the transcript.
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: a reviewer subagent}
+\begin{frame}[fragile]{A reviewer subagent (definition file)}
 \begin{lstlisting}
 ---
 name: reviewer
@@ -217,7 +819,9 @@ exception swallowing? If you find nothing, say what you checked.
 \end{lstlisting}
   {\small Lives in \texttt{.claude/agents/reviewer.md}. This repository ships real
   \texttt{planner}, \texttt{implementer}, \texttt{reviewer} and \texttt{scout} definitions in
-  \texttt{.claude/agents/} --- read them; \texttt{rules/model-routing.md} explains the model tiers.}
+  \texttt{.claude/agents/} --- read their \texttt{tools:} and \texttt{model:} lines;
+  \texttt{rules/model-routing.md} explains the tiers. For one headless run, \texttt{-{}-agents}
+  takes agent definitions as a JSON object.}
 \end{frame}
 
 \begin{frame}{Orchestrator--workers at scale (Anthropic's research system)}
@@ -232,9 +836,39 @@ exception swallowing? If you find nothing, say what you checked.
         \item scale effort to complexity --- simple questions should not spawn ten workers.
       \end{itemize}
     \item The post also notes that most coding tasks have fewer truly parallelizable parts than
-      research. Tightly coupled edits parallelize poorly; the next three frames show how to make
-      a large coding project parallel anyway --- by splitting it so the parts \emph{are}
+      research. Tightly coupled edits parallelize poorly; the next frames show how to make a
+      large coding project parallel anyway --- by splitting it so the parts \emph{are}
       independent.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The pipeline: plan $\to$ items $\to$ worktrees $\to$ ordered merges}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        align=center, minimum height=0.7cm},
+      h/.style={draw=warn, thick, fill=warn!12, font=\tiny, align=center, rounded corners,
+        inner sep=2pt},
+      arr/.style={-{Stealth}, thick}]
+    \node[b] (plan) at (0,0) {plan file\\\texttt{.agent/plans/x.md}};
+    \node[h] at (0,-0.85) {human approves};
+    \node[b] (items) at (2.6,0) {\texttt{items.json}\\$O_i,c_i,B_i,A_i$};
+    \node[b, fill=warn!20] (ctr) at (2.6,1.3) {contracts\\on \texttt{main}};
+    \foreach \y/\n in {1.35/db, 0.45/api, -0.45/worker, -1.35/ui} {
+      \node[b, minimum width=1.9cm] (w\n) at (5.3,\y) {\texttt{wt-\n}: \texttt{claude -p}};
+      \node[b, fill=ok!12, draw=ok, minimum width=1.3cm] (a\n) at (8.05,\y) {accept?};
+      \draw[arr] (items.east) -- (w\n.west); \draw[arr] (w\n) -- (a\n);
+    }
+    \node[b, minimum height=2.6cm, minimum width=1.6cm] (mg) at (10.15,0) {merge in\\plan order;\\full suite\\after each};
+    \foreach \n in {db,api,worker,ui} \draw[arr] (a\n.east) -- (mg.west |- a\n.east);
+    \node[h] at (10.15,-2.0) {human approves PR};
+    \node[b] (main) at (12.1,0) {\texttt{main}};
+    \draw[arr] (plan) -- (items); \draw[arr] (ctr) -- (items); \draw[arr] (mg) -- (main);
+  \end{tikzpicture}
+  \vspace{0.15cm}
+  \begin{itemize}\small
+    \item Code owns every arrow (a workflow); the model owns only what happens inside a worker.
+    \item Each box is a place to measure: items accepted, cost per item, conflicts per merge.
   \end{itemize}
 \end{frame}
 
@@ -247,7 +881,7 @@ exception swallowing? If you find nothing, say what you checked.
     \node[font=\scriptsize, anchor=east] at (-0.1,0) {main};
     \node[mainc] at (0.3,0) {};
     \node[mainc, fill=warn!60, draw=warn] at (1.2,0) {};
-    \node[font=\scriptsize, text=warn, below] at (1.2,-0.05) {contracts};
+    \node[font=\scriptsize, text=warn, anchor=north east] at (1.15,-0.08) {contracts};
     \foreach \y/\n/\m/\k in {1.05/db/5.6/1, 0.55/api/7.2/2, -0.55/worker/8.8/3, -1.05/ui/10.4/4} {
       \draw[ok, thick] (1.2,0) -- (2.0,\y) -- (\m-0.5,\y) -- (\m,0);
       \node[wt] at (3.4,\y) {}; \node[wt] at (4.3,\y) {};
@@ -276,21 +910,40 @@ exception swallowing? If you find nothing, say what you checked.
 claude -w feat-api                        # Claude Code creates the worktree for the session
 git worktree add ../orders-db -b feat-db  # or create it yourself, then run claude in it
 
-# a background session: returns an id; `claude agents` lists, `claude attach <id>` opens
-cd ../orders-db && claude --bg "Do item 2 of .agent/plans/orders.md; touch only db/"
-
-# headless worker with its own small toolset and a spend cap
+# headless worker with its own small toolset, its own MCP servers and a spend cap
 claude -p "$(cat .agent/plans/items/03-worker.md)" --output-format json \
   --mcp-config mcp/queue.json --strict-mcp-config \
   --allowedTools "Read,Grep,Glob,Edit,Bash(dotnet test *),mcp__queue" \
-  --max-budget-usd 5
+  --max-budget-usd 5 --permission-prompts none
 \end{lstlisting}
   \begin{itemize}\small
     \item Separate checkouts stop agents overwriting each other; conflicts move to merge time,
       where they are visible.
     \item Per-agent MCP config: the migration agent gets the database server, the UI agent the
       browser server --- neither pays for the other's tool definitions (Class 04).
+    \item \texttt{-{}-permission-prompts none}: with \texttt{-{}-print} nobody can answer a prompt,
+      so anything that would prompt is denied (help text); the whitelist decides the rest.
   \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Background sessions: start, list, watch, stop}
+\begin{lstlisting}[language=bash]
+cd ../orders-db && claude --bg "Do item 2 of .agent/plans/orders.md; touch only db/"
+#   -> prints a short id
+claude agents            # list background sessions
+claude logs <id>         # print a session's recent terminal output
+claude attach <id>       # open it in this terminal (answer a question, review)
+claude stop <id>         # stop it; the conversation is kept
+claude rm <id>           # if safe: remove from the list and delete its worktree
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Interactive or background sessions suit supervised work: you attach when one needs a
+      decision. Headless \texttt{-p} workers suit a script: JSON out, a budget, no questions.
+    \item All six commands and flags are in \texttt{claude -{}-help} (version 2.1.346); there
+      is no \texttt{-{}-max-turns} in this version --- cap with money and a wall-clock timeout.
+  \end{itemize}
+  \pitfall{Background is not unattended: a session waiting for an answer makes no progress.
+  Check \texttt{claude agents} as part of the coordinator's loop.}
 \end{frame}
 
 \begin{frame}{Orchestrating a large project (3/3): coordinator, merges, budgets}
@@ -311,8 +964,8 @@ claude -p "$(cat .agent/plans/items/03-worker.md)" --output-format json \
     \column{0.5\textwidth}
     \textbf{Budget and stop}
     \begin{itemize}\small
-      \item Per-agent caps: steps, spend (\texttt{-{}-max-budget-usd} with \texttt{-p}),
-        wall clock.
+      \item Per-agent caps: spend (\texttt{-{}-max-budget-usd} with \texttt{-p}), wall clock
+        (process timeout); Proposition 6 gives the total.
       \item A blocked agent writes its blocker into the plan file and stops --- no improvising
         outside its file set.
     \end{itemize}
@@ -322,30 +975,8 @@ claude -p "$(cat .agent/plans/items/03-worker.md)" --output-format json \
       \item agents waiting on each other's interfaces;
       \item the review queue is longer than the coding time.
     \end{itemize}
-    Then run fewer agents in parallel.
+    Then run fewer agents in parallel (Proposition 4).
   \end{columns}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: a headless fan-out driver}
-\begin{lstlisting}[language=Python]
-import json, subprocess
-from concurrent.futures import ThreadPoolExecutor
-
-def run_agent(item: str, worktree: str) -> dict:
-    """Run one plan item headless in its own worktree; returns Claude Code's JSON result."""
-    r = subprocess.run(
-        ["claude", "-p", open(item).read(), "--output-format", "json",
-         "--allowedTools", "Read,Grep,Glob,Edit,Bash(pytest *)", "--max-budget-usd", "3"],
-        cwd=worktree, capture_output=True, text=True, timeout=1800)
-    return json.loads(r.stdout)
-
-items = {"items/01-api.md": "../orders-api", "items/02-db.md": "../orders-db"}
-with ThreadPoolExecutor(max_workers=len(items)) as pool:
-    results = dict(zip(items, pool.map(run_agent, items, items.values())))
-for item, res in results.items():          # verification stays with the coordinator
-    ok = subprocess.run(["pytest", "-q"], cwd=items[item]).returncode == 0
-    print(item, "green" if ok else "RED", res.get("total_cost_usd"))
-\end{lstlisting}
 \end{frame}
 
 \begin{frame}{Long-running and background agents}
@@ -368,11 +999,538 @@ for item, res in results.items():          # verification stays with the coordin
       \item Needs: hermetic sandbox, scoped tokens, budgets, a strong test suite.
     \end{itemize}
   \end{columns}
+  \keyidea{Both rely on the same thing as this class's orchestrator: state in files (plan,
+  progress, git), checks that run without a human, and a human gate at the PR.}
+\end{frame}
+
+\begin{frame}[fragile]{The four prompts of explore $\to$ plan $\to$ code $\to$ commit}
+\begin{lstlisting}
+# 1 EXPLORE (no edits)
+Read app/billing/ and tests/billing/. Explain how invoices are rounded today and
+list every call site of round_money(). Do not change any file.
+# 2 PLAN (written to a file, reviewed by me)
+Write .agent/plans/invoice-rounding.md: steps, files per step, and the test that
+proves each step. Note anything in the spec you find ambiguous. Stop after writing.
+# 3 CODE (one step at a time)
+Implement step 1 only. Run `pytest -q tests/billing`. Show me the diff and the
+test output. If a test fails for a reason the plan did not expect, stop and say so.
+# 4 COMMIT
+Commit with a message that cites the plan step; open a draft PR.
+\end{lstlisting}
+  {\small Pattern from Anthropic's \emph{Claude Code best practices}. It is prompt chaining with
+  a human gate after step 2. Plan mode (\texttt{-{}-permission-mode plan}) enforces step 1--2
+  behaviour: read and propose, no edits.}
+\end{frame}
+
+\begin{frame}{Tracer bullets, prototypes and verification}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Pragmatic Programmer \S10, \S11}
+    \begin{itemize}\small
+      \item \textbf{Tracer bullet:} thin, end-to-end, \emph{kept}. Proves the architecture;
+        grows by small verified increments.
+      \item \textbf{Prototype:} throwaway, explores one risk.
+      \item With agents, prototypes are nearly free. The discipline: label them, learn, delete
+        them --- never let a prototype become the product by accident (list L06, Question 1).
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{What counts as verification}
+    \begin{itemize}\small
+      \item Evidence you can re-run: test output, type checker, build, a screenshot of the
+        running app, a benchmark.
+      \item Not evidence: the agent saying ``done'', ``should work'', or ``all tests pass''
+        without the output.
+      \item Ask for the command and its output; re-run it yourself on anything that merges.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% 6. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L06 Q10(a)): which workflow wins?}
+  \textbf{Source:} list L06, Question 10(a) (original exercise; numbers reproduced by
+  \texttt{Listas/check/L06-check.py}). Five runs per workflow on comparable tasks.
+  \emph{Hypothetical} prices: input USD 3 and output USD 15 per million tokens (MTok); review time
+  valued at USD 1 per minute.
+  \begin{center}\footnotesize
+    \begin{tabular}{lrrrrr}
+      \toprule
+      Workflow & runs & accepted PRs & in MTok & out MTok & review min\\
+      \midrule
+      single agent & 5 & 3 & 2.0 & 0.10 & 75\\
+      plan-then-execute & 5 & 4 & 2.6 & 0.12 & 50\\
+      planner+implementer+reviewer & 5 & 4 & 6.0 & 0.25 & 40\\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{-0.1cm}
+  Compute, per accepted PR, the token cost, the review minutes and the total cost. Which workflow
+  wins?
+  \vspace{0.1cm}
+
+  \textbf{Method:} divide every cost by \emph{accepted} PRs, not by runs: a rejected run is a
+  cost with no output.
+\end{frame}
+
+\begin{frame}{Worked example 1: steps, answer, interpretation}
+  \begin{enumerate}\small
+    \item Token cost (USD): single $2.0\cdot3+0.10\cdot15=7.5$; plan-then-execute
+      $2.6\cdot3+0.12\cdot15=9.6$; three roles $6.0\cdot3+0.25\cdot15=21.75$.
+    \item Per accepted PR: tokens $7.5/3=2.5$, $9.6/4=2.4$, $21.75/4=5.4375$; review
+      $75/3=25$, $50/4=12.5$, $40/4=10$ minutes.
+    \item Total per accepted PR: $27.5$, $14.9$, $15.4375$ USD.
+  \end{enumerate}
+  \textbf{Answer:} plan-then-execute wins narrowly (list's checked solution).
+  \vspace{0.1cm}
+
+  \textbf{Interpretation.}
+  \begin{itemize}\small
+    \item Tokens are the small term. What decides is the acceptance rate ($0.6$ vs $0.8$) and
+      review time --- human attention.
+    \item The three-role pipeline more than doubles token spend to save 2.5 review minutes per
+      PR; it would win if review were dearer or its acceptance rate higher.
+    \item Five runs per arm is a small sample: Wilson 95\% intervals (Class 01) are
+      $[0.231,\,0.882]$ for $3/5$ and $[0.376,\,0.964]$ for $4/5$ --- they overlap widely.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 2 (L06 Q10(b)): parallel agents --- problem and method}
+  \textbf{Source:} list L06, Question 10(b) (original exercise; checked by
+  \texttt{L06-check.py}).
+  \vspace{0.1cm}
+
+  {\small ``A feature splits into four work items needing 60, 45, 45 and 30 agent-minutes.
+  Landing the shared contracts takes 20 minutes first; each merge (rebase, re-run checks) takes 10
+  minutes and merges are sequential. Compare one agent doing everything (one final merge) with
+  four parallel agents. Then: two of the four merges conflict and each costs 25 extra minutes; and
+  finally, the same 180 minutes split evenly over eight agents (no conflicts). For equal items,
+  how many agents minimize the total time?''}
+  \vspace{0.15cm}
+
+  \textbf{Method:}
+  \begin{itemize}\small
+    \item Proposition 3 for the parallel phase ($\max$, not sum).
+    \item Serial merges add $m$ per branch; conflicts add their cost to the serial part.
+    \item Proposition 4 for the optimum with equal items: $T(k)=C+W/k+mk$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 2: steps, answer, interpretation}
+  \begin{enumerate}\small
+    \item One agent: $20+(60+45+45+30)+10=210$ minutes.
+    \item Four agents: $20+\max(60,45,45,30)+4\cdot10=120$; speed-up $210/120=1.75$.
+    \item Two conflicts: $120+2\cdot25=170$; speed-up $210/170=1.235$.
+    \item Eight agents, $22.5$ min each: $20+22.5+8\cdot10=122.5$; speed-up $1.714$ --- worse than
+      four.
+    \item Optimum: $T(k)=20+180/k+10k$, $k^*=\sqrt{18}=4.24$; $T(4)=105$ is the integer minimum;
+      parallel beats sequential for $2\le k\le17$.
+  \end{enumerate}
+  \textbf{Interpretation.}
+  \begin{itemize}\small
+    \item Not 4$\times$: the longest item and the serial merges dominate. Rebalancing the same 180
+      minutes into four 45-minute items gives $20+45+40=105$ --- better than adding agents.
+    \item Conflicts erase most of the gain: Proposition 5(b) --- disjoint scopes --- protects the
+      speed-up, not only correctness.
+    \item More agents stop paying once merge and conflict time exceed the coding time they save.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 3 (L06 Q11): plan a four-agent build --- problem}
+  \textbf{Source:} list L06, Question 11 (original exercise on orchestrating parallel agents).
+  \vspace{0.1cm}
+
+  {\small ``A feature `scheduled exports' needs: a new REST endpoint (\texttt{api/}), a schema
+  change (\texttt{db/migrations/}, \texttt{db/models.py}), a background worker that produces the
+  export (\texttt{worker/}), and a settings page (\texttt{ui/}). You will run four agents. Write the
+  orchestration plan: (a) what lands on \texttt{main} before fan-out; (b) the work items with owned
+  files, read-only files, frozen interface and check command; (c) how agents are isolated and
+  scoped; (d) merge order and integration; (e) budgets and stop rules; (f) three signals that
+  would make you cut the number of agents.''}
+  \vspace{0.15cm}
+
+  \textbf{Method:} fill in Definition 3 for each item; check parallel safety
+  ($O_i\cap O_j=\varnothing$); then Definition 4's contract clauses one by one.
+\end{frame}
+
+\begin{frame}{Worked example 3: (a)--(c)}
+  \begin{itemize}\small
+    \item \textbf{(a) Contracts first.} One reviewed session lands: the data model
+      \texttt{ExportJob(id, user\_id, schedule, format, status)} in \texttt{db/models.py}; the API
+      contract (typed request/response); the queue message type the API enqueues and the worker
+      consumes; shared fixtures; the plan file \texttt{.agent/plans/scheduled-exports.md}.
+    \item \textbf{(b) Items} (no two own the same file):
+  \end{itemize}
+  \begin{center}\scriptsize
+    \begin{tabular}{lp{4.6cm}p{2.6cm}p{3.9cm}}
+      \toprule
+      Item & Owns & Reads & Check \\
+      \midrule
+      DB & \texttt{db/migrations/*}, \texttt{db/models.py} internals & --- & \texttt{pytest tests/db -q};
+        migration up/down \\
+      API & \texttt{api/exports.py}, \texttt{tests/api/test\_exports.py} & model, message &
+        \texttt{pytest tests/api -q} \\
+      Worker & \texttt{worker/export\_job.py} + its tests & model, message &
+        \texttt{pytest tests/worker -q} \\
+      UI & \texttt{ui/settings/exports/*} & API contract (mocked) & UI unit tests + lint \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}\small
+    \item \textbf{(c) Isolation.} One worktree and branch per agent (\texttt{git worktree add}
+      or \texttt{claude -w}); a tool whitelist per item; MCP servers per session with
+      \texttt{-{}-mcp-config \dots{} -{}-strict-mcp-config} (database server for DB only, browser
+      server for UI only).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 3: (d)--(f), and interpretation}
+  \begin{itemize}\small
+    \item \textbf{(d) Integration.} Each branch passes the full suite and lint before merging.
+      Order: DB $\to$ API and worker $\to$ UI; after each merge rebase the rest and re-run their
+      checks. Reviewer subagent on each PR; a human approves. A contract change goes back through
+      the coordinator, never edited by a worker.
+    \item \textbf{(e) Budgets.} \texttt{-{}-max-budget-usd} per headless run, a wall-clock limit,
+      and ``blocked $\Rightarrow$ write it in the plan file and stop''. The coordinator reads short
+      results and keeps verification.
+    \item \textbf{(f) Stop signals.} Conflicts in most PRs; agents waiting on each other's
+      interfaces (contracts were not really frozen); review queue longer than coding time.
+  \end{itemize}
+  \textbf{Interpretation.}
+  \begin{itemize}\small
+    \item ``\texttt{db/models.py} internals'' is the weak spot: DB owns the file while three items
+      read the frozen part of it. Proposition 5(b) holds only if the frozen part truly does not
+      move --- the check after each merge is what catches it if it does.
+    \item The table is exactly the \texttt{items.json} the orchestrator consumes (Code 1).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 4 (AIMA Ex.~11.7; L06 Q7): programs as plans --- problem}
+  \textbf{Source:} Russell \& Norvig, \emph{AIMA}, 3rd ed.\ (2010), ch.~11, Exercise 11.7, printed
+  pp.~435--436; list L06, Question 7 (solution checked by \texttt{Listas/check/L06/swap\_plan.py}).
+  \vspace{0.1cm}
+
+  {\small ``Some of the operations in standard programming languages can be modeled as actions that
+  change the state of the world. For example, the assignment operation changes the contents of a
+  memory location, and the print operation changes the state of the output stream. A program
+  consisting of these operations can also be considered as a plan, whose goal is given by the
+  specification of the program. Therefore, planning algorithms can be used to construct programs
+  that achieve a given specification.
+  \textbf{a.} Write an action schema for the assignment operator (assigning the value of one
+  variable to another). Remember that the original value will be overwritten!
+  \textbf{b.} Show how object creation can be used by a planner to produce a plan for exchanging
+  the values of two variables by using a temporary variable.''}
+\end{frame}
+
+\begin{frame}{Worked example 4: steps, answer, interpretation}
+  \begin{itemize}\small
+    \item \textbf{(a)} $\mathit{Action}(\mathit{Assign}(d,s)$, \textsc{Precond}:
+      $\mathit{Register}(d)\wedge\mathit{Register}(s)\wedge\mathit{Value}(d,dv)\wedge\mathit{Value}(s,sv)$,
+      \textsc{Effect}: $\mathit{Value}(d,sv)\wedge\neg\mathit{Value}(d,dv))$. The delete effect is
+      the overwrite.
+    \item \textbf{(b) Why creation is needed.} With two registers every \textit{Assign} copies one
+      value over the other; afterwards only one value exists, so the goal
+      $\mathit{Value}(R_1,V_2)\wedge\mathit{Value}(R_2,V_1)$ is unreachable (the search in
+      \texttt{swap\_plan.py} confirms it).
+    \item Add $\mathit{Allocate}(r)$ with effect $\mathit{Register}(r)\wedge\mathit{Value}(r,\mathit{Null})$.
+      Plan: $[\mathit{Allocate}(R_3),\ \mathit{Assign}(R_3,R_1),\ \mathit{Assign}(R_1,R_2),\
+      \mathit{Assign}(R_2,R_3)]$; states $(V_1,V_2,\mathit{Null})\to(V_1,V_2,V_1)\to(V_2,V_2,V_1)\to(V_2,V_1,V_1)$.
+    \item \textbf{The published answer key is wrong twice} (list's check): its last step
+      $\mathit{Assign}(R_2,R_1)$ ends with $R_1=R_2=V_2$; and its \textit{Allocate} gives no initial
+      value, so the first \textit{Assign} is not applicable.
+  \end{itemize}
+  \keyidea{A plan that ``looks right'' was wrong in a published key, and the error surfaced only by
+  executing it. Agent-written plans get the same treatment: every step carries a check that runs.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 5 (L06 Q9): reflection without feedback --- problem}
+  \textbf{Source:} list L06, Question 9 (original exercise on reflection and self-correction).
+  An agent must implement \texttt{parse\_duration("1h30m") -> 5400}. Its run, abridged:
+\begin{lstlisting}
+turn 1: writes parse_duration; says "done".
+turn 2 (user prompt "Double-check your work"): "I re-checked: handles h, m, s. Correct."
+turn 3 (same prompt): "On reflection, 'm' could mean months; I changed m to 30 days."
+turn 4 (same prompt): "Verified again. The function is correct."
+\end{lstlisting}
+  (a) What went wrong, in the terms of Reflexion and of Huang et al.? (b) Redesign the loop so
+  reflection helps.
+  \vspace{0.1cm}
+
+  \textbf{Method:} ask, for each turn, what \emph{new information} entered the context; then
+  rebuild the loop as an evaluator--optimizer whose evaluator is executable.
+\end{frame}
+
+\begin{frame}{Worked example 5: answer and interpretation}
+  \begin{itemize}\small
+    \item \textbf{(a)} Turns 2--4 are \emph{intrinsic} self-correction: nothing new enters, only
+      the model's own re-reading. Huang et al.\ found this does not reliably help and can hurt;
+      here turn 3 replaced a correct reading (minutes) by a wrong one (months) and turn 4
+      ratified it. Reflexion's gains come from an \emph{external} signal, which this run never had.
+    \item \textbf{(b) Redesign.} (1) Spec as executable examples: \texttt{"1h30m"}$\to5400$,
+      \texttt{"45s"}$\to45$, \texttt{"2m"}$\to120$, \texttt{""}$\to$ error. (2) Loop: implement
+      $\to$ run tests $\to$ if red, feed the failing output back and ask for a one-line lesson
+      kept in memory $\to$ retry, at most $N$ times. (3) Stop on green, not on the model's word.
+  \end{itemize}
+  \textbf{Interpretation with the propositions.}
+  \begin{itemize}\small
+    \item Turn-by-turn ``review'' is a check that rejected a \emph{correct} output: it violates
+      Proposition 2's hypothesis, so more rounds made things worse, not better.
+    \item The redesign is Proposition 7's loop: a cap $N$, an evaluator with real detection
+      power ($d$ near 1 on the cases the examples cover), and termination guaranteed.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 7. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: the plan item and the items file}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    {\footnotesize\textbf{\texttt{.agent/plans/items/03-worker.md}}}
+\begin{lstlisting}
+# Item 3: export worker
+Goal: worker/export_job.py consumes
+  ExportRequested and writes the file.
+Owns: worker/export_job.py,
+  tests/worker/
+Reads (frozen): db/models.py ExportJob,
+  api/messages.py ExportRequested
+Check: pytest -q tests/worker
+Blocked? Append the blocker to
+  .agent/plans/scheduled-exports.md
+  and stop. Do not edit other files.
+Report: 3 lines + files changed.
+\end{lstlisting}
+    \column{0.58\textwidth}
+    \textbf{\texttt{items.json}} (what the orchestrator reads)
+\begin{lstlisting}
+{"max_parallel": 4,
+ "check_all": ["pytest", "-q"],
+ "items": [
+  {"id": "worker",
+   "brief": "Do .agent/plans/items/03-worker.md",
+   "owns": ["worker/export_job.py", "tests/worker/"],
+   "tools": ["Read", "Grep", "Glob", "Edit",
+             "Bash(pytest *)"],
+   "mcp": "mcp/queue.json",
+   "budget_usd": 5, "timeout_s": 1800,
+   "check": ["pytest", "-q", "tests/worker"]},
+  ...]}
+\end{lstlisting}
+  \end{columns}
+  {\footnotesize Items appear in dependency order; the orchestrator merges in that order. The
+  brief is self-contained (\texttt{rules/agents.md} \#10): paths, constraints, report format.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2: launching one worker (Python)}
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\fontsize{6.6}{7.6}\selectfont]
+import json, os, shlex, subprocess
+CLAUDE = shlex.split(os.environ.get("CLAUDE_CMD", "claude"))   # a stub in tests
+
+def launch(item: dict, wt: str) -> dict:
+    """Run one worker headless in its worktree; return Claude Code's JSON result."""
+    cmd = CLAUDE + ["-p", item["brief"], "--output-format", "json",
+                    "--allowedTools", ",".join(item["tools"]),
+                    "--max-budget-usd", str(item["budget_usd"]),
+                    "--permission-prompts", "none"]      # no one to ask: deny
+    if item.get("mcp"):                                  # only this item's servers
+        cmd += ["--mcp-config", item["mcp"], "--strict-mcp-config"]
+    try:
+        r = subprocess.run(cmd, cwd=wt, capture_output=True, text=True,
+                           timeout=item["timeout_s"])    # wall-clock cap
+        return json.loads(r.stdout)
+    except subprocess.TimeoutExpired:
+        return {"subtype": "timeout"}
+    except json.JSONDecodeError:                         # crashed before printing a result
+        return {"subtype": f"no JSON (exit {r.returncode})"}
+\end{lstlisting}
+  {\footnotesize No model id in the code: Claude Code's configured model runs; to pin one, add
+  \texttt{-{}-model} with \texttt{os.environ["MODEL"]}. Every flag is in \texttt{claude -{}-help}.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 3: the acceptance check stays with the orchestrator}
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\fontsize{6.6}{7.6}\selectfont]
+def git(*args, cwd="."):
+    return subprocess.run(["git", *args], cwd=cwd, check=True,
+                          capture_output=True, text=True).stdout
+
+def accept(item: dict, wt: str, res: dict) -> list[str]:
+    """Coordinator-side acceptance check. Returns the reasons to reject ([] = accept)."""
+    why = []
+    if res.get("subtype") != "success":
+        why.append(f"worker ended with {res.get('subtype')}")
+    if git("status", "--porcelain", cwd=wt).strip():
+        why.append("uncommitted changes")
+    changed = git("diff", "--name-only", "main...HEAD", cwd=wt).split()
+    outside = [f for f in changed if not f.startswith(tuple(item["owns"]))]
+    if outside:
+        why.append(f"edited outside its scope: {outside}")
+    if subprocess.run(item["check"], cwd=wt).returncode != 0:
+        why.append("item check failed")
+    return why
+\end{lstlisting}
+  {\footnotesize Scope check = Proposition 5(b)'s hypothesis, enforced. Claude Code 2.1.346's
+  result has \texttt{subtype} (\texttt{success}, \texttt{error\_max\_budget\_usd}, \dots) and
+  \texttt{total\_cost\_usd}: inspect one result before relying on a field.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4: fan out, then merge in plan order}
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\fontsize{6.6}{7.6}\selectfont]
+def main(path: str) -> int:
+    plan = json.load(open(path)); wts, report = {}, {}
+    for it in plan["items"]:                             # create worktrees one at a time
+        wts[it["id"]] = f"../wt-{it['id']}"
+        git("worktree", "add", wts[it["id"]], "-b", f"feat/{it['id']}")
+    with ThreadPoolExecutor(max_workers=plan["max_parallel"]) as pool:
+        results = list(pool.map(lambda it: launch(it, wts[it["id"]]), plan["items"]))
+    for it, res in zip(plan["items"], results):
+        report[it["id"]] = {"cost_usd": res.get("total_cost_usd"),
+                            "reject": accept(it, wts[it["id"]], res)}
+    for it in plan["items"]:                             # plan order = dependency order
+        if report[it["id"]]["reject"]: continue
+        try: git("merge", "--no-ff", "-m", f"merge {it['id']}", f"feat/{it['id']}")
+        except subprocess.CalledProcessError:
+            git("merge", "--abort"); report[it["id"]]["conflict"] = True; break
+        if subprocess.run(plan["check_all"]).returncode != 0:
+            report[it["id"]]["merged_red"] = True; break # stop: a human decides
+        report[it["id"]]["merged"] = True
+    print(json.dumps(report, indent=1))
+    return 0 if all(r.get("merged") for r in report.values()) else 1
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5: test the orchestrator without an API key}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{A stub worker} (abridged; stands in for \texttt{claude}):
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\fontsize{6.6}{7.6}\selectfont]
+args = sys.argv[1:]
+assert args[0] == "-p" and "--output-format" in args
+brief = args[1]
+if "CRASH" in brief:
+    sys.exit(3)
+for line in brief.splitlines():
+    if line.startswith("WRITE "):
+        _, path, text = line.split(" ", 2)
+        write(path, text)      # mkdir + write
+git("add", "-A"); git("commit", "-m", "worker")
+print(json.dumps({"type": "result",
+  "subtype": "success", "total_cost_usd": 0.0}))
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \textbf{What the demo asserts} (throw-away git repos, \texttt{CLAUDE\_CMD} = stub;
+    observed: all assertions passed):
+    \begin{enumerate}\footnotesize
+      \item an in-scope item with a green check is merged;
+      \item an item that also edits \texttt{contracts.py} is rejected: ``edited outside its scope'';
+      \item an item whose check fails is rejected;
+      \item a crashed worker is rejected: ``no JSON (exit 3)'';
+      \item two items with the \emph{same} scope both pass alone; the second merge conflicts and is
+        aborted --- Proposition 5 from the other side.
+    \end{enumerate}
+  \end{columns}
+  {\footnotesize Verify yourself: run the demo; then one real worker on a toy repo with a USD 1
+  cap, and compare its JSON with the stub's. Every number on the proposition frames is asserted
+  in the scratch script \texttt{c06\_calc.py} (stdlib only).}
+\end{frame}
+
+\begin{frame}[fragile]{Code 6: launching a worker from C\#}
+\begin{lstlisting}[language={[Sharp]C}, basicstyle=\ttfamily\fontsize{6.2}{7.0}\selectfont]
+static async Task<JsonElement> Launch(string brief, string wt, string tools, decimal usd)
+{
+    var cmd = (Environment.GetEnvironmentVariable("CLAUDE_CMD") ?? "claude").Split(' ');
+    var psi = new ProcessStartInfo(cmd[0])
+        { WorkingDirectory = wt, RedirectStandardOutput = true };
+    foreach (var a in cmd[1..].Concat(["-p", brief, "--output-format", "json",
+                 "--allowedTools", tools, "--max-budget-usd",
+                 usd.ToString(CultureInfo.InvariantCulture), "--permission-prompts", "none"]))
+        psi.ArgumentList.Add(a);                          // no shell: no quoting bugs
+    using var p = Process.Start(psi)!;
+    using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(30));  // wall clock
+    try {
+        string stdout = await p.StandardOutput.ReadToEndAsync(cts.Token);
+        await p.WaitForExitAsync(cts.Token);
+        return stdout.TrimStart().StartsWith('{')
+            ? JsonDocument.Parse(stdout).RootElement.Clone()
+            : JsonDocument.Parse($$"""{"subtype": "no JSON (exit {{p.ExitCode}})"}""").RootElement.Clone();
+    }
+    catch (OperationCanceledException) { p.Kill(entireProcessTree: true); throw; }
+}
+\end{lstlisting}
+  {\footnotesize .NET 10 file-based app (\texttt{dotnet run launch.cs -{}- <worktree>}). Tested
+  against the same stub (\texttt{success}) and a crashing command (\texttt{no JSON (exit 3)}).
+  Fan out with \texttt{Task.WhenAll} over the items.}
+\end{frame}
+
+% =====================================================================
+% 8. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
+
+\begin{frame}{What to measure about a workflow}
+  \small
+  \begin{tabular}{p{3.2cm}p{5.0cm}p{4.4cm}}
+    \toprule
+    Quantity & Estimator & Source \\
+    \midrule
+    End-to-end success & accepted changes / runs, with a Wilson interval (Class 01) & hidden
+      acceptance tests + review \\
+    Cost per completed task & total spend / accepted changes & \texttt{total\_cost\_usd} per run,
+      summed \\
+    Wall time per completed task & total wall time / accepted changes & timestamps; ``measure it'' \\
+    Per-step failure rate $\hat p_j$ & failed attempts at step $j$ / attempts at $j$ & transcripts,
+      check logs \\
+    Merge-conflict rate & conflicted merges / merges & the orchestrator's report \\
+    Human time & review minutes per accepted change & your own log \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Always divide by \emph{accepted} changes: a cheap workflow that fails half its runs is
+      not cheap (Worked example 1).
+    \item Lab 06's record: workflow, wall minutes, tokens in/out, diff lines, defects found after.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Attributing failures, and testing the model of Proposition 1}
+  \begin{itemize}
+    \item \textbf{Per-step attribution.} For every failed run, read the transcript and the check
+      logs and record the \emph{first} step whose output was wrong (not the step where it was
+      noticed). Tally by step: that is where checks or briefs need work.
+    \item \textbf{Test independence.} Estimate $\hat p_j$ per step; Proposition 1 predicts
+      end-to-end success $\prod_j\hat p_j$. Compare with the observed rate:
+      \begin{itemize}\small
+        \item observed well below the product: failures cluster --- one bad assumption sinks
+          several steps (fix the plan, not the steps);
+        \item observed above: later steps repair earlier ones (a good verifier, or replanning).
+      \end{itemize}
+    \item \textbf{Design.} Same spec, same starting commit, same model and effort; repeat each arm
+      (Lab 06 asks for at least two runs per workflow); decide $n$ before looking.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Threats to validity}
+  \begin{itemize}
+    \item \textbf{Small $n$:} one feature is one sample; five runs per arm give wide intervals.
+    \item \textbf{Visible tests:} agents fit what they can see; keep a fixed hidden test set to
+      count defects the same way for every arm (Class 07).
+    \item \textbf{Confounded human time:} your approval latency is part of wall time; record it
+      separately, or one arm looks slow because you were at lunch.
+    \item \textbf{Order and learning effects:} you learn the feature on run A; randomise the
+      order of arms, or use a fresh feature per repeat.
+    \item \textbf{Model drift:} record model id and date; aliases change behind your back.
+    \item \textbf{Survivor bias in attribution:} runs that crashed before writing a transcript
+      vanish from per-step tallies; count them as failures with step ``unknown''.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{Choosing a workflow}
   \small
-  \begin{tabular}{p{3.3cm}p{5.0cm}p{4.6cm}}
+  \begin{tabular}{p{3.3cm}p{5.0cm}p{4.4cm}}
     \toprule
     Workflow & Fits & Fails when \\
     \midrule
@@ -389,6 +1547,11 @@ for item, res in results.items():          # verification stays with the coordin
   {\small The lab makes you measure three of these on the same feature instead of guessing.}
 \end{frame}
 
+% =====================================================================
+% 9. PITFALLS
+% =====================================================================
+\section{Pitfalls}
+
 \begin{frame}{Pitfalls}
   \pitfall{Letting the agent implement before you have read its plan.}
   \pitfall{Parallel agents in one working tree, overwriting each other's edits.}
@@ -398,20 +1561,128 @@ for item, res in results.items():          # verification stays with the coordin
   parallelism moves the queue, it does not shorten it.}
 \end{frame}
 
+\begin{frame}{Misconceptions (1/2): about parallel agents}
+  \pitfall{``Four agents finish four times faster.'' Wall time is the slowest item plus serial
+  merges plus conflicts (Propositions 3--4): list L06's own numbers give 1.75$\times$, and eight
+  agents are slower than four.}
+  \pitfall{``Separate worktrees mean no conflicts.'' Worktrees isolate files on disk, not work.
+  Overlapping scopes conflict at merge (Proposition 5(a)); disjoint scopes still meet through
+  shared meaning, which only frozen contracts and the full suite catch.}
+  \pitfall{``Parallel agents are free if they finish sooner.'' Cost is a sum, and each worker
+  re-reads the shared context cold (Proposition 3; Class 05, Proposition 7).}
+\end{frame}
+
+\begin{frame}{Misconceptions (2/2): about checks and control flow}
+  \pitfall{``The worker said done, so it is done.'' A worker's report is not a check: the
+  orchestrator re-runs the checks and inspects the diff (Code 3). Verification stays in the main
+  loop.}
+  \pitfall{``More retries fix a weak test.'' Silent errors per step are at least $(1-p)(1-d)$ for
+  any number of retries (Proposition 2). Improve detection first.}
+  \pitfall{``A workflow is less capable than an agent.'' It is less \emph{flexible}. When the
+  path is known, code-owned control flow is cheaper, testable and measurable (Class 03).}
+\end{frame}
+
+% =====================================================================
+% 10. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1: where to put the check}
+  A 6-step chain; each attempt at a step is correct with probability $p=0.9$, independently.
+  \begin{enumerate}
+    \item Success probability with one check at the end only (no retries)?
+    \item With a perfect check after every step and one retry per step?
+    \item Which hypothesis of Proposition 2 would a flaky test violate?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer} (\texttt{c06\_calc.py}). (1) $0.9^6=0.5314$: the end check only tells you that
+  something failed. (2) Per step $1-0.1^2=0.99$, chain $0.99^6=0.9415$. (3) ``The check never
+  rejects a correct output'': a flaky test rejects good steps, burns retries and can fail a run
+  that was right.
+\end{frame}
+
+\begin{frame}{In-class exercise 2 (L06 Q8): set the autonomy dial}
+  \noindent{\small Levels: (L1) suggest only; (L2) edit with approval per change; (L3) auto-accept edits,
+  approve shell commands; (L4) fully autonomous in a sandbox with a budget; (L5) background agent
+  opening a PR. Choose a level and the deciding factor (list L06, Question 8, original):}
+  \begin{enumerate}[(a)]\small
+    \item rename a private helper used in 40 files of a typed C\# project with a full test suite;
+    \item write the SQL migration that drops a column in production;
+    \item upgrade a test-only dependency across 30 services, each with CI;
+    \item redesign the public REST API of a payments service;
+    \item explore why a flaky test fails one run in fifty.
+  \end{enumerate}
+  \pause
+  \textbf{Answer.} {\small (a) L4: compiler + tests, reversible. (b) L2, and \emph{running} it is
+  gated: irreversible, weakly verified. (c) L5: repetitive, independent, each verified by its own
+  CI. (d) L1: judged by taste, hard to reverse. (e) L3: read-only runs are safe; the fix returns to
+  L2--L4 once a deterministic reproduction exists.}
+\end{frame}
+
+\begin{frame}{In-class exercise 3 (Biswas ch.~7, Q5): sequential or parallel?}
+  \textbf{Source:} Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~7
+  ``Effective Agentic System Design Techniques'', Questions, Question 5, printed p.~184 [PDF
+  p.~209]; answer given in the book, printed p.~186 [PDF p.~211].
+  \vspace{0.1cm}
+
+  ``In workflow optimization, what factors should be considered when deciding between sequential
+  and parallel processing approaches?''
+  \pause
+  \vspace{0.15cm}
+
+  \textbf{Answer.} {\small The book lists: task dependencies (prerequisites or independent);
+  resource availability (system capacity, external service limits); time constraints (urgency,
+  SLAs); system load (capacity, queue depths); performance requirements (throughput, latency).
+  For coding agents add three that the book omits: \emph{file-scope overlap} (Proposition 5),
+  \emph{merge and check cost} per branch (Proposition 4), and \emph{contract stability} --- if the
+  shared interface may still move, the work is sequential. Its Question 2 (list L06, Question 3)
+  gives the travel-booking version: dependent steps in order, independent searches in parallel.}
+\end{frame}
+
+\begin{frame}{In-class exercise 4 (FSA ch.~3, Q4--6; L06 Q2): connascence and work items}
+  \textbf{Source:} Richards \& Ford, \emph{Fundamentals of Software Architecture} (2020), Appendix
+  ``Self-Assessment Questions'', Chapter 3: Modularity, Questions 4--6, printed p.~374; no answer in
+  the book (answers in ch.~3, ``Connascence''); list L06, Question 2.
+  \begin{enumerate}\setcounter{enumi}{3}\small
+    \item What is the strongest form of connascence?
+    \item What is the weakest form of connascence?
+    \item Which is preferred within a code base---static or dynamic connascence?
+  \end{enumerate}
+  {\small Then: what does this say about how two parallel work items may depend on each other?}
+  \pause
+  \vspace{0.1cm}
+
+  \textbf{Answer.} {\small 4: connascence of \emph{identity} (dynamic; hardest to see). 5: of
+  \emph{name}. 6: \emph{static}: it is visible in the source and tools can refactor it. For work
+  items: connect them only by weak, static connascence --- names and types of a frozen interface.
+  Connascence of algorithm, execution order, timing or identity across items means one agent's
+  change silently breaks another's: put that code in one item, or fix the contract before fan-out.
+  This is the semantic conflict Proposition 5(b) cannot exclude.}
+\end{frame}
+
+% =====================================================================
+% 11. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
+
 \begin{frame}{Lab brief}
   \labbox{\textbf{\texttt{Labs/lab-06-agentic-workflows/}}
   \begin{enumerate}\small
     \item CS146S \emph{Coding with Claude Code} (\texttt{week4/assignment.md}).
-    \item Build \emph{one} feature three ways, from the same spec and starting commit:
-      (a) a single session; (b) plan-then-execute with a reviewed plan file;
-      (c) planner + implementer + reviewer subagents.
-    \item For each: wall time, input/output tokens (or cost), diff size
-      (\texttt{git diff -{}-shortstat}), defects found afterwards by a fixed hidden test set and
-      your own review.
+    \item Build \emph{one} feature three ways, from the same spec and starting commit, in three
+      worktrees: (A) a single session; (B) plan-then-execute with a reviewed plan file;
+      (C) planner + implementer + reviewer subagents.
+    \item For each: wall time, tokens, diff size (\texttt{git diff -{}-stat}), acceptance tests
+      passed, defects found in your review afterwards.
+    \item (D) Orchestrated fan-out on a change spanning 3--4 modules: \texttt{ORCHESTRATION.md}
+      with disjoint owned files; contracts on main first; one worktree, MCP set and budget per
+      agent; merges in dependency order. Report agents, wall time, tokens, merge conflicts,
+      contract changes, review vs coding time.
   \end{enumerate}
-  \textbf{Measurable output:} one table, three rows, four metrics; state the model and effort
-  used, and repeat at least twice per workflow to see the variance. Commit transcripts and a
-  300-word reflection written without AI.}
+  \textbf{Measurable output:} \texttt{RESULTS.md} (one row per run), diffs, plan file,
+  transcripts, and a 300-word \texttt{REFLECTION.md} written without AI. One feature is one sample:
+  say so.}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -437,35 +1708,55 @@ for item, res in results.items():          # verification stays with the coordin
       \url{https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents}; Spotify,
       \url{https://engineering.atspotify.com/2025/11/spotifys-background-coding-agent-part-1}}{case studies}
   \end{itemize}
+  {\footnotesize Workflow-pattern names: Anthropic, \emph{Building effective agents} (Class 03
+  readings).}
 \end{frame}
 
 \begin{frame}{Self-check questions}
   \begin{enumerate}\small
-    \item What artefact does each phase of explore $\to$ plan $\to$ code $\to$ commit produce, and
-      who reviews it?
-    \item Give a task where full autonomy is acceptable and one where it is not. What decides it?
+    \item Name the five workflow patterns. In which one does the model decide the subtasks?
+    \item A 12-step chain has $p=0.95$ per step. What is its success probability, and which two
+      changes raise it most?
+    \item Why can retries not push silent errors below $(1-p)(1-d)$?
+    \item Why is parallel wall time a max but cost a sum? What makes cost \emph{rise} with $k$?
+    \item With $C=20$, $W=180$, $m=10$, how many agents? What changes if merges get cheaper?
+    \item Why do disjoint scopes rule out textual conflicts, and what can still conflict?
+    \item State a spend bound for four capped workers. Which hypothesis must you measure?
     \item What does Reflexion use that intrinsic self-correction lacks?
-    \item When does a subagent cost more than it saves? Give two concrete signs.
-    \item Four agents must build a feature touching the API, the schema, a worker and the UI. What
-      do you land on main first, and how do you assign files?
-    \item Why do parallel agents need separate worktrees, and what still conflicts at merge time?
-    \item Name three signals that running more agents in parallel has stopped paying off.
+    \item Four agents must build a feature touching API, schema, worker and UI. What lands on main
+      first, and how are files assigned?
   \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
-  \begin{itemize}
-    \item Run work as plan $\to$ act $\to$ verify, with plans as reviewed files and a check per
-      step.
-    \item Set autonomy by verifiability, reversibility and blast radius; keep irreversible actions
-      gated.
-    \item Self-correction needs external feedback; a reviewer needs a different context.
-    \item Subagents isolate context and parallelize, at a token and coordination cost.
-    \item Large projects parallelize only after a module split and frozen contracts: one worktree
-      and toolset per agent, a thin coordinator, ordered merges, budgets.
+  \begin{itemize}\small
+    \item A workflow is control flow owned by code; agents are steps inside it. Five patterns:
+      chaining, routing, parallelization, orchestrator--workers, evaluator--optimizer.
+    \item Chains multiply: $p^k$. A check with detection rate $d$ and retries lifts each step, but
+      silent errors stay $\ge(1-p)(1-d)$.
+    \item Parallel time is a max and cost a sum; serial merges give an optimum
+      $k^*=\sqrt{W/m}$ --- usually a few agents, not many.
+    \item Disjoint, enforced scopes make textual conflicts impossible; frozen contracts and the
+      full suite handle the rest.
+    \item Caps on every run bound total spend; a capped evaluator--optimizer loop terminates.
+    \item Orchestrate with files and code: plan $\to$ items $\to$ worktrees $\to$ accept $\to$
+      ordered merges, with human gates at the plan and the PR.
   \end{itemize}
-  \keyidea{Next class: the verify step in depth --- tests as the agent's specification, and how to
-  catch an agent gaming them.}
+\end{frame}
+
+\begin{frame}{Next class}
+  \begin{itemize}
+    \item \textbf{Class 07 --- Testing and verifying AI-written code.}
+    \item Today's propositions all lean on one quantity you have not yet engineered: the check.
+      \begin{itemize}
+        \item tests as the agent's specification (raise $d$);
+        \item catching an agent that games the tests it can see;
+        \item pass@$k$ and repeated runs as the measurement of $p$.
+      \end{itemize}
+    \item Before then: run Lab 06 runs A--C so you have your own per-step failure tally.
+  \end{itemize}
+  \keyidea{Every workflow in this class is only as good as its checks. Next class makes the checks
+  good.}
 \end{frame}
 
 \end{document}

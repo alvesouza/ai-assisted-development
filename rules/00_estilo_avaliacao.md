@@ -86,7 +86,7 @@ Anchor content and references in the course books, via `Map/` and `rules/`:
 - **Primary books** (`rules/99_course_program.md`, Bibliography) - depth and definitions.
 - **Official web sources** cited in the rule file (Anthropic, MCP spec, OWASP, DORA, arXiv
   papers) - for material no book on disk covers (MCP, context engineering, evals of agents).
-- **Missing books** (Huyen, Berryman & Ziegler, ...) are never cited by chapter until on disk.
+- **Missing books** (Huyen, ...) are never cited by chapter until on disk.
 
 **Book questions used in a list or mock exam.** Reproduce the question's text verbatim, every
 sub-item, table and number, never only its number and page. Open it with an explicit source

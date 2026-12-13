@@ -5,12 +5,42 @@
 \author{Self-study course}
 \date{}
 
+% deck-local macros
+\newcommand{\src}[1]{{\footnotesize\color{gray}#1}}
+\newcommand{\defn}[2]{\begin{block}{Definition: #1}#2\end{block}}
+\newcommand{\prop}[2]{\begin{block}{Proposition: #1}#2\end{block}}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,sealed,interface,async,await,readonly,decimal,namespace,using,get,set,is,or,foreach,string}}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Motivation: the first draft runs, so who decided?
+  \item Formal setup: characteristics, quanta, significant decisions, ADRs, fitness functions, routing
+  \item Mechanism: least-worst trade-offs, choosing a style, the \emph{Hard Parts} method, decision anti-patterns, the AI-native team, making teams effective
+  \item Worked examples (four; two from Lista L14, one from FSA ch 2)
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Code: routing, error-bar routing, fitness functions in Python and C\#, an ADR lint
+  \item Empirical side: measuring the capstone and AI's effect on delivery
+  \item Pitfalls; in-class exercises
+  \item The capstone: brief, checks, timeline
+  \item Lab, readings, self-check, summary, what comes next
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
 \begin{frame}{Where this sits}
 \begin{center}
 \begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
@@ -23,39 +53,104 @@
 \end{center}
 \small
 \begin{itemize}
-  \item Model course: Stanford CS146S Fall 2026 week 10 \emph{The AI-Native Team + The Future} (MCP portals; LLM gateways, model routing and cost; org-wide adoption; software taste and human judgement) and Fall 2025 week 10 \emph{What's Next for AI Software Engineering}.
-  \item Capstone modelled on CS146S grading (final project; open-source contribution) and on Brown's course-design language (a ``handbook chapter'').
-  \item Self-check list: the 13 topics of Brown CSCI 2953A \emph{Engineering Complex Systems with Generative AI}.
+  \item Class 13 measured delivery (DORA metrics) and asked whether AI made it faster. Today: the decisions that shape what gets delivered, and who owns them.
+  \item Model course: Stanford CS146S Fall 2026 week 10 \emph{The AI-Native Team + The Future} (MCP portals; LLM gateways, model routing and cost; org-wide adoption; software taste and human judgment) and Fall 2025 week 10 \emph{What's Next for AI Software Engineering}.
+  \item Capstone modelled on CS146S grading (final project; open-source contribution) and on Brown's course-design language (a ``handbook chapter''); defence as a code review (Brown CSCI 1970KF).
+  \item Self-check list: the topics of Brown CSCI 2953A \emph{Engineering Complex Systems with Generative AI}.
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Learning goals}
+By the end of this class you can:
 \begin{enumerate}
   \item Explain why architecture is trade-off analysis that an agent cannot do without your context.
-  \item Identify the few architecture characteristics that matter for a system, and choose a style.
-  \item Run a structured trade-off analysis and record the decision as an ADR.
+  \item Identify the few architecture characteristics that matter, and choose a style from them.
+  \item Run the \emph{Hard Parts} ch 15 trade-off method and record the result as an ADR.
   \item Use ADRs, fitness functions and repository context to keep agents inside the architecture.
-  \item Describe what an AI-native team adds: gateways, routing, cost control, shared context.
-  \item Plan and deliver the capstone: project, open-source contribution, handbook chapter.
+  \item Describe what an AI-native team adds (gateways, routing, cost per outcome, shared context) and what it does not change (ownership, judgment, accountability).
+  \item Plan, build and defend the capstone: project, open-source contribution, handbook chapter.
 \end{enumerate}
 \end{frame}
 
-\section{Architecture}
-\begin{frame}{What agents cannot decide for you}
+% ===============================================================
+\section{Motivation}
+\begin{frame}{The first draft runs. Who chose the architecture?}
 \begin{itemize}
-  \item \emph{Fundamentals of Software Architecture}, First Law: \textbf{everything in software architecture is a trade-off}. Second Law: \textbf{why is more important than how}.
-  \item A trade-off is only decidable with context: business drivers, team skills, budget, regulation, existing systems, time horizon. Most of that is not in the repository.
-  \item Agents will happily produce a confident ``best practice'' answer. \emph{Software Architecture: The Hard Parts} ch 1 is titled \emph{What Happens When There Are No ``Best Practices''?} --- architecture decisions are exactly that case.
-  \item An agent is useful as an analyst: list options, find precedents, argue the opposing side, draft the ADR. The decision and the accountability stay with you.
+  \item You ask an agent for ``a support-ticket service that summarises each ticket with an LLM''. Twenty minutes later it runs: the LLM call sits inside \texttt{POST /tickets}, the API key is read in three modules, prompts are logged in full.
+  \item Every one of those is an \textbf{architecture decision}: where the call lives, who holds the keys, what is logged. None was made by a person, and none has a written reason.
+  \item Agents tend to propose the pattern most common in their training data (rule file, ``Choosing a style''). Common is not the same as right for your drivers.
+  \item Later, a second agent ``cleans up'' and moves the call somewhere else. Nobody can say whether that breaks anything, because the reason for the first placement was never recorded.
+\end{itemize}
+\keyidea{An agent drafts architecture for free. Deciding it, recording why, and enforcing it are still your job --- that is this class.}
+\end{frame}
+
+\begin{frame}{Three incidents, one missing decision (Lista L14, Q10 context)}
+\small
+Three product teams call LLM providers directly from their Python services, each with its own API key.
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, inc/.style={draw=warn, rounded corners, fill=warn!8, align=center, text width=40mm, minimum height=13mm}]
+  \node[inc] (a) {\textbf{Spend}\\visible only on the\\monthly invoice};
+  \node[inc, right=6mm of a] (b) {\textbf{Privacy}\\one team logged prompts\\containing customer data};
+  \node[inc, right=6mm of b] (c) {\textbf{Availability}\\a provider outage took\\down two features};
+  \node[draw, rounded corners, fill=accent!12, align=center, below=9mm of b, text width=70mm] (d) {No one decided \emph{how} LLM calls are made:\\no single place for keys, budgets, logging or fallback};
+  \foreach \x in {a,b,c} \draw[-Stealth, thick] (d) -- (\x);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Each incident looks like a separate bug. They share one cause: an architecture decision that was never made, so every team (and every agent) made it differently.
+  \item We will do this case fully as Worked example 3: options, trade-offs, ADR, and a fitness function that fails the build.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Architectural thinking and characteristics}
-\small
-\textbf{Architectural thinking} (FoSA ch 2): architecture vs design, technical breadth over depth, analysing trade-offs, understanding business drivers, balancing architecture and hands-on coding.
-\vspace{2mm}
+\begin{frame}{What agents cannot decide for you}
+\begin{itemize}
+  \item \emph{Fundamentals of Software Architecture} (FSA, ch 1), First Law: \textbf{everything in software architecture is a trade-off}. Second Law: \textbf{why is more important than how}.
+  \item FSA ch 2 quotes Mark Richards: ``Architecture is the stuff you can't Google.'' The answer depends on ``the deployment environment, business drivers, company culture, budgets, timeframes, developer skill set, and dozens of other factors''.
+  \item Most of those factors are not in the repository, so they are not in the agent's context.
+  \item \emph{Software Architecture: The Hard Parts} ch 1 is titled \emph{What Happens When There Are No ``Best Practices''?} Its advice: ``strive for the least worst combination of trade-offs.''
+  \item An agent is a useful \emph{analyst}: list options, find precedents, argue the opposing side, draft the ADR. The decision and the accountability stay with you.
+\end{itemize}
+\end{frame}
 
-\textbf{Architecture characteristics} (FoSA ch 4--5): the ``-ilities'' the system must support.
+\begin{frame}{Decide, record, enforce, own}
+\begin{center}
+\begin{tikzpicture}[font=\small, node distance=5mm and 6mm,
+  st/.style={draw, rounded corners, align=center, minimum width=26mm, minimum height=12mm}]
+  \node[st, fill=accent!15] (d) {\textbf{Decide}\\trade-off analysis\\(Hard Parts ch 15)};
+  \node[st, fill=accent!25, right=of d] (r) {\textbf{Record}\\ADR in the repo\\(FSA ch 19)};
+  \node[st, fill=ok!15, right=of r] (e) {\textbf{Enforce}\\fitness function\\in CI};
+  \node[st, fill=yellow!20, right=of e] (o) {\textbf{Own}\\sign your work\\(PP \S46)};
+  \draw[-Stealth, thick] (d) -- (r);
+  \draw[-Stealth, thick] (r) -- (e);
+  \draw[-Stealth, thick] (e) -- (o);
+  \draw[-Stealth, thick, gray] (o.south) -- ++(0,-6mm) -| node[pos=0.25, below, font=\footnotesize]{new context, new driver: supersede the ADR} (d.south);
+  \node[draw, dashed, rounded corners, above=7mm of r, xshift=19mm, align=center, font=\footnotesize, fill=gray!8] (a) {agent: options, counter-arguments,\\drafts, the check's code};
+  \draw[-Stealth, dashed] (a) -- (d.north);
+  \draw[-Stealth, dashed] (a) -- (r.north);
+  \draw[-Stealth, dashed] (a) -- (e.north);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The agent can help in the first three boxes. The last one has no agent arrow.
+  \item Each box is a section of this class; the capstone asks for all four, with evidence.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Formal setup}
+\begin{frame}{Architecture versus design}
+\defn{architecture (working definition)}{The structural decisions of a system that are hard to change later: style, partitioning, where data lives, how parts communicate, and the architecture characteristics they must support. \src{\emph{Hard Parts} ch 1 quotes the tongue-in-cheek ``software architecture is the stuff that's hard to change later''.}}
+\begin{itemize}
+  \item FSA ch 2: architecture and design are not separate phases. ``So where does architecture end and design begin? It doesn't.'' The two must be kept in sync, with a two-way link between architect and developers.
+  \item FSA ch 2's four aspects of architectural thinking: architecture versus design; technical breadth; analysing trade-offs; understanding business drivers.
+  \item With agents, the two-way link becomes: decisions flow \emph{into} the agent's context (ADRs, rules), and what the agent changes flows \emph{back} through review and fitness functions.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Architecture characteristics}
+\defn{architecture characteristic (FSA ch 4)}{A concern that (1) specifies a nondomain design consideration, (2) influences some structural aspect of the design, and (3) is critical or important to application success.}
+\small
 \begin{columns}[T]
 \begin{column}{0.32\textwidth}
 \textit{Operational}\\ availability, performance, scalability, recoverability
@@ -69,12 +164,216 @@
 \end{columns}
 \vspace{2mm}
 \begin{itemize}
-  \item Pick the few that drive the design; supporting all of them is impossible. The goal is the \textbf{least worst} architecture, not the best.
-  \item New characteristics for AI-heavy systems: \emph{evaluability} (can we measure quality?), \emph{cost predictability} (tokens per request), \emph{agent-readiness} of the codebase (Class 05).
+  \item FSA prefers ``architecture characteristics'' to ``nonfunctional requirements'' or ``quality attributes''. Pick the few that drive the design; supporting all of them is impossible.
+  \item Characteristics worth naming for AI-heavy systems (this course's additions, not FSA's): \emph{evaluability} (can quality be measured? Class 11), \emph{cost predictability} (tokens per request), \emph{agent-readiness} of the codebase (Class 05).
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Choosing a style (FoSA ch 18)}
+\begin{frame}{Architecture quantum: one set of characteristics or several?}
+\defn{architecture quantum (FSA ch 7)}{``An independently deployable artifact with high functional cohesion and synchronous connascence.'' A system on a single database is, by definition, one quantum; microservices with their own databases form many.}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, q/.style={draw, rounded corners, fill=accent!10, align=center, minimum width=22mm, minimum height=9mm}]
+  \node[q] (a) {ticket intake\\availability, elasticity};
+  \node[q, right=5mm of a] (b) {reporting\\(neither)};
+  \node[draw, dashed, fit=(a)(b), inner sep=2mm, label=below:{one quantum: one set must serve both}] {};
+  \node[q, right=10mm of b, fill=ok!12] (c) {ticket intake\\availability, elasticity};
+  \node[q, right=9mm of c, fill=yellow!20] (d) {reporting\\simplicity, cost};
+  \node[draw, dashed, fit=(c), inner sep=2mm] {};
+  \node[draw, dashed, fit=(d), inner sep=2mm] {};
+  \node[below=4.5mm of $(c)!0.5!(d)$] {two quanta: two sets};
+\end{tikzpicture}
+\end{center}
+\small
+FSA ch 18 (p.~270): a single set of characteristics ``implies that a monolith is suitable (although other factors may drive an architect toward a distributed architecture), whereas different architecture characteristics imply a distributed architecture.''
+\end{frame}
+
+\begin{frame}{Architecturally significant decisions}
+\defn{architecturally significant (Nygard, in FSA ch 19)}{A decision that affects the \textbf{structure}, \textbf{nonfunctional characteristics}, \textbf{dependencies}, \textbf{interfaces}, or \textbf{construction techniques} of the system.}
+\small
+\begin{itemize}
+  \item A technology choice \emph{is} an architecture decision when it is made to support an architecture characteristic (FSA ch 19).
+  \item In an AI-assisted project, these are architecturally significant and deserve an ADR:
+  \begin{itemize}
+    \item where LLM calls live and how they fail (structure, availability);
+    \item which provider SDKs may be imported, and from where (dependencies, security);
+    \item the tool/MCP contract an agent may call (interfaces);
+    \item ``agents never merge their own PRs'', required CI gates (construction techniques).
+  \end{itemize}
+  \item Not significant: the name of a helper, a loop's shape. That is design; leave it to the team and its agents.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Architecture Decision Records}
+\defn{ADR (Nygard; FSA ch 19)}{A short text file, usually one to two pages, describing one architecture decision. Basic structure: \textbf{Title}, \textbf{Status}, \textbf{Context}, \textbf{Decision}, \textbf{Consequences}; FSA adds \textbf{Compliance} and \textbf{Notes}, and an \textbf{Alternatives} section when the analysis is long.}
+\small
+\begin{tabular}{@{}p{0.17\textwidth}p{0.76\textwidth}@{}}
+\toprule
+Section & What goes in (FSA ch 19) \\
+\midrule
+Title & numbered, short, unambiguous: ``42. Use of Asynchronous Messaging Between Order and Payment Services'' \\
+Context & ``what situation is forcing me to make this decision?'', with the alternatives \\
+Decision & affirmative voice (``we will use \ldots''), with the full justification: the \emph{why} \\
+Consequences & impact, good and bad; the place for the trade-off analysis \\
+Compliance & how the decision is measured and governed: manual, or a fitness function \\
+Notes & author, approval date, approved by, superseded date, last modified \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+\begin{frame}{ADR status as a state machine}
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth, node distance=8mm and 13mm,
+  s/.style={draw, rounded corners, minimum width=22mm, minimum height=9mm, align=center}]
+  \node[s, fill=gray!12] (rfc) {Request for\\Comments};
+  \node[s, fill=yellow!25, right=of rfc] (p) {Proposed};
+  \node[s, fill=ok!15, right=of p] (a) {Accepted};
+  \node[s, fill=gray!20, right=of a] (s) {Superseded\\by $N$};
+  \draw[->, thick] (rfc) -- node[above, font=\footnotesize]{deadline} (p);
+  \draw[->, thick] (p) -- node[above, font=\footnotesize]{approved} (a);
+  \draw[->, thick] (a) -- node[above, font=\footnotesize]{ADR $N$} (s);
+  \draw[->, thick] (p) to[loop below] node[below, font=\footnotesize]{modified} (p);
+  \draw[->, thick, dashed] (rfc.north) to[bend left=25] node[above, font=\footnotesize]{architect may self-approve} (a.north);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item FSA ch 19: Superseded ``always assumes the prior ADR status was accepted''; a proposed ADR is modified until accepted, never superseded.
+  \item Both ends link: ``ADR 42 \ldots Status: Superseded by 68'' and ``ADR 68 \ldots Status: Accepted, supersedes 42''. The trail answers ``what about using messaging?'' before it is asked.
+  \item RFC status (FSA's suggestion) carries a deadline, to avoid Analysis Paralysis.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Fitness functions}
+\defn{architectural fitness function (Ford, Parsons \& Kua; quoted in \emph{Hard Parts} ch 1)}{``any mechanism that performs an objective integrity assessment of some architecture characteristic or combination of architecture characteristics.''}
+\small
+\begin{itemize}
+  \item \textbf{Any mechanism}: an architecture test library, a monitor, a chaos experiment, a 20-line script.
+  \item \textbf{Objective}: it returns pass or fail (or a number with a threshold), not an opinion.
+  \item \textbf{Atomic} (one characteristic, e.g.\ no component cycles) versus \textbf{holistic} (several at once).
+  \item \emph{Hard Parts} ch 1: ``Fitness functions validate architecture characteristics, not domain criteria; unit tests are the opposite.''
+  \item For agents: a fitness function is the ADR's Compliance section turned into a check the agent's PR must pass. Prompts guide; builds enforce.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Trade-off analysis: the objects}
+\small
+\defn{decision problem}{A set of \textbf{options} $O=\{o_1,\dots,o_m\}$; a set of \textbf{dimensions} $D=\{d_1,\dots,d_k\}$ (characteristics, cost, effort); for each pair a \textbf{qualitative rating} $o_i \succeq_{d} o_j$; and the \textbf{drivers}: the dimensions that dominate \emph{in this context}.}
+\begin{itemize}
+  \item $O$ should be a \textbf{MECE} list: mutually exclusive (no overlapping capabilities) and collectively exhaustive (no obvious option left out) --- \emph{Hard Parts} ch 15.
+  \item $o_i$ \textbf{dominates} $o_j$ if it is at least as good on every dimension and strictly better on one.
+  \item \textbf{Coupling} (\emph{Hard Parts} ch 15): ``if someone changes X, will it possibly force Y to change?'' Entangled dimensions are coupled: fixing one constrains the others.
+  \item The drivers come from outside the code: business goals, incidents, regulation, team, budget.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The AI-native team: platform pieces}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 3mm,
+  b/.style={draw, rounded corners, align=center, text width=26mm, minimum height=14mm}]
+  \node[b, fill=accent!12] (g) {\textbf{LLM gateway}\\keys, logging, policy,\\cost limits in one place};
+  \node[b, fill=accent!12, right=of g] (r) {\textbf{Model routing}\\each task to the cheapest\\model that passes its eval};
+  \node[b, fill=accent!12, right=of r] (m) {\textbf{MCP portal}\\a vetted catalogue\\of tool servers};
+  \node[b, fill=accent!12, right=of m] (s) {\textbf{Shared context}\\rule packs, \texttt{CLAUDE.md}/\\\texttt{AGENTS.md}, skills};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Source: CS146S F26 week 10 topics and \texttt{rules/14\_architecture-capstone.md}. This repo's own routing guidance is \texttt{rules/model-routing.md} and the \texttt{/route} skill.
+  \item Shared context is versioned and reviewed like code: a rule change changes every agent's behaviour.
+  \item Cost is tracked \textbf{per outcome} (per merged PR, per solved task), not per seat.
+  \item What does \emph{not} change: ownership, judgment, accountability. Someone signs every merge.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Mechanism}
+\begin{frame}{Proposition 1: real decisions have no winner, only a least-worst choice}
+\prop{least worst (after FSA ch 1--2 and \emph{Hard Parts} ch 1)}{Let $O$ be a MECE option list and $D$ the dimensions. (a) If some $o^\ast \in O$ dominates every other option, the choice needs no trade-off analysis: it is design, and an agent may make it. (b) Otherwise the non-dominated set $P \subseteq O$ has at least two members, and every choice in $P$ gives up something on some dimension. Choosing within $P$ requires a ranking of the dimensions --- the drivers --- which is not a property of the options.}
+\small
+\begin{itemize}
+  \item This is the First Law (``everything \ldots is a trade-off'') stated as a fact about orderings.
+  \item It explains the Second Law: the \emph{why} (the ranking of drivers) is the only thing that separates two members of $P$. Lose the why and the choice looks arbitrary, so it gets re-made (Groundhog Day).
+  \item \emph{Hard Parts}: ``Don't try to find the best design \ldots strive for the least worst combination of trade-offs.''
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1: proof, and why weighted scores mislead}
+\small
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\textbf{Proof.} (a) If $o^\ast$ dominates all, every ranking of $D$ picks $o^\ast$. (b) If none dominates all, take $o \in P$: some $o'\neq o$ is not dominated by $o$, so $o'$ is strictly better on some $d$, and choosing $o$ gives up $d$. Whether that loss is acceptable depends on how $d$ ranks among the drivers. $\square$
+\vspace{2mm}
+
+\textbf{Weighted scores.} Toy ratings (to show the algebra, not data): $A=(4,2)$, $B=(2,4)$, weights $(w,1-w)$:
+\[ S_A-S_B = 4w+2(1-w)-2w-4(1-w) = 4w-2, \]
+so $A$ wins iff $w>0.5$. The \emph{weight} decided, not the arithmetic. A score table with invented numbers hides the weights: the ``out-of-context'' trap. \emph{Hard Parts} ch 15 keeps comparisons qualitative.
+\end{column}
+\begin{column}{0.40\textwidth}
+\begin{tikzpicture}[scale=0.62, font=\footnotesize]
+  \draw[-Stealth] (0,0) -- (5.4,0) node[below left]{$d_1$ (better $\to$)};
+  \draw[-Stealth] (0,0) -- (0,5.2) node[above right]{$d_2$};
+  \fill[accent] (4,2) circle (3pt) node[right]{$A$};
+  \fill[accent] (2,4) circle (3pt) node[left]{$B$};
+  \fill[accent] (3.2,3.2) circle (3pt) node[right]{$C$};
+  \fill[gray] (1.6,1.4) circle (3pt) node[below right]{$E$ (dominated by $C$)};
+  \draw[thick, accent, dashed] (2,4) -- (3.2,3.2) -- (4,2);
+  \node[accent, align=center] at (4.3,4.5) {non-dominated\\set $P=\{A,B,C\}$};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Technical breadth: why the architect must know the options exist}
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+\begin{tikzpicture}[font=\footnotesize]
+  \fill[accent!35] (0,4) -- (-0.9,2.8) -- (0.9,2.8) -- cycle;
+  \fill[accent!15] (-0.9,2.8) -- (-2.0,1.3) -- (2.0,1.3) -- (0.9,2.8) -- cycle;
+  \fill[gray!10] (-2.0,1.3) -- (-3.0,0) -- (3.0,0) -- (2.0,1.3) -- cycle;
+  \draw (0,4) -- (-3,0) -- (3,0) -- cycle;
+  \node at (0,3.2) {know};
+  \node[align=center] at (0,2.0) {know you\\don't know};
+  \node[align=center] at (0,0.6) {don't know you don't know};
+  \draw[decorate, decoration={brace, amplitude=4pt}] (1.0,4) -- (1.0,2.8) node[midway, right=4pt]{depth};
+  \draw[decorate, decoration={brace, amplitude=4pt}] (2.2,2.8) -- (2.2,1.3) node[midway, right=4pt]{breadth};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.52\textwidth}
+\small
+\begin{itemize}
+  \item FSA ch 2's knowledge pyramid: depth is the top; breadth is how far the middle reaches into the bottom.
+  \item ``As an architect, breadth is more important than depth'': it is ``more beneficial to know that five solutions exist for a particular problem than to have singular expertise in only one.''
+  \item With agents, depth is available on demand (code in an unfamiliar framework). Breadth is not: the agent proposes what is common, and only someone who knows the alternatives exist can ask for them.
+  \item This is Lista L14, Q1 (FSA Appendix, ch 2 Q3).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Choosing a style: the three determinations (FSA ch 18)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 7mm,
+  st/.style={draw, rounded corners, align=center, text width=24mm, minimum height=13mm},
+  inp/.style={draw, rounded corners, fill=gray!10, align=left, text width=31mm}]
+  \node[inp] (i) {\textbf{Inputs}: domain; characteristics; data architecture; organizational factors; process, teams, operations; domain/architecture isomorphism};
+  \node[st, fill=accent!12, right=of i] (a) {1. Monolith or distributed?\\count the quanta};
+  \node[st, fill=accent!20, right=of a] (b) {2. Where should data live?};
+  \node[st, fill=accent!28, right=of b] (c) {3. Sync or async?\\sync by default};
+  \node[draw, rounded corners, fill=ok!12, below=8mm of b, text width=88mm, align=center] (o) {\textbf{Outputs}: topology (style and hybrids), ADRs for the hardest parts, fitness functions protecting key principles and characteristics};
+  \draw[-Stealth, thick] (i) -- (a);
+  \draw[-Stealth, thick] (a) -- (b);
+  \draw[-Stealth, thick] (b) -- (c);
+  \draw[-Stealth, thick] (c.south) |- (o.east);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item FSA p.~271: ``Use synchronous by default, asynchronous when necessary.'' Async buys performance and scale and costs ``data synchronization, deadlocks, race conditions, debugging''.
+  \item The order matters: \emph{Hard Parts} ch 15 notes that fixing a fundamental dimension first ``limits future choices''. This is Lista L14, Q3.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Styles at a glance (FSA part II, summarised)}
 \small
 \begin{tabular}{@{}p{0.2\textwidth}p{0.36\textwidth}p{0.36\textwidth}@{}}
 \toprule
@@ -89,123 +388,329 @@ Microservices & independent deploy and scale per service & operational complexit
 \end{tabular}
 \vspace{2mm}
 \begin{itemize}
-  \item FoSA ch 18 decision criteria: the domain, the characteristics that matter, data architecture, organisational factors, team and process.
-  \item Agents work best inside clear module boundaries: a well-modularised monolith gives them small, coherent context.
+  \item FSA ch 18's modular monolith: ``domain-centric components with a single database, deployed as a single quantum''.
+  \item Agents work best inside clear module boundaries: a well-modularised monolith gives each task a small, coherent context, and one test suite covers the whole system.
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Build your own trade-off analysis (\emph{The Hard Parts} ch 15)}
 \begin{center}
 \begin{tikzpicture}[node distance=4mm and 7mm, font=\small,
-  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=30mm, minimum height=11mm}]
+  st/.style={draw, rounded corners, fill=accent!12, align=center, minimum width=34mm, minimum height=12mm}]
   \node[st] (a) {1. Find entangled\\dimensions};
   \node[st, right=of a] (b) {2. Analyze\\coupling points};
   \node[st, right=of b] (c) {3. Assess\\trade-offs};
   \foreach \x/\y in {a/b,b/c} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[-Stealth, thick, gray] (c.south) -- ++(0,-5mm) -| node[pos=0.25, below, font=\footnotesize]{iterate: fix one dimension, re-analyse the rest} (a.south);
 \end{tikzpicture}
 \end{center}
 \small
-Techniques from the same chapter:
-\begin{itemize}
-  \item Qualitative versus quantitative analysis --- most architecture comparisons are qualitative; say so.
-  \item MECE lists: options that are mutually exclusive and collectively exhaustive.
-  \item The ``out-of-context'' trap: a weighted score that ignores the one factor that dominates here.
-  \item Model relevant domain cases; prefer the bottom line over overwhelming evidence; avoid snake oil and evangelism.
-\end{itemize}
-\pitfall{An agent asked ``which is better?'' falls straight into the out-of-context trap. Give it your drivers and ask for the trade-offs, not the winner.}
+\begin{enumerate}
+  \item \textbf{Entangled}: which parts are braided together? Use the coupling test ``if someone changes X, will it possibly force Y to change?''
+  \item \textbf{Coupling points}: model the feasible combinations lightly and pick the forces that need analysis (the book used coupling, complexity, responsiveness/availability, scale/elasticity).
+  \item \textbf{Assess}: determine the impact of change on interdependent parts; ``What's left is design.''
+\end{enumerate}
+\pitfall{Asked ``which is better?'', an agent answers without your drivers. Give it the drivers and ask for the trade-offs and the counter-case, not the winner.}
 \end{frame}
 
-\begin{frame}{Worked trade-off: where does the LLM call live?}
-\small
-Feature: summarise a support ticket when it is opened. Options are MECE: synchronous in the request path, or asynchronous job after the ticket is saved.
-\begin{center}
-\begin{tabular}{@{}lcc@{}}
-\toprule
-Dimension & Synchronous call & Async job + queue \\
-\midrule
-User-visible latency & adds LLM latency to every save & none (summary appears later) \\
-Failure isolation & provider outage blocks ticket creation & ticket saved; job retries \\
-Cost control & hard to batch or rate-limit & batch, throttle, prioritise \\
-Freshness & summary available immediately & seconds to minutes behind \\
-Complexity & lowest & queue, retries, idempotency keys \\
-\bottomrule
-\end{tabular}
-\end{center}
-\begin{itemize}
-  \item Driver here: ``never lose a ticket'' dominates $\Rightarrow$ async job. A different driver (agent needs the summary to route the ticket instantly) could flip it.
-  \item This analysis, not the conclusion, is what goes into the ADR.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Architecture Decision Records (FoSA ch 19)}
-\small
+\begin{frame}{Trade-off techniques 1: qualitative analysis and MECE lists}
 \begin{columns}[T]
-\begin{column}{0.48\textwidth}
-\textbf{Basic structure}
+\begin{column}{0.55\textwidth}
+\small
 \begin{itemize}
-  \item \textbf{Title}: short, numbered
-  \item \textbf{Status}: proposed, accepted, superseded
-  \item \textbf{Context}: forces and options
-  \item \textbf{Decision}: affirmative, with the \emph{why}
-  \item \textbf{Consequences}: good and bad
-  \item \textbf{Compliance}: how it will be checked
-  \item \textbf{Notes}: author, dates, history
+  \item \textbf{Qualitative versus quantitative}: ``two architectures will always differ enough to prevent true quantitative comparisons''. Hone qualitative analysis; true quantitative chances are few.
+  \item \textbf{MECE}: compare things of the same category. Invalid: a message queue versus an enterprise service bus (which contains a queue and much more).
+  \item \textbf{Collectively exhaustive}: evaluating high-performance queues without Kafka leaves a hole.
+  \item With agents: ask for the option list first, then check it for overlap and holes before any comparison.
 \end{itemize}
 \end{column}
-\begin{column}{0.48\textwidth}
-\textbf{Decision anti-patterns}
-\begin{itemize}
-  \item \textbf{Covering Your Assets}: avoiding a decision for fear of being wrong.
-  \item \textbf{Groundhog Day}: the same decision re-discussed because nobody recorded why.
-  \item \textbf{Email-Driven Architecture}: decisions lost in threads.
-\end{itemize}
-\vspace{1mm}
-ADRs fix all three --- and are ideal agent context: short, stable, explaining \emph{why}.
+\begin{column}{0.42\textwidth}
+\begin{tikzpicture}[font=\footnotesize, scale=0.72]
+  \draw[thick] (0,0) rectangle (4.2,3);
+  \draw (1.4,0) -- (1.4,3); \draw (2.8,0) -- (2.8,3);
+  \node at (0.7,1.5) {A}; \node at (2.1,1.5) {B}; \node at (3.5,1.5) {C};
+  \node[below] at (2.1,0) {MECE: no overlap, no hole};
+  \begin{scope}[yshift=-4.2cm]
+  \draw[thick] (0,0) rectangle (4.2,3);
+  \draw[fill=accent!15, fill opacity=0.7] (1.2,1.5) circle (1.0);
+  \draw[fill=warn!15, fill opacity=0.7] (2.3,1.5) circle (1.0);
+  \node at (0.9,1.5) {A}; \node at (2.7,1.5) {B};
+  \node[warn] at (3.75,2.5) {hole};
+  \node[below] at (2.1,0) {overlap and a hole};
+  \end{scope}
+\end{tikzpicture}
 \end{column}
 \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Example ADR (with a compliance check an agent can run)}
-\begin{lstlisting}
-# ADR-007: Ticket summaries are generated asynchronously
-Status: Accepted (2026-12-11)
-Context: Ticket creation must not fail when the LLM provider is down.
-  Options: (a) synchronous call in POST /tickets, (b) job on a queue.
-  Drivers: availability of ticket creation > summary freshness.
-Decision: (b). POST /tickets enqueues SummariseTicket(ticketId) and
-  returns. The worker is idempotent on ticketId and retries with backoff.
-Consequences: + no LLM latency or outage on the write path;
-  + batching and rate limits possible; - summaries lag by seconds;
-  - queue, retries and dead-letter handling to operate.
-Compliance: fitness function fails the build if Tickets.Api references
-  the LLM client assembly; dashboard alert on queue age > 5 min.
-Notes: supersedes nothing; revisit if routing needs summaries inline.
-\end{lstlisting}
+\begin{frame}{Trade-off techniques 2: context, cases, bottom line, no evangelism}
+\small
+\begin{itemize}
+  \item \textbf{The ``out-of-context'' trap}: the book's shared-service-versus-library matrix ``clearly favors'' the library overall, until the actual context changes the criteria. ``Balance the correct set of trade-offs, not all available ones.''
+  \item \textbf{Model relevant domain cases}: single payment service or one per type? Scenarios (update card processing; add reward points; pay with several types) show the real choice: performance and data consistency versus extensibility and agility.
+  \item \textbf{Prefer bottom line over overwhelming evidence}: reduce the analysis to the question stakeholders can answer, e.g.\ ``a guarantee that the credit approval process starts immediately or responsiveness and fault-tolerance?''
+  \item \textbf{Avoid snake oil and evangelism}: ``force evangelists for the tool or technique to provide an honest assessment of the good and bad''.
+\end{itemize}
+\keyidea{An agent can be the most fluent evangelist in the room. Ask it for the downside of its own proposal and for the scenario where it fails.}
+\end{frame}
+
+\begin{frame}{Decision anti-patterns (FSA ch 19) and their agent versions}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 12mm,
+  ap/.style={draw=warn, rounded corners, fill=warn!8, align=center, text width=33mm, minimum height=15mm}]
+  \node[ap] (a) {\textbf{Covering Your Assets}\\avoid or defer a decision for fear of being wrong};
+  \node[ap, right=of a] (b) {\textbf{Groundhog Day}\\re-discussed because nobody knows why it was made};
+  \node[ap, right=of b] (c) {\textbf{Email-Driven Architecture}\\decision lost, forgotten, never seen};
+  \draw[-Stealth, thick] (a) -- (b);
+  \draw[-Stealth, thick] (b) -- (c);
+  \node[below=2mm of a, text width=33mm, align=center, font=\scriptsize] {agent: ``let the agent decide''; first draft that runs becomes the architecture};
+  \node[below=2mm of b, text width=33mm, align=center, font=\scriptsize] {agent: re-introduces the rejected option in every new session};
+  \node[below=2mm of c, text width=33mm, align=center, font=\scriptsize] {agent: decision lives in a chat transcript the next agent never reads};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item FSA: the three ``usually follow a progressive flow'': fixing one exposes the next.
+  \item Remedies: decide at the last responsible moment (CYA); give technical \emph{and} business justification (Groundhog Day); one system of record, linked, not pasted into email (Email-Driven). An ADR in the repo, linked from \texttt{AGENTS.md}, does all three.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Justifying and approving a decision (FSA ch 19)}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Justify}
+\begin{itemize}
+  \item \textbf{Last responsible moment}: enough information to justify and validate, not so late that teams are blocked or you fall into Analysis Paralysis.
+  \item Give the business justification, not only the technical one. FSA's four common ones: \emph{cost}, \emph{time to market}, \emph{user satisfaction}, \emph{strategic positioning}.
+  \item ``If a particular architecture decision does not provide any business value, then perhaps it is not a good decision.''
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Approve}
+\begin{itemize}
+  \item Three criteria that send an ADR to \textbf{Proposed} (cannot self-approve): \emph{cost} above an agreed limit, \emph{cross-team impact}, \emph{security} implications.
+  \item Level-of-effort cost: estimated hours $\times$ the FTE rate.
+  \item Write the limits down first (FSA's example: ``costs exceeding 5,000 must be approved by the architecture review board'').
+  \item This is Lista L14, Q6 (in-class exercise below).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Where should ADRs live? Two sources disagree}
+\small
+\begin{itemize}
+  \item \textbf{FSA ch 19}: ``Some architects like to keep ADRs in the Git repository with the source code'', but for larger organizations the authors caution against it: not everyone has repository access, and integration or enterprise decisions have context outside one repository. They recommend a wiki or shared directory with \emph{application}, \emph{integration} and \emph{enterprise} sections.
+  \item \textbf{This course} (\texttt{rules/14\_architecture-capstone.md}): keep ADRs in the repo, \texttt{docs/adr/NNNN-<slug>.md}, so agents can read them.
+  \item \textbf{Reconcile by scope}: application-level ADRs go in the repo (the agent working there needs them); cross-system ADRs go to the shared record, and the repo links to them.
+  \item Either way: one system of record per decision, never two copies.
+\end{itemize}
+\keyidea{An ADR the agent cannot read does not exist for the agent. An ADR copied into two places will drift into two decisions.}
 \end{frame}
 
 \begin{frame}{Keeping agents inside the architecture}
-\begin{itemize}
-  \item \textbf{Context}: link ADRs from CLAUDE.md/AGENTS.md (Class 05); the agent reads the \emph{why}, not just the code.
-  \item \textbf{Enforcement}: every ADR with a checkable rule gets a fitness function in CI (Class 08). Prompts guide; builds enforce.
-  \item \textbf{Proposals}: ask the agent to draft new ADRs with at least two options and an honest consequences list; review them like code.
-  \item \textbf{Red team your own decision}: ask the agent to argue for the option you rejected, given your drivers.
-  \item \textbf{Drift detection}: periodically ask an agent to list code that contradicts accepted ADRs; treat the list as review input, not truth.
-\end{itemize}
-\end{frame}
-
-\section{Team}
-\begin{frame}{The AI-native team}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 3.5mm,
+  b/.style={draw, rounded corners, align=center, minimum height=11mm, text width=17mm}]
+  \node[b, fill=accent!12] (adr) {ADR\\\texttt{docs/adr/}};
+  \node[b, fill=accent!12, right=of adr] (ctx) {linked from\\\texttt{AGENTS.md}};
+  \node[b, fill=gray!10, right=of ctx] (ag) {agent writes\\the change};
+  \node[b, fill=gray!10, right=of ag] (pr) {pull request};
+  \node[b, fill=ok!15, right=of pr] (ci) {CI: fitness\\function};
+  \node[b, fill=yellow!20, right=of ci] (h) {human review\\and merge};
+  \foreach \x/\y in {adr/ctx,ctx/ag,ag/pr,pr/ci,ci/h} \draw[-Stealth, thick] (\x) -- (\y);
+  \draw[-Stealth, thick, warn] (ci.south) -- ++(0,-6mm) -| node[pos=0.25, below]{fails: back to the agent with the violation} (ag.south);
+\end{tikzpicture}
+\end{center}
 \small
 \begin{itemize}
-  \item \textbf{Platform pieces} (CS146S F26 W10): LLM gateways (one place for keys, logging, quotas), model routing by task and cost, MCP portals (approved, audited tool servers), shared skills and rules.
-  \item \textbf{Cost} is an engineering metric: tokens per merged PR, per feature, per team, next to DORA metrics (Class 13).
-  \item \textbf{FoSA ch 22, Making Teams Effective}: architect personalities --- control freak, armchair architect, effective architect --- and leveraging checklists (code completion, testing, release). Checklists are natural agent hooks.
-  \item \textbf{\emph{The Pragmatic Programmer}} \S41 Pragmatic Teams (no broken windows, boiled frogs, communicate, automate); \S46 Pride and Prejudice: sign your work --- including work an agent drafted.
-  \item \textbf{\emph{Accelerate}} ch 7--11: management, product development, sustainability, culture, leadership --- the system DORA 2025 says AI amplifies.
+  \item \textbf{Context}: the agent reads the \emph{why}, so it does not ``helpfully'' re-introduce a rejected option.
+  \item \textbf{Enforcement}: every ADR with a checkable rule gets a fitness function (Class 08). Prompts guide; builds enforce.
+  \item \textbf{Proposals}: agents draft new ADRs with at least two options and honest consequences; review them like code.
+  \item \textbf{Red team}: ask the agent to argue for the option you rejected, given your drivers.
+  \item \textbf{Drift}: ask an agent to list code that contradicts accepted ADRs; treat the list as review input, not truth.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Software taste and human judgement}
+\begin{frame}{Proposition 2: properties of cost-floor routing}
+\defn{routing rule (\texttt{rules/14} code pattern)}{For a task kind $k$, configurations $c$ with measured pass rate $\hat p_c$ and cost per task $\kappa_c$ on $k$'s eval, and a floor $\tau$: $F(\tau)=\{c:\hat p_c\ge\tau\}$, and $\mathrm{route}(\tau)=\arg\min_{c\in F(\tau)}\kappa_c$, or \emph{escalate-to-human} if $F(\tau)=\varnothing$.}
+\prop{monotonicity}{(i) If $\tau_1\le\tau_2$ then $\kappa_{\mathrm{route}(\tau_1)}\le\kappa_{\mathrm{route}(\tau_2)}$ whenever both exist, and $F(\tau_1)=\varnothing \Rightarrow F(\tau_2)=\varnothing$. (ii) Replacing $\hat p_c$ by any lower confidence bound $L_c\le\hat p_c$ has the same effect as raising the floor: the routed cost never falls, and escalation becomes more likely.}
+\small
+The rule is only as good as its inputs: $\hat p_c$ comes from a finite eval (Class 11), so routing inherits the eval's error bars.
+\end{frame}
+
+\begin{frame}{Proposition 2: proof and what it means}
+\small
+\textbf{Proof.} (i) If $\hat p_c\ge\tau_2$ then $\hat p_c\ge\tau_1$, so $F(\tau_2)\subseteq F(\tau_1)$. The minimum of $\kappa$ over a set is no larger than over any subset, so $\min_{F(\tau_1)}\kappa\le\min_{F(\tau_2)}\kappa$. An empty $F(\tau_1)$ has only empty subsets. (ii) $\{c: L_c\ge\tau\}\subseteq\{c:\hat p_c\ge\tau\}$ because $L_c\le\hat p_c$; apply the same argument. $\square$
+\vspace{2mm}
+
+\textbf{Consequences}
+\begin{itemize}
+  \item A stricter floor is a purchase: you pay more per task for fewer bad merges. Make the price visible (Worked example 2).
+  \item Routing on the point estimate $\hat p_c$ is optimistic. With $n=50$ tasks the 95\% interval is has half-width about 0.07 at $\hat p=0.94$; on the Wilson lower bound, a floor of 0.9 sends \emph{every} task kind of Lista L14 Q9 to a human (\texttt{c14\_calc.py}).
+  \item Re-measure when the model, the prompt or the eval changes; record the model id (\texttt{rules/model-routing.md}, rule 3).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The LLM gateway as an architectural component}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 14mm,
+  s/.style={draw, rounded corners, fill=gray!10, minimum width=22mm, minimum height=8mm, align=center}]
+  \node[s] (t) {tickets service};
+  \node[s, below=of t] (sr) {search service};
+  \node[s, below=of sr] (bi) {billing service};
+  \node[draw, rounded corners, fill=accent!15, right=of sr, align=left, text width=40mm, minimum height=30mm] (g) {\textbf{LLM gateway}\\[1mm] provider keys (only here)\\per-team budgets\\logging policy (ids, tokens,\\latency; no raw personal data)\\routing by task kind\\provider fallback};
+  \node[s, right=of g, yshift=8mm] (p1) {provider 1};
+  \node[s, right=of g, yshift=-8mm] (p2) {provider 2};
+  \foreach \x in {t,sr,bi} \draw[-Stealth, thick] (\x.east) -- (g.west);
+  \draw[-Stealth, thick] (g.east) -- (p1.west);
+  \draw[-Stealth, thick, dashed] (g.east) -- node[above, sloped, font=\scriptsize]{fallback} (p2.west);
+  \draw[-Stealth, warn, dashed, thick] (bi.south east) to[bend right=25] node[below, font=\scriptsize, text=warn]{direct SDK call: forbidden, caught in CI} (p2.south);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Entangled dimensions: enforcing policy needs a single choke point; a choke point is an availability risk. So the gateway must be stateless and redundant (Lista L14, Q10).
+  \item Adopting it meets all three ``Proposed'' criteria: recurring cost, every team's call path changes, it concentrates keys and logs.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Cost per outcome, not cost per call}
+\small
+\begin{itemize}
+  \item Cost per \emph{solved} task: $\kappa_c/\hat p_c$. It favours cheap configurations because it ignores what a failure costs.
+  \item Let a failed attempt cost $r$ extra (review time to reject it, a rerun). Then cost per solved task is
+  \[ \frac{\kappa_c + (1-\hat p_c)\,r}{\hat p_c}. \]
+  \item Lista L14 Q9 small fixes: S-low $(\hat p,\kappa)=(0.86,\,0.04)$, M-medium $(0.94,\,0.21)$ (illustrative prices per task).
+\end{itemize}
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+failure cost $r$ & 0 & 1 & 5 \\
+\midrule
+S-low & 0.0465 & 0.2093 & 0.8605 \\
+M-medium & 0.2234 & 0.2872 & 0.5426 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Break-even: $r^\ast = (0.21/0.94-0.04/0.86)\big/(0.14/0.86-0.06/0.94) \approx 1.79$. If a failed attempt costs more than about 1.79 price units in review and rework, the dearer model is cheaper per outcome (\texttt{c14\_calc.py}). Measure $r$ in your team; do not assume it.
+\end{frame}
+
+\begin{frame}{Teams 1: architect personalities and boundaries (FSA ch 22)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize]
+  \foreach \x/\t/\w/\s/\c in {0/Control freak/1.1/very thick/warn, 4.6/Armchair/2.9/dashed/gray, 9.2/Effective/1.9/thick/ok} {
+    \draw[\s, draw=\c] (\x-\w/2,-\w/2+0.2) rectangle (\x+\w/2,\w/2+0.2);
+    \foreach \dx/\dy in {-0.3/0.1, 0.25/0.35, 0.05/-0.2, -0.15/0.45, 0.35/-0.05} \fill[accent] (\x+\dx,\dy+0.2) circle (2pt);
+    \node[below] at (\x,-1.3) {\textbf{\t}};
+  }
+  \node[below] at (0,-1.7) {tight boundaries};
+  \node[below] at (4.6,-1.7) {loose (or no) boundaries};
+  \node[below] at (9.2,-1.7) {appropriate boundaries};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item FSA p.~326: ``control freak architects produce tight boundaries, armchair architects produce loose boundaries, and effective architects produce just the right kinds of boundaries.''
+  \item The same failure modes appear in agent context: a rule pack dictating every line (control freak) versus no ADRs and no rules (armchair). Effective: few checkable rules with reasons, enforced by fitness functions (Lista L14, Q7).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Teams 2: how much control, and warning signs (FSA ch 22)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Elastic leadership} (FSA ch 22, after Osherove). Five factors, each scored on a fixed scale from $-20$ (armchair) to $+20$ (control freak):
+\begin{itemize}
+  \item team familiarity (new members $\Rightarrow$ more control);
+  \item team size (more than 12 big, 4 or fewer small);
+  \item overall experience (junior $\Rightarrow$ more);
+  \item project complexity (high $\Rightarrow$ more);
+  \item project duration (longer $\Rightarrow$ more).
+\end{itemize}
+Re-score as the project evolves.
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Team warning signs} (FSA ch 22)
+\begin{itemize}
+  \item \textbf{Process loss} (Brooks's law): one sign is frequent merge conflicts. Several agents editing one module in parallel produce the same symptom.
+  \item \textbf{Pluralistic ignorance}: everyone agrees in public, rejects in private.
+  \item \textbf{Diffusion of responsibility}: confusion about who is responsible; things get dropped. ``The agent did it'' is the new form.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Teams 3: checklists become hooks (FSA ch 22)}
+\small
+\begin{itemize}
+  \item FSA ch 22: good checklist items have no procedural order and are error-prone or often skipped. Procedural steps are not a checklist. Keep checklists small.
+  \item ``Seek items that can be performed through automation and remove those from the checklist.''
+  \item FSA's three checklists: \textbf{developer code completion}, \textbf{unit and functional testing}, \textbf{software release}.
+  \item ``Don't worry about stating the obvious in a checklist. It's the obvious stuff that's usually skipped or missed.''
+  \item \textbf{With agents}: each automatable item becomes a hook or a required CI check (Classes 05 and 13) that runs on every agent PR; what cannot be automated stays in the PR template for the human reviewer.
+  \item FSA's Hawthorne effect (people behave differently when observed) has a cheap agent analogue: committed transcripts that a reviewer may spot-check.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{\emph{Accelerate} ch 7--8: management and product practices}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Ch 7, Lean management}: limit WIP; visual displays of quality and status; production monitoring feeding daily business decisions. WIP limits alone ``do not strongly predict delivery performance''; the combination does.
+\vspace{1mm}
+
+\textbf{Change approval}: approval by an external body (manager or CAB) was negatively correlated with lead time, deployment frequency and restore time, and had no correlation with change fail rate. Recommended: peer review plus a deployment pipeline.
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Ch 8, Lean product development} (four capabilities):
+\begin{enumerate}
+  \item small batches completed in less than a week, released frequently (MVPs);
+  \item visibility of the flow of work to the customer;
+  \item regular customer feedback built into design;
+  \item team authority to create and change specifications without approval.
+\end{enumerate}
+\end{column}
+\end{columns}
+\vspace{1mm}
+\keyidea{For agent PRs: peer review and a strong pipeline, not an approval board. Small batches keep agent diffs reviewable.}
+\end{frame}
+
+\begin{frame}{\emph{Accelerate} ch 9--11: sustainability, identity, leadership}
+\small
+\begin{itemize}
+  \item \textbf{Ch 9, Making Work Sustainable}: deployment pain and burnout. ``Technical and Lean management practices contributed to reductions in both burnout and deployment pain.''
+  \item \textbf{Ch 10, Employee Satisfaction, Identity, and Engagement}: employees in high-performing organizations were 2.2 times more likely to recommend their organization as a great place to work (eNPS).
+  \item \textbf{Ch 11, Leaders and Managers}: transformational leadership, five dimensions (Rafferty and Griffin): \emph{vision}, \emph{inspirational communication}, \emph{intellectual stimulation}, \emph{supportive leadership}, \emph{personal recognition}. Its effects on outcomes are indirect, through the technical and Lean practices leaders support.
+  \item The DORA 2025 report (Class 13) frames AI as an amplifier of the existing system: strong platforms, small batches and good testing benefit more.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{\emph{The Pragmatic Programmer}: teams and signatures}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{\S41 Pragmatic Teams}
+\begin{itemize}
+  \item \emph{No Broken Windows}: ``Quality is a team issue''; a quality officer is ``clearly ridiculous''.
+  \item \emph{Boiled Frogs}: watch for gradual scope and environment change.
+  \item \emph{Communicate}; \emph{Don't Repeat Yourself}; \emph{Orthogonality} (Tip 60: organize around functionality, not job functions).
+  \item \emph{Automation}: ``automate everything the team does''; \emph{Know When to Stop Adding Paint}.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{\S46 Pride and Prejudice}, Tip 70: \textbf{Sign Your Work}.
+\begin{itemize}
+  \item ``Anonymity \ldots can provide a breeding ground for sloppiness, mistakes, sloth, and bad code.''
+  \item ``I wrote this, and I stand behind my work.''
+  \item With agents: you did not type most lines, and you still sign every merge. If you cannot explain a line, you cannot sign it.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Software taste and human judgment}
 \begin{columns}[T]
 \begin{column}{0.48\textwidth}
 \textcolor{ok}{\textbf{Delegate freely}}
@@ -224,12 +729,649 @@ Notes: supersedes nothing; revisit if routing needs summaries inline.
   \item Trade-offs that depend on context outside the repo
   \item Accountability for what ships
   \item Judging when ``passes tests'' is not ``correct''
-  \item Taste: simplicity, naming, the shape of an API
+  \item Taste: simplicity, naming, what to leave out
 \end{itemize}
 \end{column}
 \end{columns}
 \vspace{2mm}
-\keyidea{The course's through-line: agents raise the value of specification, verification and judgement. Every unit added one of those skills.}
+\small
+\begin{itemize}
+  \item SlopCodeBench (CS146S F26 W10 reading) examines how code quality degrades as agents extend their own code over many iterations: taste is what notices.
+  \item AIMA \S26.3 lists ``a loss of accountability'' among the risks of AI; Lista L14 Q8 asks you to rank such threats.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Worked examples}
+\begin{frame}{Worked example 1: queues or a topic? (FSA ch 2, pp.~30--34)}
+\small
+\textbf{Problem.} An auction system: Bid Producer sends each bid to Bid Capture, Bid Tracking and Bid Analytics. Point-to-point queues or one publish-and-subscribe topic? Later a Bid History service is required.
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=2mm and 9mm,
+  s/.style={draw, rounded corners, fill=gray!10, minimum width=17mm, minimum height=6mm}]
+  \node[s] (p1) {Bid Producer};
+  \node[draw, fill=accent!15, right=of p1, minimum height=6mm] (t) {topic};
+  \node[s, right=of t, yshift=7mm] (a1) {Capture};
+  \node[s, right=of t] (b1) {Tracking};
+  \node[s, right=of t, yshift=-7mm] (c1) {Analytics};
+  \draw[-Stealth] (p1) -- (t); \foreach \x in {a1,b1,c1} \draw[-Stealth] (t) -- (\x.west);
+  \node[s, right=22mm of b1] (p2) {Bid Producer};
+  \node[s, right=20mm of p2, yshift=7mm] (a2) {Capture};
+  \node[s, right=20mm of p2] (b2) {Tracking};
+  \node[s, right=20mm of p2, yshift=-7mm] (c2) {Analytics};
+  \foreach \x in {a2,b2,c2} {\draw[-Stealth] (p2.east) -- node[pos=0.6, draw, fill=ok!25, minimum width=5mm, minimum height=2mm, inner sep=0pt]{} (\x.west);}
+  \node[below=7mm of b1, xshift=-12mm] {(a) one topic};
+  \node[below=7mm of p2, xshift=14mm] {(b) one queue per consumer};
+\end{tikzpicture}
+\end{center}
+\textbf{Method.} List benefits \emph{and} trade-offs for each. FSA quotes Rich Hickey: ``Programmers know the benefits of everything and the trade-offs of nothing. Architects need to understand both.''
+\begin{itemize}
+  \item Topic: Bid History just subscribes, with no change to the producer (extensibility); the producer does not know its consumers (decoupling).
+  \item Queues: each consumer gets its own contract; a rogue listener on a queue is noticed; each queue can be monitored and scaled on its own.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 1: answer and interpretation}
+\small
+\begin{center}
+\begin{tabular}{@{}p{0.42\textwidth}p{0.42\textwidth}@{}}
+\toprule
+Topic advantages & Topic disadvantages \\
+\midrule
+Architectural extensibility & Data access and data security concerns \\
+Service decoupling & No heterogeneous contracts \\
+ & Monitoring and programmatic scalability \\
+\bottomrule
+\end{tabular}
+\end{center}
+\src{FSA Table 2-1 (p.~33). \emph{Hard Parts} ch 15 (pp.~412--414) revisits the case with Bid History, as its example against evangelism.}
+\begin{itemize}
+  \item \textbf{Answer.} ``It depends!'' The book's bottom-line question: ``which is more important: extensibility or security?'' The table does not decide; the business drivers do.
+  \item \textbf{Interpretation.} The topic looks ``obvious'' when you list only benefits. An agent asked to ``design the bid flow'' will list benefits; ask it for the trade-off table and the scenario where each option fails.
+  \item \textbf{What goes in the ADR}: the table (Consequences) and the driver that ranked security or extensibility first (Decision).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2: route by eval (Lista L14, Q9) --- problem}
+\small
+Three agent configurations, two private eval suites of $n=50$ tasks each (cost per task, illustrative):
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& \multicolumn{2}{c}{\texttt{small-fix}} & \multicolumn{2}{c}{\texttt{refactor}}\\
+Config & pass rate & cost/task & pass rate & cost/task\\
+\midrule
+S-low & 0.86 & 0.04 & 0.42 & 0.10\\
+M-medium & 0.94 & 0.21 & 0.78 & 0.65\\
+L-high & 0.96 & 0.90 & 0.92 & 2.40\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{lstlisting}[language=Python]
+def route(task_kind, results, floor=0.9):
+    ok = {c: r for c, r in results.items() if r["pass_rate"] >= floor}
+    return min(ok, key=lambda c: ok[c]["cost_per_task"]) if ok else "escalate-to-human"
+\end{lstlisting}
+(a) Picks at floor 0.9 and 0.95? (b) Monthly cost for 400 small fixes and 60 refactors, routed at 0.9 versus all on L-high? (c) Cost per \emph{solved} small fix for S-low; why does the floor still exclude it? (d) 95\% interval for M-medium's small-fix rate; what does it say about (a)?
+\end{frame}
+
+\begin{frame}{Worked example 2: steps (a)--(c)}
+\small
+\textbf{(a) Picks.} Floor 0.9: small-fix candidates M-medium $(0.94,\,0.21)$ and L-high $(0.96,\,0.90)$ $\Rightarrow$ \textbf{M-medium}; refactor: only L-high $(0.92)$ $\Rightarrow$ \textbf{L-high}. Floor 0.95: small-fix $\Rightarrow$ L-high; refactor: none $\Rightarrow$ \texttt{escalate-to-human}. (Proposition 2: raising the floor made nothing cheaper.)
+\vspace{2mm}
+
+\textbf{(b) Monthly cost.}
+\begin{align*} \text{routed at 0.9}&: 400(0.21)+60(2.40)=84+144=228,\\ \text{all on L-high}&: 400(0.90)+60(2.40)=360+144=504. \end{align*}
+Saving $276$, i.e.\ $276/504 = 54.8\%$, all of it on small fixes.
+\vspace{2mm}
+
+\textbf{(c) Per solved task.} S-low $0.04/0.86=0.0465$; M-medium $0.21/0.94=0.2234$. S-low is cheaper in model spend, but 14\% of its attempts fail, and each failure costs review time, a rerun, and the risk that a wrong fix passes review. With a failure cost above $r^\ast\approx1.79$ per attempt, M-medium wins per outcome (slide ``Cost per outcome'').
+\vspace{1mm}
+
+\src{Numbers: \texttt{Listas/check/L14/route.py} (re-run for this deck) and \texttt{c14\_calc.py}.}
+\end{frame}
+
+\begin{frame}{Worked example 2: step (d), answer and interpretation}
+\small
+\textbf{(d) Error bars.} $SE=\sqrt{0.94\times0.06/50}=0.0336$; normal interval $0.94\pm0.0658=[0.874,\,1.006]$, which spills past 1. The Wilson interval does not: $[0.838,\,0.979]$.
+\begin{center}
+\begin{tikzpicture}[x=40cm, y=1cm, font=\scriptsize]
+  \draw[-Stealth] (0.80,0) -- (1.02,0);
+  \foreach \v in {0.80,0.85,0.90,0.95,1.00} {\draw (\v,0.06) -- (\v,-0.06) node[below]{\v};}
+  \draw[warn, dashed, thick] (0.90,-0.1) -- (0.90,1.15) node[above]{floor 0.9};
+  \draw[|-|, thick, accent] (0.874,0.8) -- (1.006,0.8); \fill[accent] (0.94,0.8) circle (1.5pt);
+  \node[left, accent] at (0.874,0.8) {normal};
+  \draw[|-|, thick, ok] (0.838,0.4) -- (0.979,0.4); \fill[ok] (0.94,0.4) circle (1.5pt);
+  \node[left, ok] at (0.838,0.4) {Wilson};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \textbf{Answer.} (a) 0.9: M-medium / L-high; 0.95: L-high / escalate. (b) 228 versus 504 a month (54.8\% saved). (c) 0.0465 versus 0.2234 per solved task, before failure costs. (d) Both intervals reach below 0.9: at $n=50$ the pick is not statistically secure.
+  \item \textbf{Interpretation.} Compare the floor with a lower confidence bound, or use a larger suite. If the observed rate stayed 0.94, the Wilson lower bound would reach 0.90 only at $n=217$ (\texttt{c14\_calc.py}). Re-run when the model or prompt changes.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 3: should all LLM calls go through a gateway? (Lista L14, Q10)}
+\small
+\textbf{Problem.} The three incidents from the motivation. (a) A \emph{Hard Parts}-style analysis without numeric scores; (b) the ADR and its first status; (c) the compliance check. \textbf{MECE options}: (A) direct SDK calls per service; (B) a shared client library; (C) a gateway service.
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}p{0.2\linewidth}p{0.22\linewidth}p{0.22\linewidth}p{0.24\linewidth}@{}}
+\toprule
+Dimension & (A) direct & (B) shared library & (C) gateway\\
+\midrule
+Key custody & keys in every service & keys in every service & keys in one place\\
+Spend control & invoice only & per process, bypassable & per team, enforced\\
+Logging / privacy & per team, inconsistent & consistent if upgraded & enforced at one point\\
+Provider outage & each team handles it & fallback in each process & one fallback path\\
+Latency & lowest & lowest & one extra hop\\
+Availability risk & per provider & per provider & gateway on critical path\\
+Policy rollout & every team & every team must upgrade & one deploy\\
+Effort & none & low & build and operate a service\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Drivers}: the privacy incident and invisible spend; latency is secondary here. \textbf{Entangled}: enforcement needs a choke point, and a choke point is an availability risk. \textbf{Bottom line}: only (C) \emph{enforces} the policies.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3: the ADR (b)}
+\begin{lstlisting}
+# ADR-012: All LLM calls go through the internal LLM gateway
+Status: Proposed (cross-team impact, security, recurring cost -> review board)
+Context: Three teams call providers directly with their own keys. Spend is
+  seen only on the invoice; one team logged prompts with customer data; a
+  provider outage took down two features. Options: (A) direct SDK calls,
+  (B) shared client library, (C) gateway service.
+Decision: We will route every LLM call through the gateway (C). It holds the
+  provider keys, enforces per-team budgets and the logging policy, and fails
+  over to a second provider. Why: (A) and (B) cannot enforce policy.
+Consequences: + one place for keys, budgets, logging, fallback; routing later.
+  - one extra hop; gateway on the critical path, run stateless and redundant.
+Compliance: CI fitness function fails if any module outside gateway/ imports
+  a provider SDK; gateway dashboard alerts on budget > 80% per team.
+Notes: author platform lead; review board date pending.
+\end{lstlisting}
+\small
+\textbf{Status Proposed}, not Accepted: by FSA's criteria (Lista L14 Q6) it has cross-team impact, security implications and a recurring cost, so the architect cannot self-approve. (Condensed from the list's solution.)
+\end{frame}
+
+\begin{frame}{Worked example 3: compliance (c) and interpretation}
+\small
+\textbf{(c)} \texttt{gateway\_fitness.py} parses every Python file with \texttt{ast} and reports imports of a provider SDK (or a submodule) outside \texttt{gateway/} (Code 3). Sample tree:
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=1.2mm,
+  f/.style={draw, rounded corners, text width=64mm, align=left}]
+  \node[f, fill=ok!12, anchor=west] (a) at (0,0) {\texttt{gateway/client.py}: \texttt{import anthropic}};
+  \node[f, fill=ok!12, below=of a.south west, anchor=north west] (b) {\texttt{tickets/summarise.py}: imports the gateway client};
+  \node[f, fill=warn!12, below=of b.south west, anchor=north west] (c) {\texttt{search/rerank.py}, line 2: \texttt{from openai import OpenAI}};
+  \node[f, fill=warn!12, below=of c.south west, anchor=north west] (d) {\texttt{billing/notes.py}, line 1: \texttt{import anthropic.types as t}};
+  \node[right=5mm of b.east, yshift=-3mm, anchor=west, align=left, draw, fill=gray!8] (o) {\ttfamily search/rerank.py:2 openai\\\ttfamily billing/notes.py:1 anthropic.types\\[1mm] \rmfamily exit status 1 $\Rightarrow$ build fails};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \textbf{Observed} when re-run for this deck: exactly those two lines, exit status 1.
+  \item Parsing with \texttt{ast} avoids false hits in comments and strings; it does \emph{not} catch dynamic imports (\texttt{importlib}). State that limit in the ADR's Notes.
+  \item \textbf{Interpretation}: with ADR-012 linked from \texttt{AGENTS.md} and the check required in CI, an agent's direct SDK call gets a red build with the reason attached.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 4: where does the LLM call live?}
+\small
+\textbf{Problem.} Summarise a support ticket when it is opened. MECE options: a synchronous call in the request path, or an asynchronous job after the ticket is saved. FSA says ``synchronous by default, asynchronous when necessary'': is it necessary here?
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Dimension & Synchronous call & Async job + queue \\
+\midrule
+User-visible latency & adds LLM latency to every save & none (summary appears later) \\
+Failure isolation & provider outage blocks ticket creation & ticket saved; job retries \\
+Cost control & hard to batch or rate-limit & batch, throttle, prioritise \\
+Freshness & summary available immediately & seconds to minutes behind \\
+Complexity & lowest & queue, retries, idempotency keys \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item \textbf{Steps}: the driver ``never lose a ticket'' dominates $\Rightarrow$ asynchrony is \emph{necessary} $\Rightarrow$ async job. A different driver (an agent must route the ticket instantly using the summary) could flip it.
+  \item Same shape as \emph{Hard Parts} Table 15-3 (sync versus async credit approval): reduce it to one bottom-line question for the product owner.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: answer as an ADR}
+\begin{lstlisting}
+# ADR-007: Ticket summaries are generated asynchronously
+Status: Accepted (2026-12-11)
+Context: Ticket creation must not fail when the LLM provider is down.
+  Options: (a) synchronous call in POST /tickets, (b) job on a queue.
+  Drivers: availability of ticket creation > summary freshness.
+Decision: (b). POST /tickets enqueues SummariseTicket(ticketId) and
+  returns. The worker is idempotent on ticketId and retries with backoff.
+Consequences: + no LLM latency or outage on the write path;
+  + batching and rate limits possible; - summaries lag by seconds;
+  - queue, retries and dead-letter handling to operate.
+Compliance: fitness function fails the build if Tickets.Api references
+  the LLM client assembly; dashboard alert on queue age > 5 min.
+Notes: supersedes nothing; revisit if routing needs summaries inline.
+\end{lstlisting}
+\small
+\textbf{Interpretation.} The analysis, not the conclusion, is the valuable part: the Notes line names the new driver that would supersede this ADR. The queue-age threshold is a design choice to tune, not a measured fact.
+\end{frame}
+
+% ===============================================================
+\section{Code}
+\begin{frame}[fragile]{Code 1 (Python): the routing rule with a self-check}
+\begin{lstlisting}[language=Python]
+def route(task_kind: str, results: dict[str, dict[str, float]], floor: float = 0.9) -> str:
+    """results[c] = {"pass_rate": .., "cost_per_task": ..} on task_kind's eval."""
+    ok = {c: r for c, r in results.items() if r["pass_rate"] >= floor}
+    return min(ok, key=lambda c: ok[c]["cost_per_task"]) if ok else "escalate-to-human"
+
+small = {"S-low": {"pass_rate": 0.86, "cost_per_task": 0.04},
+         "M-medium": {"pass_rate": 0.94, "cost_per_task": 0.21},
+         "L-high": {"pass_rate": 0.96, "cost_per_task": 0.90}}
+assert route("small-fix", small, 0.90) == "M-medium"
+assert route("small-fix", small, 0.95) == "L-high"
+assert route("small-fix", small, 0.97) == "escalate-to-human"
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item The \texttt{ok} line builds $F(\tau)$; the \texttt{return} line is the $\arg\min$ with the empty-set fallback (Proposition 2).
+  \item \textbf{Verify}: the asserts pin each branch, including escalation (they pass: \texttt{c14\_route\_check.py}). \texttt{python route.py} (Lista L14 check) printed the picks of Worked example 2 when re-run for this deck.
+  \item \emph{Escalate} is a real outcome, not an error: the task goes to a person.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2 (Python): route on a lower confidence bound}
+\begin{lstlisting}[language=Python]
+from math import sqrt
+
+def wilson_low(p: float, n: int, z: float = 1.96) -> float:
+    """Lower end of the Wilson score interval for a pass rate p measured on n tasks."""
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    return centre - z * sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+
+def route_safe(results, n, floor=0.9):
+    ok = {c: r for c, r in results.items() if wilson_low(r["pass_rate"], n) >= floor}
+    return min(ok, key=lambda c: ok[c]["cost_per_task"]) if ok else "escalate-to-human"
+\end{lstlisting}
+\small
+Output of \texttt{c14\_calc.py} on the Q9 data, $n=50$:
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+floor on Wilson lower bound & 0.90 & 0.85 & 0.80 \\
+\midrule
+small-fix & escalate & L-high & M-medium \\
+refactor & escalate & escalate & L-high \\
+\bottomrule
+\end{tabular}
+\end{center}
+Proposition 2(ii) in action: the honest rule is stricter. The fix is a bigger eval, not a lower floor.
+\end{frame}
+
+\begin{frame}[fragile]{Code 3 (Python): the ADR-012 fitness function}
+\begin{lstlisting}[language=Python]
+PROVIDER_SDKS = {"anthropic", "openai", "google.genai", "mistralai"}
+
+def violations(files: dict[str, str]) -> list[str]:
+    out = []
+    for path, src in files.items():
+        if path.startswith("gateway/"):
+            continue
+        for node in ast.walk(ast.parse(src)):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])
+            for n in names:
+                if any(n == m or n.startswith(m + ".") for m in PROVIDER_SDKS):
+                    out.append(f"{path}:{node.lineno} {n}")
+    return out
+\end{lstlisting}
+\small
+\textbf{How to verify a fitness function}: (1) it passes on \texttt{main}; (2) it fails on a \emph{planted} violation (the sample tree has two, and the script asserts exactly those); (3) it ignores look-alikes (\texttt{import openai\_helpers} is not flagged: the match is on the whole name or a dotted prefix); (4) the exit status, not the printout, fails CI.
+\end{frame}
+
+\begin{frame}[fragile]{Code 4 (C\#): the same rule on project references}
+\begin{lstlisting}[language=CSharp]
+using System.Xml.Linq;
+string[] sdks = ["OpenAI", "Anthropic"];   // package ids of the provider SDKs in use
+var root = args.Length > 0 ? args[0] : ".";
+var bad = new List<string>();
+foreach (var proj in Directory.EnumerateFiles(root, "*.csproj", SearchOption.AllDirectories)) {
+    var rel = Path.GetRelativePath(root, proj).Replace('\\', '/');
+    if (rel.StartsWith("Gateway/")) continue;
+    foreach (var pr in XDocument.Load(proj).Descendants("PackageReference")) {
+        var id = (string?)pr.Attribute("Include") ?? "";
+        if (sdks.Any(s => id.Equals(s, StringComparison.OrdinalIgnoreCase)
+                       || id.StartsWith(s + ".", StringComparison.OrdinalIgnoreCase)))
+            bad.Add($"{rel} -> {id}"); } }
+Console.WriteLine(bad.Count == 0 ? "no violations" : string.Join("\n", bad));
+return bad.Count == 0 ? 0 : 1;
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Run with \texttt{dotnet run GatewayFitness.cs -- tree} (.NET 10 SDK) on a sample tree where \texttt{Gateway} references \texttt{Anthropic}, \texttt{Tickets} only the gateway project, \texttt{Search} \texttt{OpenAI}: observed \texttt{Search/Search.csproj -> OpenAI}, exit code 1.
+  \item Catches fully qualified uses a \texttt{using} scan misses; assumes SDK-style project files.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5 (Python): lint the ADRs themselves}
+\begin{lstlisting}[language=Python]
+REQUIRED = ("Status", "Context", "Decision", "Consequences", "Compliance")
+STATUS = re.compile(r"^Status:\s*(Proposed|Accepted|Superseded by \d+|Request for Comments)",
+                    re.M | re.I)
+
+def problems(name: str, text: str) -> list[str]:
+    out = [f"{name}: missing {s}" for s in REQUIRED if not re.search(rf"^{s}:", text, re.M)]
+    if re.search(r"^Status:", text, re.M) and not STATUS.search(text):
+        out.append(f"{name}: unknown status")
+    return out
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Enforces the capstone rule ``every ADR has a compliance line'' and FSA's status vocabulary.
+  \item \textbf{Observed} on two sample ADRs (\texttt{c14\_adrlint.py}): \texttt{0002-gateway.md: missing Compliance} and \texttt{0002-gateway.md: unknown status} (``Approved-ish''), exit 1; the well-formed one passed.
+  \item It checks form, not quality: a present but empty Compliance line passes. Reading the ADR stays a human job.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Empirical side}
+\begin{frame}{Measuring the capstone}
+\small
+\begin{tabular}{@{}p{0.28\textwidth}p{0.32\textwidth}p{0.32\textwidth}@{}}
+\toprule
+Quantity (Lab 14 table) & How it is measured & Common threat \\
+\midrule
+ADRs written (at least 3) & count \texttt{docs/adr/}; lint them & written after the fact to justify the code \\
+Mutation score & mutmut / Stryker.NET on core modules (Class 07) & equivalent mutants; excluded files \\
+Eval pass rate, 95\% bootstrap CI & resample tasks with replacement (Class 11) & small suite; tasks leaked into prompts \\
+Security findings & found / fixed / accepted with reason (Class 10) & SAST noise counted as findings \\
+CI gates on \texttt{main} & list required checks; branch protection & gate exists but is not required \\
+OSS PRs merged & link to the merged PR & closed or unreviewed PRs counted \\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+\begin{itemize}
+  \item Every number in \texttt{RESULTS.md} needs its command and its raw output next to it.
+  \item Report intervals, not single numbers, wherever there is sampling (evals, routing rates).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Did AI spend improve delivery? Testing the claim}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Estimand}: the change in delivery outcomes caused by AI use, per change type.
+\begin{itemize}
+  \item \textbf{Outcomes}: DORA metrics (lead time, deployment frequency, change failure rate, time to restore; Class 13), plus rework and cost per merged PR.
+  \item \textbf{Not outcomes}: lines generated, PRs opened, seats bought, tokens spent. These measure activity.
+  \item \textbf{Design}: compare like with like (same change types, same repos), before/after with a control, or randomize per issue as METR did.
+\end{itemize}
+\end{column}
+\begin{column}{0.47\textwidth}
+\textbf{Threats}
+\begin{itemize}
+  \item \textbf{Perception}: in the METR RCT developers took longer with AI allowed while believing they had been sped up (\texttt{rules/11\_evals.md}).
+  \item \textbf{Selection}: AI used on easier tasks first.
+  \item \textbf{Goodhart}: a metric turned into a target stops measuring (Class 13).
+  \item \textbf{Hidden costs}: review load and rework move off the author's clock.
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{1mm}
+\keyidea{CS146S F26 W10 asks \emph{Does AI Spending Translate to Faster Shipping?} Test it with your own data.}
+\end{frame}
+
+% ===============================================================
+\section{Pitfalls}
+\begin{frame}{Pitfalls 1: decisions}
+\begin{itemize}
+  \item \textbf{The agent chose by default}: its first draft runs, so its architecture ships. Ask: which decisions did I make, and which did the agent make without asking?
+  \item \textbf{ADRs written after the fact} to justify what the agent built. Symptom: no rejected alternative in Context.
+  \item \textbf{Rules in prompts with no fitness function behind them}: the next session, or the next agent, ignores them.
+  \item \textbf{Two systems of record}: the decision in a chat transcript and a different one in the ADR.
+  \item \textbf{Self-approving a Proposed ADR}: cost, cross-team impact or security means someone else approves.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 2: trade-off analysis}
+\begin{itemize}
+  \item \textbf{Invented scores that look precise}: ``microservices 7.4, monolith 6.9''. The weights decided, and nobody chose them (Proposition 1).
+  \item \textbf{Non-MECE options}: comparing a queue with an ESB, or omitting the obvious third option.
+  \item \textbf{Out-of-context trap}: a generic ``service versus library'' table that ignores the one factor that dominates here.
+  \item \textbf{Overwhelming evidence}: twenty slides for a product owner instead of one bottom-line question.
+  \item \textbf{Evangelism, human or generated}: a fluent answer with no downside listed is a red flag.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 3: the AI-native team and the capstone}
+\begin{itemize}
+  \item \textbf{Routing without evals}: a gateway that routes ``by feel'', or on point estimates from 50 tasks (Worked example 2).
+  \item \textbf{Cost per call instead of cost per outcome}: cheap models that fail often are expensive once review time counts.
+  \item \textbf{Capstone scope too large} to test, evaluate and secure in the time. Cut features, not checks.
+  \item \textbf{A demo, not a system}: no evals, no CI gates, no threat model.
+  \item \textbf{OSS slop}: an unasked-for, unexplained, untested PR. Read CONTRIBUTING and the AI policy; disclose agent use where asked. A closed or unreviewed PR does not count.
+  \item \textbf{A handbook of impressions}: every claim needs a transcript link or a number from \texttt{RESULTS.md}.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{In-class exercises}
+\begin{frame}{Exercise 1: Covering Your Assets (Lista L14, Q4)}
+\src{Richards and Ford, \emph{Fundamentals of Software Architecture}, 1st ed.\ (2020), Appendix ``Self-Assessment Questions'', Chapter 19, Question 1, printed p.~380 [PDF p.~400]; no answer in the book.}
+\vspace{3mm}
+
+\textbf{What is the covering your assets anti-pattern?}
+\vspace{3mm}
+
+Also: (i) what are FSA's two remedies? (ii) What is the agent-era version of it, and which anti-pattern does it lead to next?
+\vspace{3mm}
+
+\small Take two minutes; the answer is on the next slide.
+\end{frame}
+
+\begin{frame}{Exercise 1: answer}
+\small
+\begin{itemize}
+  \item \textbf{Definition} (FSA p.~282): it ``occurs when an architect avoids or defers making an architecture decision out of fear of making the wrong choice.''
+  \item \textbf{Remedy 1}: decide at the \emph{last responsible moment}: enough information to justify and validate the decision, but before the delay holds up the teams or becomes Analysis Paralysis.
+  \item \textbf{Remedy 2}: collaborate continually with the teams that implement it, so a decision that does not work in practice is noticed and adjusted quickly (the book's replicated-cache example: some services would need more in-process memory than was available).
+  \item \textbf{Agent version}: ``let the agent decide''. No one makes the call, the first draft that runs becomes the architecture, and no reason is recorded --- which produces the next anti-pattern, \textbf{Groundhog Day}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 2: when must an ADR stay Proposed? (Lista L14, Q6)}
+\src{FSA, Appendix, Chapter 19, Question 7, printed p.~380 [PDF p.~400]; no answer in the book.}
+\vspace{2mm}
+
+\textbf{What are three basic criteria in which you would mark the status of an ADR as Proposed?} Then classify: (a) adopting the LLM gateway of Worked example 3; (b) switching one service's summary model inside an already approved budget.
+\pause
+\vspace{2mm}
+
+\small
+\begin{itemize}
+  \item \textbf{Criteria} (FSA pp.~287--288): \emph{cost} above an agreed limit (licences, hardware, effort as hours $\times$ FTE rate); \emph{cross-team impact}; \emph{security} implications. Any one means the architect cannot self-approve: a lead architect or review board approves.
+  \item (a) Meets all three: recurring cost, every team's call path, keys and logs concentrated $\Rightarrow$ \textbf{Proposed}.
+  \item (b) None, if the budget and data handling do not change $\Rightarrow$ the architect may set \textbf{Accepted}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 3: how much control? (FSA ch 22, Table 22-1)}
+\small
+Score FSA's scenario 1: each factor is $+20$ (toward control freak) or $-20$ (toward armchair).
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Factor & Value & Rating? \\
+\midrule
+Team familiarity & new team members & \\
+Team size & small (4 members) & \\
+Overall experience & all experienced & \\
+Project complexity & relatively simple & \\
+Project duration & 2 months & \\
+\midrule
+Accumulated score & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+Then: if this team works with coding agents, what does the score suggest about how tight the rule pack and ADR set should be?
+\end{frame}
+
+\begin{frame}{Exercise 3: answer}
+\small
+\begin{center}
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Factor & Value & Rating & Personality \\
+\midrule
+Team familiarity & new team members & $+20$ & control freak \\
+Team size & small (4 members) & $-20$ & armchair \\
+Overall experience & all experienced & $-20$ & armchair \\
+Project complexity & relatively simple & $-20$ & armchair \\
+Project duration & 2 months & $-20$ & armchair \\
+\midrule
+Accumulated score & & $-60$ & armchair \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item $+20-20-20-20-20=-60$ (FSA Table 22-1, p.~333): act as a facilitator, ``largely hands-off''.
+  \item Agent reading (an analogy, not FSA's claim): a few high-value ADRs with fitness functions, not a long rule pack. Re-score when team, scope or duration change; FSA itself says the scale ``is not exact''.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 4: what pushes toward distribution? (Lista L14, Q2)}
+\src{FSA, Appendix, Chapter 18, Question 4, printed p.~379 [PDF p.~399]; no answer in the book.}
+\vspace{2mm}
+
+\textbf{What factor leads an architect toward a distributed architecture?} Apply it to a ticketing system whose intake needs high availability and elasticity, while monthly reporting needs neither.
+\pause
+\vspace{2mm}
+
+\small
+\begin{itemize}
+  \item \textbf{Answer}: different parts of the system needing \emph{different} architecture characteristics, i.e.\ more than one architecture quantum (FSA p.~270). One set points to a monolith, though ``other factors may drive an architect toward a distributed architecture''.
+  \item \textbf{Application}: intake and reporting have two sets $\Rightarrow$ two quanta $\Rightarrow$ distribution is justified. A uniform internal tool stays a modular monolith, which is also simpler for agents to change and test end to end.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Capstone}
+\begin{frame}{Capstone brief}
+\small
+Modelled on CS146S grading. Three parts:
+\begin{enumerate}
+  \item \textbf{Project (50\%)}: a non-trivial system built end to end with agents (Python or C\#): a written spec (Class 02); at least three ADRs; tests audited for weak assertions, mutation score reported (Class 07); an eval suite with error bars for any LLM feature (Class 11); CI gates for agent PRs (Class 13); a threat model and SAST in CI (Class 10).
+  \item \textbf{Open-source contribution (30\%)}: one merged PR to a project you do not own, made with agent help, following its contribution rules and disclosing AI use where asked. Keep the transcript.
+  \item \textbf{Handbook chapter (15\% here, folded into labs)}: a Brown CSCI 2953A-style chapter on the workflows and failure modes you observed, from your transcripts and the 300-word reflections written without AI.
+\end{enumerate}
+\vspace{1mm}
+CS146S Fall 2026 weights: final project 50\%, open-source contributions 30\%, weekly assignments 15\%, participation 5\%. Self-study adaptation (\texttt{rules/14}): labs 01--13 stand in for the weekly assignments (15\%); transcripts and journal for participation (5\%).
+\end{frame}
+
+\begin{frame}{Capstone deliverables and checks}
+\small
+\begin{tabular}{@{}p{0.25\textwidth}p{0.68\textwidth}@{}}
+\toprule
+Deliverable & Check (measurable) \\
+\midrule
+\texttt{SPEC.md} + 3 or more ADRs & two or more components, one external dependency; each ADR has context, decision, consequences, rejected alternatives, a compliance line; one or more enforced by a fitness function \\
+Tests & suite green in CI; mutation score reported (Class 07) \\
+Eval suite (LLM feature) & pass rate with 95\% bootstrap CI (Class 11) \\
+CI pipeline & tests, lint, SAST, evals as required checks on \texttt{main} (Class 13) \\
+Security review & threat model; findings found / fixed / accepted with justification (Class 10) \\
+OSS contribution & link to the merged PR; transcript; review-thread summary \\
+\texttt{HANDBOOK.md} & 2{,}000--4{,}000 words; evidence: transcript links, numbers from \texttt{RESULTS.md} \\
+\bottomrule
+\end{tabular}
+\vspace{1mm}
+
+Folder \texttt{Labs/lab-14-architecture-capstone/}: \texttt{PROJECT.md}, \texttt{SPEC.md}, \texttt{docs/adr/}, \texttt{HANDBOOK.md}, \texttt{RESULTS.md}, \texttt{transcript/}, \texttt{REFLECTION.md} (300 words, without AI).
+\end{frame}
+
+\begin{frame}{Capstone timeline (a suggested 4-week plan)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, x=3.2cm]
+  \draw[thick, -Stealth] (0,0) -- (4.2,0);
+  \foreach \i in {0,...,4} \draw (\i,0.1) -- (\i,-0.1);
+  \foreach \i/\t in {0.5/{Week 1\\proposal, spec,\\ADR-001..003,\\pick OSS issue},
+                     1.5/{Week 2\\walking skeleton,\\CI gates, first\\evals},
+                     2.5/{Week 3\\features, security\\review, OSS PR\\submitted},
+                     3.5/{Week 4\\eval report with CIs,\\handbook chapter,\\final defence}} {
+    \node[align=center, anchor=north] at (\i,-0.25) {\t};
+  }
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The lab says ``plan for several weeks''; stretch the plan as needed, but keep the order.
+  \item Start the OSS contribution in week 1: maintainers' response time is outside your control.
+  \item Gates before features: CI, evals and fitness functions exist before the agent writes most of the code, so every agent PR has to meet them.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Wrap-up}
+\begin{frame}{Lab brief}
+\labbox{\footnotesize\textbf{Lab 14 --- Capstone: an agent-built project, an OSS contribution, a handbook chapter} (\texttt{Labs/lab-14-architecture-capstone/}; Python or C\#)
+\begin{enumerate}
+  \item Write \texttt{SPEC.md} (Lab 02 format): at least two components and one external dependency.
+  \item Record at least 3 ADRs (\texttt{docs/adr/NNNN-title.md}), each with the trade-off an agent could not make for you.
+  \item Build it with agents, using your best Lab 06 workflow.
+  \item Audit the tests (mutation score); evals for any LLM feature; CI gates; a security review with threat model (\texttt{/secreview} or the security-reviewer agent as second reader).
+  \item Get one OSS PR merged (read CONTRIBUTING and the AI policy first); write \texttt{HANDBOOK.md}.
+\end{enumerate}
+\textbf{Measurable output}: ADR count, mutation score, eval pass rate with 95\% bootstrap CI, security findings found/fixed/accepted, required CI gates, 1 merged OSS PR.\\
+\textbf{Standing rules}: commit transcripts; \texttt{REFLECTION.md} without AI; the agent's tests pass your review before its code does.}
+\end{frame}
+
+\begin{frame}{Readings}
+\footnotesize
+\textbf{Books}
+\begin{itemize}
+  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 2, 18, 19, 22}{decisions, teams}
+  \reading{Ford et al., \emph{Software Architecture: The Hard Parts}, ch 1, 15}{trade-off analysis}
+  \reading{Forsgren, Humble \& Kim, \emph{Accelerate}, ch 7--11}{practices, leaders}
+  \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 8 \S41, \S46}{teams, pride}
+  \reading{Russell \& Norvig, \emph{AIMA} 3rd ed., ch 26--27}{AI and society}
+  \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems}, ch 11}{outlook}
+\end{itemize}
+\textbf{Web}
+\begin{itemize}\scriptsize
+  \item CS146S (Fall 2026 week 10) --- \url{https://themodernsoftware.dev}
+  \item SlopCodeBench --- \url{https://scbench.ai}
+  \item \emph{Does AI Spending Translate to Faster Shipping?} --- \url{https://substack.com/home/post/p-221357696}
+  \item DORA 2025 report --- \url{https://dora.dev/research/2025/dora-report/}
+  \item Brown CSCI 2953A topic list --- \url{https://cs.brown.edu/courses/csci2953a/}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Self-check questions}
+\small
+\begin{enumerate}
+  \item Which decisions in your capstone did you make, and which did the agent make without asking?
+  \item What goes in each section of an ADR, and why does an ADR help an agent?
+  \item Walk through the \emph{Hard Parts} ch 15 trade-off method for one decision in your project.
+  \item Name FSA's architecture-decision anti-patterns and how each shows up with agents.
+  \item Why does a weighted score table not settle a trade-off (Proposition 1)?
+  \item What would an LLM gateway give your team, and what must still be measured to route models?
+  \item Why is routing on a lower confidence bound stricter than on the point estimate (Proposition 2)?
+  \item How would you show that AI spend improved delivery rather than activity?
+  \item What does ``sign your work'' (PP \S46) require when most lines were generated?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Summary}
+\small
+\begin{itemize}
+  \item Architecture is trade-off analysis under context the agent does not have. With no dominant option, the drivers decide (Proposition 1): agents analyse, you decide.
+  \item Count quanta, decide where data lives, default to synchronous; run the \emph{Hard Parts} method qualitatively, with MECE options and a bottom line.
+  \item Record decisions as ADRs with compliance lines, keep them where agents read them, and enforce them with fitness functions in CI.
+  \item AI-native teams add gateways, routing, MCP portals and shared context; route on evals with error bars and count cost per outcome (Proposition 2).
+  \item Effective teams: right-sized boundaries, checklists turned into hooks, peer review over approval boards --- and someone signs every merge.
+\end{itemize}
+\keyidea{Agents make code cheap. Specification, verification and judgment remain scarce --- that is what this course trained.}
 \end{frame}
 
 \begin{frame}{The course in one loop}
@@ -251,122 +1393,23 @@ Notes: supersedes nothing; revisit if routing needs summaries inline.
 \small Each capstone feature goes once around this loop; the numbers are the classes that taught each step.
 \end{frame}
 
-\section{Capstone}
-\begin{frame}{Capstone brief}
-\small
-Modelled on CS146S grading and Brown's teaching method. Three parts:
-\begin{enumerate}
-  \item \textbf{Build a non-trivial project end to end with agents}: spec, ADRs, tests, evals, CI gates and a security review. Python or C\#, or both.
-  \item \textbf{Get one merged open-source contribution} made with agent help. (CS146S Fall 2026 gives open-source contributions 30\% of the grade.)
-  \item \textbf{Write a ``handbook chapter''} (Brown CSCI 2953A's term) on the workflows and failure modes you saw, drawn from your transcripts and journals.
-\end{enumerate}
-\vspace{1mm}
-Standing rules, as in every lab: commit agent transcripts; write reflections without AI help; the agent's tests pass review before its code does; you can defend every line.
-\end{frame}
-
-\begin{frame}{Capstone deliverables and checks}
-\small
-\begin{tabular}{@{}p{0.27\textwidth}p{0.66\textwidth}@{}}
-\toprule
-Deliverable & Check (measurable) \\
-\midrule
-Spec + 3 or more ADRs & every ADR has a compliance line; at least one enforced by a fitness function \\
-Tests & suite green in CI; mutation score on core modules reported (Class 07) \\
-Eval suite & 20+ tasks or cases; pass rates with 95\% CIs; cost per run (Class 11) \\
-CI pipeline & tests, lint, SAST, evals as required checks; branch protection on (Class 13) \\
-Security review & threat model with the lethal-trifecta analysis; mitigations tested (Class 10) \\
-OSS contribution & link to the merged PR; transcript; what the maintainers changed \\
-Handbook chapter & 3{,}000--5{,}000 words; at least 5 failure modes with transcript evidence \\
-\bottomrule
-\end{tabular}
-\vspace{1mm}
-
-Suggested weights, adapted from CS146S Fall 2026 (project 50\%, open-source contributions 30\%, weekly assignments 15\%, participation 5\%): project 50\%, OSS contribution 30\%, handbook chapter 20\%.
-\end{frame}
-
-\begin{frame}{Capstone timeline (4 weeks, self-paced)}
+\begin{frame}{What comes next: the capstone and its defence}
 \begin{center}
-\begin{tikzpicture}[font=\footnotesize, x=3.4cm]
-  \draw[thick, -Stealth] (0,0) -- (4.2,0);
-  \foreach \i in {0,...,4} \draw (\i,0.1) -- (\i,-0.1);
-  \foreach \i/\t in {0.5/{Week 1\\proposal, spec,\\ADR-001..003,\\pick OSS issue},
-                     1.5/{Week 2\\walking skeleton,\\CI gates, first\\evals},
-                     2.5/{Week 3\\features, security\\review, OSS PR\\submitted},
-                     3.5/{Week 4\\eval report with CIs,\\handbook chapter,\\final defence}} {
-    \node[align=center, anchor=north] at (\i,-0.25) {\t};
-  }
+\begin{tikzpicture}[node distance=7mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (c) {Class 14\\architecture, team};
+  \node[box, fill=accent!15, right=of c] (p) {\textbf{Capstone}\\project, OSS PR,\\handbook chapter};
+  \node[box, fill=yellow!20, right=of p] (d) {\textbf{Defence}\\as a code review};
+  \draw[-Stealth, thick] (c) -- (p);
+  \draw[-Stealth, thick] (p) -- (d);
 \end{tikzpicture}
 \end{center}
 \small
 \begin{itemize}
-  \item Start the OSS contribution in week 1: maintainers' review time is outside your control.
-  \item Final defence (Brown-style): walk a reviewer through one PR, line by line, and through one ADR's trade-offs.
+  \item There is no Class 15. What follows is the capstone (\texttt{Labs/lab-14-architecture-capstone/}), graded with the \texttt{rules/00\_estilo\_avaliacao.md} rubrics, by yourself or by a reviewer agent whose grade you then audit.
+  \item \textbf{Defence} (Brown CSCI 1970KF style): present the project as in a code review and explain any line or file the reviewer points at, \emph{without the agent}; walk through one ADR's trade-offs.
+  \item \textbf{Exam-style practice}: Lista L14 (Q1--Q10) and the self-check questions of every class; the Brown CSCI 2953A topic list as a final self-check.
 \end{itemize}
-\end{frame}
-
-\begin{frame}{Pitfalls}
-\begin{itemize}
-  \item Asking an agent ``which architecture is best'' without your drivers.
-  \item ADRs written after the fact to justify what the agent already built.
-  \item Rules in prompts with no fitness function behind them.
-  \item A capstone that is a demo: no evals, no CI gates, no threat model.
-  \item An OSS PR that is AI slop: unasked-for, unexplained, untested. Read the project's contribution guide; disclose AI use if the project asks.
-  \item A handbook chapter of impressions instead of transcript evidence.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Lab brief}
-\labbox{\textbf{Lab 14 --- Architecture and capstone} (\texttt{Labs/lab-14-architecture-capstone/})
-\begin{enumerate}
-  \item Write a trade-off analysis (Hard Parts ch 15 method) for one real decision in your capstone, and record it as ADR-001 with a compliance line.
-  \item Implement the ADR's compliance check as a fitness function in CI.
-  \item Ask an agent to argue for the rejected option; record whether it changed your view and why.
-  \item Then run the capstone (previous slides).
-\end{enumerate}
-\textbf{Measurable output}: ADR merged; fitness function fails on a planted violation and passes on main; capstone checks table complete.\\
-\textbf{Deliverables}: ADRs, fitness function, capstone repository, OSS PR link, handbook chapter.}
-\end{frame}
-
-\begin{frame}{Readings}
-\footnotesize
-\textbf{Books}
-\begin{itemize}
-  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 2, 18, 19, 22}{thinking, style, ADRs, teams}
-  \reading{Ford et al., \emph{Software Architecture: The Hard Parts}, ch 1, ch 15}{no best practices; trade-off analysis}
-  \reading{Forsgren, Humble \& Kim, \emph{Accelerate}, ch 7--11}{management, product, culture}
-  \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 8 \S41, \S46}{teams, pride}
-  \reading{Russell \& Norvig, \emph{AIMA} 3rd ed., ch 26--27; Biswas \& Talukdar, ch 11}{AI: present and future}
-\end{itemize}
-\textbf{Web}
-\begin{itemize}\scriptsize
-  \item CS146S (Fall 2026 week 10 readings) --- \url{https://themodernsoftware.dev}
-  \item SlopCodeBench --- \url{https://scbench.ai}
-  \item DORA 2025 report --- \url{https://dora.dev/research/2025/dora-report/}
-  \item Brown CSCI 2953A topic list --- \url{https://cs.brown.edu/courses/csci2953a/}
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Self-check questions}
-\begin{enumerate}
-  \item State the two laws of software architecture from FoSA and give an AI-related example of each.
-  \item What is the ``out-of-context'' trap, and why are agents prone to it?
-  \item Redo the sync-vs-async trade-off for a driver of ``summary must exist before routing''.
-  \item Name the ADR sections. Which one turns a decision into something CI can check?
-  \item Which three ADR anti-patterns does FoSA ch 19 name, and how does an ADR log prevent each?
-  \item List three platform pieces of an AI-native team and the problem each solves.
-  \item Which parts of your own work would you never delegate to an agent? Why?
-\end{enumerate}
-\end{frame}
-
-\begin{frame}{Summary}
-\begin{itemize}
-  \item Architecture is trade-off analysis under context the agent does not have; agents are analysts, you decide.
-  \item Pick the few characteristics that matter; aim for the least worst architecture.
-  \item Run the Hard Parts trade-off method; record decisions as ADRs with compliance checks; enforce them with fitness functions.
-  \item AI-native teams add gateways, routing, cost tracking and shared context --- on top of good delivery practice.
-  \item The capstone proves the whole loop: spec, build, verify, secure, evaluate, ship, measure, and defend.
-\end{itemize}
-\keyidea{Agents make code cheap. Specification, verification and judgement are what remain scarce --- that is what this course trained.}
+\keyidea{Before you start: open the OSS issue today, and write ADR-001 before the agent writes any code.}
 \end{frame}
 
 \end{document}

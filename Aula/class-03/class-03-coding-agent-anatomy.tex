@@ -5,17 +5,49 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+\newcommand{\Tools}{\mathcal{T}}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: one model, two outcomes
+      \item Formal setup: agent, environment, state, protocol, tools, budgets
+      \item The loop as a state machine
+      \item Harness, model and environment
+      \item The tool surface: read, search, edit, bash
+      \item Context assembly per turn
+      \item Permissions and sandboxing
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{7}
+      \item Stopping conditions and budgets
+      \item Subagents as context isolation
+      \item Four worked examples (list L03, AIMA)
+      \item Code: a minimal agent in Python and C\#
+      \item Empirical side: measuring an agent
+      \item Pitfalls, in-class exercises
+      \item Lab 03, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
+\end{frame}
+
 \begin{frame}{Where this sits}
   \begin{itemize}
-    \item \textbf{Previous:} Class 02 --- prompts and specs: what goes into the context.
+    \item \textbf{Previous:} Class 02 --- prompts and specs: what goes \emph{into} the context and
+      what ``done'' means.
     \item \textbf{This class:} the program around the model. The agent loop, the core tool set,
-      the system prompt, the agent--computer interface, and the controls that stop it.
+      the context it rebuilds every turn, the permissions and budgets that stop it, and subagents.
     \item \textbf{Next:} Class 04 --- Tool use and the Model Context Protocol (designing and
       serving tools properly).
     \item \textbf{Model course:} Stanford CS146S Fall 2026 week 1 (``build Claude Code in 200
@@ -27,40 +59,232 @@
 \end{frame}
 
 \begin{frame}{Learning goals}
+  By the end of this class you can:
   \begin{enumerate}
-    \item Draw the agent loop and name each message type that crosses it.
+    \item Draw the agent loop as a state machine and name each message type that crosses it.
+    \item Say, for every decision in a run, whether the model or the harness makes it.
     \item Justify the core tools (read, list/search, edit, bash) and the design of each.
-    \item Implement a minimal coding agent with a step limit and a confirm-before-bash gate.
-    \item Explain what a production system prompt contains.
-    \item Apply agent--computer interface (ACI) principles from SWE-agent.
-    \item Choose between a fixed workflow and an autonomous agent for a task.
+    \item Predict how context and cost grow with turns, and bound them with budgets.
+    \item Implement a minimal coding agent with a step limit, truncation, path checks and a
+      confirm-before-bash gate; explain permissions, sandboxes and subagents.
+    \item Choose between a fixed workflow and an autonomous agent, and measure an agent on a task
+      set.
   \end{enumerate}
 \end{frame}
 
-\begin{frame}{Workflows vs agents}
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
+
+\begin{frame}{Motivation: one model, two outcomes}
   \begin{columns}[T]
     \column{0.5\textwidth}
-    \textbf{Workflow}: LLM calls orchestrated by \emph{your} code along predefined paths.
+    \textbf{Chat}: you paste a failing test and ask for a fix.
     \begin{itemize}\small
-      \item prompt chaining, routing, parallelization,
-      \item orchestrator--workers, evaluator--optimizer.
-      \item Predictable, cheap, testable.
+      \item The model sees only what you pasted.
+      \item It proposes a patch it has never run.
+      \item You copy it, run the tests, paste the error back.
+      \item \emph{You} are the loop, the tools and the guardrails.
     \end{itemize}
     \column{0.5\textwidth}
-    \textbf{Agent}: the \emph{model} decides the next step and the tool, in a loop, using
-    feedback from the environment.
+    \textbf{Agent}: the same model inside a harness.
     \begin{itemize}\small
-      \item Open-ended tasks where steps cannot be fixed in advance.
-      \item Higher cost and latency; errors compound.
-      \item Needs sandboxing and stopping conditions.
+      \item It asks to read the test and the code it calls.
+      \item It edits one function and runs the suite.
+      \item It reads the failure and tries again.
+      \item The harness runs each step, checks permissions and stops the run.
     \end{itemize}
   \end{columns}
   \vspace{0.3cm}
-  {\small Taxonomy from Anthropic, \emph{Building effective agents}: start with the simplest
-  thing that works and add autonomy only when it measurably helps.}
-  \pitfall{``Agentic'' is not a quality. A three-step lint--fix--test pipeline is a workflow and
-  should be written as one.}
+  {\small The weights are identical. What changed is the program around them: a loop that feeds
+  tool results back, a tool surface that reaches the repository, and limits on both. That
+  program is today's subject.}
 \end{frame}
+
+\begin{frame}[fragile]{A concrete incident (list L03, Question 11)}
+  \noindent{\small An agent with a bash tool and no other tools was asked to fix a failing test. Its
+  transcript, abridged:}
+\begin{lstlisting}
+[1] bash: cat src/billing.py            -> 3,900 lines printed
+[2] bash: pytest                        -> 1,214 lines; 1 failed: test_vat_rounding
+[3] bash: sed -i 's/round(x, 2)/round(x + 0.005, 2)/' src/billing.py   -> exit 0
+[4] bash: pytest                        -> 1,214 lines; 3 failed
+[5] bash: pytest                        -> 1,214 lines; 3 failed
+[6] bash: git checkout -- tests/        -> exit 0
+[7] assistant: "I have fixed the VAT rounding issue. All good."
+\end{lstlisting}
+  \textbf{Question for today:} which layer of the agent let each line happen --- tool surface,
+  context, permissions, stopping rule or verification --- and which control would have caught
+  it? Worked example 3 answers it line by line.
+  \pitfall{``The model was careless'' is not a diagnosis. Every line above is also a harness
+  design decision.}
+\end{frame}
+
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: agent, agent function, agent program}
+  \begin{itemize}
+    \item An \textbf{agent} perceives its environment through \emph{sensors} and acts on it
+      through \emph{actuators} (Russell \& Norvig, AIMA \S2.1, p.~34).
+    \item The \textbf{agent function} maps every percept \emph{sequence} to an action:
+      \[
+        f:\ \mathcal{O}^* \to \mathcal{A},\qquad (o_1,\dots,o_t)\mapsto a_t .
+      \]
+    \item The \textbf{agent program} is the code that implements $f$ on a machine; it receives
+      the current percept and must store history itself (AIMA \S2.4, p.~46).
+    \item \textbf{LLM coding agent:} the agent program is \emph{harness loop + model call}; the
+      model is stateless, so the history lives in the message list the harness keeps
+      (list L03, Questions 1 and 3).
+  \end{itemize}
+  \keyidea{Sampling makes the LLM agent's ``function'' a distribution over actions, not a
+  deterministic map (list L03, Question 3c). Judge it by rates, not single runs.}
+\end{frame}
+
+\begin{frame}{Definition 2: the task environment (PEAS) of a coding agent}
+  \small
+  Issue: ``\texttt{test\_parse\_dates} fails on leap days'' (list L03, Question 4; AIMA \S2.3,
+  pp.~40--46).
+  \begin{itemize}
+    \item \textbf{P}erformance: the failing test passes, the rest of the suite stays green, the
+      diff is small and accepted in review, within a step and cost budget.
+    \item \textbf{E}nvironment: repository, interpreter and test runner, shell, possibly network.
+    \item \textbf{A}ctuators: \texttt{edit}, \texttt{write}, \texttt{bash}, the final message.
+    \item \textbf{S}ensors: tool results --- file contents, search hits, test output, exit codes.
+  \end{itemize}
+  \textbf{Properties:} partially observable (it sees only what it reads), stochastic from its
+  view (flaky tests, its own sampling), sequential, static while it works, discrete, known rules
+  but an unknown codebase.
+  \keyidea{Partial observability is why an agent needs a \emph{read} tool before it edits; a
+  stochastic, sequential world is why it must check after acting.}
+\end{frame}
+
+\begin{frame}{Definition 3: the agent as a state machine}
+  \begin{itemize}
+    \item \textbf{Context (state)} at model call $t$: the ordered list
+      $C_t=(\text{tools},\ \text{system},\ m_1,\dots,m_{k_t})$ the harness sends.
+    \item \textbf{Policy:} the model, $a_t\sim\pi(\cdot\mid C_t)$. An \textbf{action} $a_t$ is
+      one assistant message: text, plus zero or more tool calls $u_{t,1},\dots,u_{t,j}$.
+    \item \textbf{Observation:} $o_t=(r_{t,1},\dots,r_{t,j})$, one result per call, produced by
+      the \emph{harness} executing (or refusing) each call.
+    \item \textbf{Transition} (harness, deterministic given $o_t$):
+      \[
+        C_{t+1}=C_t\ \Vert\ a_t\ \Vert\ o_t \qquad(\Vert = \text{append}).
+      \]
+    \item \textbf{Counters:} steps $t$, tokens used, repeats per call; checked against budgets.
+  \end{itemize}
+  \keyidea{Only $\pi$ is learned. The context, the transition, the execution and the stopping
+  rule are ordinary code that you write and can test.}
+\end{frame}
+
+\begin{frame}{Definition 4: the message protocol as a contract}
+  \begin{itemize}
+    \item An assistant message $a_t$ may contain blocks of type \texttt{text} and
+      \texttt{tool\_use}; each \texttt{tool\_use} has an \texttt{id}, a tool \texttt{name} and
+      an \texttt{input} object.
+    \item The response carries a \texttt{stop\_reason}: \texttt{tool\_use}, \texttt{end\_turn},
+      \texttt{max\_tokens}, \texttt{refusal}, \dots
+    \item \textbf{Contract.} If $a_t$ has tool calls with ids $\{u_1,\dots,u_j\}$, the next
+      message is a single user message whose \texttt{tool\_result} blocks carry exactly those
+      ids, one each.
+    \item A failed call is still answered: its \texttt{tool\_result} has
+      \texttt{"is\_error": true} and a message the model can act on.
+  \end{itemize}
+  \pitfall{Breaking the contract (a missing result, results split over several messages) is
+  not a soft error: the API rejects a follow-up whose tool calls lack results, and split
+  results teach the model to stop calling tools in parallel.}
+\end{frame}
+
+\begin{frame}{Definition 5: tools, tool surface, permission predicate}
+  \begin{itemize}
+    \item A \textbf{tool} is a triple (name, description, input schema) that the model reads,
+      plus an implementation $h$ that only the harness runs:
+      $h:\ \text{input}\to\text{result string}$.
+    \item The \textbf{tool surface} $\Tools$ is the set of tools sent in the request. A call to
+      a tool not in $\Tools$ cannot be executed.
+    \item Each tool has an \textbf{effect set} $\mathrm{Eff}(h)$: what it can change in the
+      environment (nothing for \texttt{read}; files for \texttt{edit}; anything the user can do
+      for \texttt{bash}).
+    \item A \textbf{permission predicate} $\mathrm{allow}(\text{name},\text{input})\in
+      \{\text{yes},\text{no},\text{ask}\}$ is evaluated by the harness before $h$ runs.
+  \end{itemize}
+  \keyidea{The model selects a tool and fills its arguments from the name, description and
+  schema alone (Biswas \& Talukdar ch.~3, ch.~5). Those three strings are an interface.}
+\end{frame}
+
+\begin{frame}{Definition 6: budgets and terminal states}
+  \begin{itemize}
+    \item A run ends in exactly one \textbf{terminal state}:
+      \begin{itemize}\small
+        \item \textbf{done}: \texttt{stop\_reason} $=$ \texttt{end\_turn} (the model chose to stop);
+        \item \textbf{cut}: \texttt{max\_tokens} or \texttt{refusal} (the reply is incomplete or
+          declined);
+        \item \textbf{stopped}: a harness budget is exhausted --- steps $K$, tokens $B$, cost,
+          wall-clock, repeated identical call --- or a human interrupts.
+      \end{itemize}
+    \item A \textbf{budget} is a counter the harness checks after every transition; the model
+      need not know about it.
+    \item The harness returns \emph{why} the run ended (list L03, Question 9: each stop returns
+      a status string).
+  \end{itemize}
+  \pitfall{``done'' is not ``solved''. Success is decided by the performance measure (tests),
+  run by the harness after the loop, never by the model's final text.}
+\end{frame}
+
+\begin{frame}{Notation used in this deck}
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Symbol & Meaning & Set by \\
+    \midrule
+    $C_t$, $n_t=|C_t|$ & context at model call $t$, its size in tokens & harness \\
+    $a_t$, $o_t$ & action (assistant message), observation (tool results) & model, harness \\
+    $\pi$ & policy: the model & training \\
+    $\Tools$, $h$ & tool surface, a tool implementation & harness \\
+    $\mathrm{Eff}(h)$ & effects a tool can have on the environment & tool design \\
+    $n_0$ & standing context: tools + system + memory + task & harness \\
+    $\Delta$ & tokens appended per turn ($a_t$ plus $o_t$) & both \\
+    $K$, $B$, $M$ & step cap, token budget, per-result truncation cap & harness \\
+    $T$ & number of model calls in a run & both \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Every size and price used with these symbols in this deck is hypothetical and
+  labelled so; real values depend on the model, the repository and the task: measure them.}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{3.8cm}p{4.3cm}p{4.3cm}}
+    \toprule
+    Assumption & What it buys & What breaks if dropped \\
+    \midrule
+    Stateless model & state $=$ $C_t$, fully inspectable & hidden memory would defeat logs \\
+    Harness executes, model requests & one place to put every guardrail & a model with direct
+      access cannot be gated \\
+    Append-only history & context growth is predictable (Prop.~3) & edits to history change the
+      cache and the record \\
+    Partial observability & ``read before edit'' is a rule & agent edits on guesses \\
+    Outputs are samples & measure rates over runs & one green run proves little \\
+    Tool results are untrusted text & treat them as data, not orders & injected instructions
+      steer the agent \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Last row: \texttt{rules/agents.md} \#6 --- everything the agent reads (issue
+  text, files, tool output, web pages) may contain hostile instructions (Class 10).}
+\end{frame}
+
+% =====================================================================
+% 4. CORE THEORY: THE LOOP
+% =====================================================================
+\section{The loop}
 
 \begin{frame}{The agent loop}
   \centering
@@ -89,6 +313,39 @@
       decides whether and how to run them.
     \item The loop ends on \texttt{end\_turn}, a step or token budget, or a human stop.
   \end{itemize}
+\end{frame}
+
+\begin{frame}{The same loop as a state machine}
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\footnotesize,
+        minimum width=2.4cm, minimum height=0.75cm, align=center},
+      term/.style={st, fill=ok!15, draw=ok},
+      bad/.style={st, fill=warn!12, draw=warn},
+      arr/.style={-{Stealth}, thick}, lab/.style={font=\scriptsize, align=center}]
+    \node[st] (call) at (0,0) {CALL\\[-2pt]\scriptsize $a_t\sim\pi(\cdot\mid C_t)$};
+    \node[st] (chk) at (4.6,0) {CHECK\\[-2pt]\scriptsize read \texttt{stop\_reason}};
+    \node[term] (done) at (10.4,0) {DONE};
+    \node[st] (gate) at (4.6,-1.8) {GATE\\[-2pt]\scriptsize $\mathrm{allow}(u)$?};
+    \node[st] (exec) at (4.6,-3.5) {EXEC\\[-2pt]\scriptsize run $h(u)$, truncate};
+    \node[st] (app) at (0,-1.8) {APPEND\\[-2pt]\scriptsize $C_{t+1}=C_t\Vert a_t\Vert o_t$};
+    \node[bad] (stop) at (10.4,-1.8) {STOPPED / CUT\\[-2pt]\scriptsize report why};
+    \draw[arr] (call) -- (chk);
+    \draw[arr] ($(chk.east)+(0,0.15)$) -- node[above, lab] {\texttt{end\_turn}} ($(done.west)+(0,0.15)$);
+    \draw[arr] ($(chk.east)+(0,-0.2)$) -- ++(1.6,0) |- node[pos=0.25, right, lab]
+      {\texttt{max\_tokens},\\\texttt{refusal}} (stop.west);
+    \draw[arr] (chk) -- node[right, lab] {\texttt{tool\_use}} (gate);
+    \draw[arr] (gate) -- node[right, lab] {yes} (exec);
+    \draw[arr] (gate) -- node[above, lab] {no: a result} node[below, lab] {says why} (app);
+    \draw[arr] (exec.west) -| node[pos=0.35, above, lab] {results, errors} (app.south);
+    \draw[arr] (app) -- node[left, lab] {budget\\left} (call);
+    \draw[arr] (app.west) -- ++(-0.4,0) |- ($(exec.south)+(0,-0.55)$) -| node[pos=0.25, below, lab]
+      {budget exhausted or repeated call} (stop.south);
+\end{tikzpicture}
+  \vspace{0.1cm}
+
+  {\small Every arrow except CALL is harness code. A denied call does not end the run: it
+  becomes an observation the model can react to.}
 \end{frame}
 
 \begin{frame}[fragile]{What crosses the loop: the message protocol}
@@ -120,12 +377,139 @@
   \end{columns}
   \vspace{0.2cm}
   {\small Same shape on every provider that does function calling; names differ. The whole
-  transcript is re-sent each turn (Class 01: the model is stateless).}
+  transcript is re-sent each turn (Class 01: the model is stateless). Parse \texttt{input} as a
+  JSON object, never by string matching.}
 \end{frame}
+
+\begin{frame}{Reading \texttt{stop\_reason}: the branch table}
+  \small
+  \begin{tabular}{p{2.3cm}p{4.6cm}p{5.6cm}}
+    \toprule
+    Value & Meaning & What the harness does \\
+    \midrule
+    \texttt{tool\_use} & calls are waiting for results & check permission, execute, append all
+      results in one user message, call again \\
+    \texttt{end\_turn} & the model chose to end its turn & return the text; then run the
+      acceptance check (tests) \\
+    \texttt{max\_tokens} & output cut at the cap & never run a tool call from a cut reply; retry
+      with a higher cap or report \\
+    \texttt{refusal} & the model declined & report it; do not treat the text as an answer \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Check \texttt{stop\_reason} \emph{before} reading the content: only \texttt{end\_turn}
+      marks a turn the model meant to finish.
+    \item A tool input cut off at \texttt{max\_tokens} can still parse as a valid object; running
+      it would execute half a command.
+    \item The value set is open: treat an unknown value as ``stop and report'', not as success.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1: an observation is seen one call later}
+  \begin{proposition}[Observation lag]
+    Assume (i) the model is stateless, so $a_t$ depends only on $C_t$ and sampling noise, and
+    (ii) the transition is $C_{t+1}=C_t\Vert a_t\Vert o_t$. Then $a_t$ cannot depend on $o_t$,
+    and $o_t$ can influence the run first through $a_{t+1}$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item By (i), $a_t$ is drawn from $\pi(\cdot\mid C_t)$: a function of $C_t$ only.
+    \item $o_t$ is produced by executing the calls \emph{in} $a_t$, so it exists only after $a_t$
+      is complete. Hence $o_t$ is not a part of $C_t$.
+    \item By (ii), the first context that contains $o_t$ is $C_{t+1}$, so the first action that
+      can depend on it is $a_{t+1}\sim\pi(\cdot\mid C_{t+1})$. $\square$
+  \end{enumerate}
+  {\footnotesize Hypothesis (i) is what Class 01 established; (ii) is our harness design. A
+  harness that rewrites history still satisfies the conclusion, as long as it never inserts
+  results into the call that requested them.}
+\end{frame}
+
+\begin{frame}{Proposition 1: consequences you can act on}
+  \begin{itemize}
+    \item \textbf{Parallel calls must be independent.} Within one assistant message the model
+      fixes every argument before any result exists: ``read \texttt{a.py} and \texttt{b.py}'' can
+      be parallel; ``grep for the symbol, then open the file it is in'' cannot.
+    \item \textbf{Corollary (dependent chains).} A chain of $k$ tool calls, each needing the
+      previous result, takes at least $k+1$ model calls ($k$ calls plus the final answer). For
+      $k=1,3,5$: at least $2,4,6$ calls (scratch script).
+    \item \textbf{Fewer round trips} come from tools that return what the next step needs: a
+      search that prints \texttt{file:line} and the matching line saves a separate read.
+    \item \textbf{Verification is an observation too:} ``I ran the tests'' is only true if a
+      test result appears in a later context.
+  \end{itemize}
+  \keyidea{Each model call re-sends the whole context (Prop.~3), so every avoidable round trip
+  costs a full context of input tokens.}
+\end{frame}
+
+% =====================================================================
+% HARNESS VS MODEL
+% =====================================================================
+\section{Harness, model, environment}
+
+\begin{frame}{The boundary: model, harness, environment}
+  \centering
+  \begin{tikzpicture}[
+      lane/.style={draw, thick, rounded corners, minimum height=3.3cm, align=center,
+        font=\footnotesize},
+      arr/.style={-{Stealth}, thick}, lab/.style={font=\scriptsize, align=center}]
+    \node[lane, draw=accent, fill=accent!8, minimum width=2.3cm] (m) at (0,0)
+      {\textbf{Model}\\[2pt]stateless\\policy $\pi$\\[2pt]\scriptsize chooses text,\\
+      \scriptsize tools, arguments,\\\scriptsize when to stop};
+    \node[lane, draw=ok, fill=ok!8, minimum width=4.4cm] (h) at (5.3,0)
+      {\textbf{Harness (your code)}\\[2pt]\scriptsize assemble $C_t$ $\cdot$ call the API\\
+      \scriptsize parse \texttt{stop\_reason}\\\scriptsize check permissions $\cdot$ execute $h$\\
+      \scriptsize truncate $\cdot$ append $\cdot$ budgets\\
+      \scriptsize logging $\cdot$ acceptance check};
+    \node[lane, draw=warn, fill=warn!8, minimum width=2.3cm] (e) at (10.6,0)
+      {\textbf{Environment}\\[2pt]repository\\shell, tests\\network\\\scriptsize (partially\\\scriptsize observed)};
+    \draw[arr] ($(h.west)+(0,0.6)$) -- node[above, lab] {$C_t$} ($(m.east)+(0,0.6)$);
+    \draw[arr] ($(m.east)+(0,-0.6)$) -- node[below, lab] {$a_t$: text,\\\texttt{tool\_use}} ($(h.west)+(0,-0.6)$);
+    \draw[arr] ($(h.east)+(0,0.6)$) -- node[above, lab] {run $h(u)$\\if allowed} ($(e.west)+(0,0.6)$);
+    \draw[arr] ($(e.west)+(0,-0.6)$) -- node[below, lab] {stdout,\\exit codes} ($(h.east)+(0,-0.6)$);
+\end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item No arrow goes from the model to the environment: every effect passes the harness.
+    \item ``The agent deleted my files'' always means ``the harness ran a command it was allowed
+      to run''. Fix the permission, not the prompt.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Workflows vs agents: who owns the control flow}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Workflow}: LLM calls orchestrated by \emph{your} code along predefined paths.
+    \begin{itemize}\small
+      \item prompt chaining, routing, parallelization,
+      \item orchestrator--workers, evaluator--optimizer.
+      \item Predictable, cheap, testable.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Agent}: the \emph{model} decides the next step and the tool, in a loop, using
+    feedback from the environment.
+    \begin{itemize}\small
+      \item Open-ended tasks where steps cannot be fixed in advance.
+      \item Higher cost and latency; errors compound.
+      \item Needs sandboxing and stopping conditions.
+    \end{itemize}
+  \end{columns}
+  \vspace{0.3cm}
+  {\small Taxonomy from Anthropic, \emph{Building effective agents}: start with the simplest
+  thing that works (a single call with retrieval), and add autonomy only when the steps are
+  unpredictable \emph{and} autonomy measurably helps (\texttt{rules/agents.md} \#1).}
+  \pitfall{``Agentic'' is not a quality. A three-step lint--fix--test pipeline is a workflow and
+  should be written as one.}
+\end{frame}
+
+% =====================================================================
+% TOOL SURFACE
+% =====================================================================
+\section{The tool surface}
 
 \begin{frame}{The core tool set}
   \small
-  \begin{tabular}{p{2.2cm}p{5.3cm}p{5.5cm}}
+  \begin{tabular}{p{2.0cm}p{5.0cm}p{5.4cm}}
     \toprule
     Tool & Why it exists & Design choices that matter \\
     \midrule
@@ -147,7 +531,741 @@
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example (1/3): tool definitions}
+\begin{frame}{Read and search: design what comes back}
+  \begin{itemize}
+    \item \textbf{Read} \texttt{read\_file(path, offset, limit)} with line numbers: the model can
+      cite and edit by line, and a 3,900-line file is read in windows, not all at once.
+    \item \textbf{Search} returns \texttt{file:line: text}, capped at $N$ hits, with ``$k$ more
+      not shown'' when cut: one call both locates and previews.
+    \item \textbf{List} ignores \texttt{.git}, \texttt{node\_modules}, build output: the repo
+      map stays small.
+    \item \textbf{Empty output is a message}, not an empty string: ``no matches for
+      \texttt{parse\_date} under \texttt{src/}'' tells the model the search ran.
+    \item \textbf{Every result is truncated} with a marker saying so (list L03, Question 9:
+      ``\texttt{[truncated: showing last 2000 of 50001 chars]}'').
+  \end{itemize}
+  \keyidea{A tool result is a percept. Its size is paid on every later model call; its wording
+  decides the next action. Design both.}
+\end{frame}
+
+\begin{frame}{Edit: the exact-match contract}
+  \begin{proposition}[Exact-match edit]
+    Let file text $s$, non-empty $p$ (\texttt{old}) and $q$ (\texttt{new}), and let the tool
+    write $s'=s[{:}i]\,q\,s[i{+}|p|{:}]$ only when $\mathrm{count}(s,p)=1$, with $i$ the index of
+    that occurrence; otherwise it writes nothing and returns an error. Then either exactly the
+    span $[i,i+|p|)$ changes, or the file is unchanged.
+  \end{proposition}
+  \textbf{Proof.} If $\mathrm{count}(s,p)=1$, $s'$ agrees with $s$ on $s[{:}i]$ and on
+  $s[i{+}|p|{:}]$ by construction; only the occurrence is replaced. If $\mathrm{count}=0$ or
+  $\ge2$, no write happens, so $s'=s$. $\square$
+  \begin{itemize}\small
+    \item A \emph{stale read} or a hallucinated line gives $\mathrm{count}=0$: a loud error
+      instead of a silent wrong edit. An ambiguous $p$ gives $\mathrm{count}\ge2$: the tool asks
+      for more context.
+    \item \texttt{write(path, content)} has no such guarantee: every line the model
+      misremembers is silently changed, and the whole file is paid as output tokens.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Bash: the universal tool}
+  \begin{itemize}
+    \item \texttt{bash} runs tests, builds, linters and git: the agent's only way to
+      \emph{observe} whether its change worked.
+    \item Its effect set is everything the harness's user can do: write and delete files, read
+      secrets, push, call the network.
+    \item Production agents therefore gate it with allow / ask / deny lists, hooks and
+      sandboxes (rule file, ``Core tools'').
+    \item Design of the result: exit code first, then the \emph{tail} of stdout and stderr
+      (failures are usually at the end), with a timeout.
+  \end{itemize}
+  \pitfall{A ``read-only'' reviewer defined with \texttt{tools: Read, Grep, Glob, Bash} is not
+  read-only: \texttt{sed -i}, redirects and \texttt{git} still write. Proposition~4 makes this
+  precise.}
+\end{frame}
+
+\begin{frame}{Agent--computer interfaces (SWE-agent, 2024)}
+  \begin{itemize}
+    \item SWE-agent showed that the \emph{interface} the agent uses changes results, with the
+      same model: interfaces should be designed for LMs the way UIs are designed for people.
+    \item ACI principles it reports:
+      \begin{itemize}\small
+        \item simple, compact commands with few options;
+        \item a file viewer that shows a window of lines with line numbers, not whole files;
+        \item edits checked by a linter, rejecting syntactically invalid changes with a clear
+          message;
+        \item concise, informative feedback --- including an explicit message when a command
+          produced no output.
+      \end{itemize}
+    \item Our \texttt{edit\_file} applies the same idea: a precise error (``found 3 times; add
+      context'') is a better teacher than a silent wrong edit.
+  \end{itemize}
+  {\footnotesize The claim is comparative with a control: same model, different interface. It is
+  not a claim about model size.}
+\end{frame}
+
+% =====================================================================
+% CONTEXT ASSEMBLY
+% =====================================================================
+\section{Context assembly}
+
+\begin{frame}{What the model sees on each call}
+  \centering
+  \begin{tikzpicture}[x=0.9cm, y=0.62cm]
+    \foreach \y/\lab in {0/{$C_1$}, -1.3/{$C_2$}, -2.6/{$C_3$}} {\node[font=\footnotesize, anchor=east] at (-0.1,\y+0.4) {\lab};}
+    % standing prefix, identical each call
+    \foreach \y in {0,-1.3,-2.6} {
+      \fill[accent!35] (0,\y) rectangle (1.6,\y+0.8);
+      \fill[accent!20] (1.6,\y) rectangle (3.4,\y+0.8);
+      \fill[ok!25] (3.4,\y) rectangle (4.6,\y+0.8);
+      \fill[gray!20] (4.6,\y) rectangle (5.6,\y+0.8);
+    }
+    \node[font=\scriptsize] at (0.8,0.4) {tools};
+    \node[font=\scriptsize] at (2.5,0.4) {system};
+    \node[font=\scriptsize] at (4.0,0.4) {memory};
+    \node[font=\scriptsize] at (5.1,0.4) {task};
+    % turn 1 appended to C2, C3
+    \foreach \y in {-1.3,-2.6} {
+      \fill[accent!10] (5.6,\y) rectangle (6.4,\y+0.8); \node[font=\scriptsize] at (6.0,\y+0.4) {$a_1$};
+      \fill[warn!25] (6.4,\y) rectangle (8.4,\y+0.8); \node[font=\scriptsize] at (7.4,\y+0.4) {$o_1$};
+    }
+    \fill[accent!10] (8.4,-2.6) rectangle (9.2,-1.8); \node[font=\scriptsize] at (8.8,-2.2) {$a_2$};
+    \fill[warn!25] (9.2,-2.6) rectangle (12.2,-1.8); \node[font=\scriptsize] at (10.7,-2.2) {$o_2$};
+    \foreach \y in {0,-1.3,-2.6} {\draw (0,\y) rectangle (5.6,\y+0.8);}
+    \draw[decorate, decoration={brace, amplitude=4pt}] (0,1.0) -- (5.6,1.0)
+      node[midway, above=4pt, font=\scriptsize] {standing prefix $n_0$: same bytes every call};
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (5.6,-2.8) -- (12.2,-2.8)
+      node[midway, below=4pt, font=\scriptsize] {history: grows by $\Delta=|a_t|+|o_t|$ per turn};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Render order on the Claude API is tools $\to$ system $\to$ messages; prompt caching is
+      a prefix match, so a stable prefix is cached and a changed byte invalidates what follows.
+    \item Tool results are the part of the history the harness controls directly: bound them.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{What a production system prompt contains}
+  \begin{itemize}
+    \item \textbf{Identity and scope:} what the agent is for; what it must refuse.
+    \item \textbf{Environment:} working directory, OS, date, git status, available tools.
+    \item \textbf{Tool policy:} prefer dedicated tools over bash; read before editing; batch
+      independent calls in parallel.
+    \item \textbf{Engineering norms:} follow existing conventions, run tests, keep diffs small,
+      do not add unrequested features.
+    \item \textbf{Communication:} be concise; report what was verified and what was not.
+    \item \textbf{Safety:} confirm destructive or irreversible actions; never commit secrets.
+    \item \textbf{Project memory:} contents of CLAUDE.md / AGENTS.md appended (Class 05).
+  \end{itemize}
+  {\small CS146S Fall 2026 week 1 dissects real system prompts. Read one end to end: you will see
+  that most lines encode a failure someone observed.}
+\end{frame}
+
+\begin{frame}{Memory files and the knobs on the context}
+  \begin{itemize}
+    \item \textbf{Memory files} (\texttt{CLAUDE.md}, \texttt{AGENTS.md}) are project
+      instructions that the harness appends to the system prompt: standing context paid on every
+      call ($n_0$), so keep them short (Class 05).
+    \item Claude Code's CLI shows which parts are assembled (from \texttt{claude -{}-help},
+      v2.1.346):
+      \begin{itemize}\small
+        \item \texttt{-{}-system-prompt} replaces the default prompt;
+          \texttt{-{}-append-system-prompt} adds to its end;
+        \item \texttt{-{}-exclude-dynamic-system-prompt-sections} moves per-machine sections (cwd,
+          env info, memory paths, git status) from the system prompt into the first user message,
+          for cross-user cache reuse;
+        \item \texttt{-{}-bare} skips, among other things, hooks and \texttt{CLAUDE.md}
+          auto-discovery;
+        \item \texttt{-{}-autocompact} sets the auto-compact window size.
+      \end{itemize}
+  \end{itemize}
+  \keyidea{Your spec (Class 02) and your memory file enter the loop at the same place: the
+  standing prefix of $C_t$.}
+\end{frame}
+
+\begin{frame}{Proposition 3: context and cost grow with turns}
+  \begin{proposition}[Context growth]
+    Assume an append-only history (no truncation of old turns, no compaction), a standing prefix
+    of $n_0$ tokens and $\Delta$ tokens appended per turn. Then $n_t=n_0+(t-1)\Delta$ is
+    non-decreasing, and the input tokens over $T$ calls are
+    \[
+      I(T)=\sum_{t=1}^{T} n_t \;=\; \underbrace{T\,n_0}_{\text{standing cost}\times\text{turns}}
+      \;+\;\Delta\,\frac{T(T-1)}{2}.
+    \]
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Induction: $n_1=n_0$; the transition appends $|a_t|+|o_t|=\Delta$, so
+      $n_{t+1}=n_t+\Delta$, hence $n_t=n_0+(t-1)\Delta\ge n_{t-1}$.
+    \item Each call re-sends its whole context (stateless model), so it is billed $n_t$ input
+      tokens.
+    \item $\sum_{t=1}^{T}\big(n_0+(t-1)\Delta\big)=Tn_0+\Delta\sum_{s=0}^{T-1}s=Tn_0+\Delta\,T(T-1)/2$.
+      $\square$
+  \end{enumerate}
+  {\footnotesize With unequal turns, replace $\Delta$ by the per-turn sizes: the history term is
+  still a sum of prefix sums, quadratic in $T$ for any constant lower bound on $\Delta$.}
+\end{frame}
+
+\begin{frame}{Proposition 3 in numbers, and how to bound it}
+  \small
+  \emph{Hypothetical} run: $n_0=12{,}000$, $T=30$, input price USD 3 per MTok (the list L01
+  hypothetical price). Computed by the scratch script:
+  \begin{center}
+    \begin{tabular}{lccc}
+      \toprule
+      Per-turn growth $\Delta$ & last context $n_{30}$ & total input $I(30)$ & input cost \\
+      \midrule
+      1,500 (untruncated logs) & 55,500 & 1,012,500 & USD 3.04 \\
+      500 (truncated results) & 26,500 & 577,500 & USD 1.73 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The standing part is $30\cdot12{,}000=360{,}000$ in both rows; the history term is what
+  truncation cuts.
+  \begin{itemize}
+    \item \textbf{Truncate} each result (cap $M$) --- bounds $\Delta$.
+    \item \textbf{Context editing} clears old tool results; \textbf{compaction} summarizes
+      history. They break the append-only hypothesis on purpose (Claude API betas; Class 05).
+    \item \textbf{Prompt caching} makes the repeated prefix cheaper; it does not shrink it.
+    \item \textbf{Subagents} keep bulky reads out of the parent context (Proposition~6).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% PERMISSIONS AND SANDBOXING
+% =====================================================================
+\section{Permissions and sandboxing}
+
+\begin{frame}{A permission decision flow (our harness)}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        minimum width=2.1cm, minimum height=0.8cm, align=center},
+      r/.style={b, draw=warn, fill=warn!10},
+      g/.style={b, draw=ok, fill=ok!12},
+      arr/.style={-{Stealth}, thick}, lab/.style={font=\scriptsize}]
+    \node[b] (call) at (0,0) {\texttt{tool\_use}\\name, input};
+    \node[b] (hook) at (2.75,0) {hook\\blocks?};
+    \node[b] (deny) at (5.5,0) {matches a\\deny rule?};
+    \node[b] (allow) at (8.25,0) {matches an\\allow rule?};
+    \node[b] (ask) at (8.25,-2.0) {ask the\\human};
+    \node[g] (exec) at (11.0,0) {execute in\\the sandbox};
+    \node[r] (refuse) at (4.1,-2.0) {result: denied,\\and why};
+    \node[r] (decl) at (11.0,-2.0) {result:\\declined};
+    \draw[arr] (call) -- (hook);
+    \draw[arr] (hook) -- node[above, lab] {no} (deny);
+    \draw[arr] (deny) -- node[above, lab] {no} (allow);
+    \draw[arr] (allow) -- node[above, lab] {yes} (exec);
+    \draw[arr] (allow) -- node[right, lab] {no} (ask);
+    \draw[arr] (ask) -- node[above, lab] {n} (decl);
+    \draw[arr] (ask.north east) -- node[right, lab, pos=0.4] {y} (exec.south west);
+    \draw[arr] (hook.south) -- node[left, lab] {yes} (refuse.north west);
+    \draw[arr] (deny.south) -- node[right, lab] {yes} (refuse.north east);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Deny is checked before allow, so a broad allow (\texttt{git *}) cannot re-open a
+      narrow deny (\texttt{git push -{}-force}). Every path ends in a \texttt{tool\_result}.
+    \item This is a design for your harness. Claude Code uses the same three lists in
+      \texttt{settings.json} plus permission modes; check its docs for its exact precedence.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Permissions in this repository}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    {\small \texttt{.claude/settings.json} (excerpt)}
+\begin{lstlisting}
+"permissions": {
+  "allow": ["Read(**)", "Grep(**)",
+    "Bash(git diff:*)", "Bash(pytest:*)"],
+  "ask": ["Bash(git commit:*)",
+    "Bash(git push:*)", "Bash(pip install:*)"],
+  "deny": ["Read(**/.env)", "Read(**/*.pem)",
+    "Bash(git push --force:*)",
+    "Bash(git reset --hard:*)",
+    "Bash(rm -rf:*)"] },
+"hooks": { "PreToolUse": [{
+  "matcher": "Bash", "hooks": [{
+    "type": "command", "command":
+    "python .claude/hooks/guard_context.py"
+  }] }] }
+\end{lstlisting}
+    \column{0.46\textwidth}
+    \begin{itemize}\small
+      \item \textbf{allow}: safe, frequent, reversible (reads, diffs, tests).
+      \item \textbf{ask}: shared or irreversible state (commits, pushes, installs).
+      \item \textbf{deny}: secrets and destructive commands.
+      \item \textbf{Hook}: \texttt{guard\_context.py} reads the call as JSON on stdin; exit 0
+        allows, exit 2 blocks, with the reason on stderr for the model to read.
+    \end{itemize}
+    {\footnotesize A rule is text the model can argue with; a hook is code it cannot
+    (comment in \texttt{guard\_context.py}).}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 4: permissions act on effects, not on tool names}
+  \begin{proposition}[Reachable effects]
+    Let $A\subseteq\Tools$ be the tools the harness will execute, each with effect set
+    $\mathrm{Eff}(h)$ (Definition 5). The effects any run can produce are contained in
+    $E(A)=\bigcup_{h\in A}\mathrm{Eff}(h)$, and every effect in $E(A)$ is producible by some call.
+  \end{proposition}
+  \textbf{Proof.} Effects arise only when the harness executes a call (boundary frame), and it
+  executes only tools in $A$; each execution has an effect in its tool's set. Conversely, the
+  model can emit any call to a tool in $A$ with any schema-valid input. $\square$
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item \textbf{Application.} Reviewer with $A=\{\text{Read},\text{Grep},\text{Glob},
+      \text{Bash}\}$: ``write a file'' $\in\mathrm{Eff}(\text{Bash})\subseteq E(A)$, so removing
+      Edit and Write does not make it read-only.
+    \item Read-only needs Bash out of $A$, or Bash restricted by argument rules (deny, allow) so
+      that its \emph{allowed inputs} have no write effect, or a read-only sandbox.
+    \item Same lesson as AIMA Exercise 10.2 (list L03, Question 5): whatever the schema does not
+      forbid is allowed, and a model will eventually try it.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Sandboxing: limit what an allowed call can reach}
+  \begin{itemize}
+    \item \textbf{Paths:} resolve every path and require it to stay under the work root
+      (\texttt{Path.resolve()} then \texttt{is\_relative\_to}); a string prefix check lets
+      \texttt{../} and symlinks escape.
+    \item \textbf{Process:} timeout per command, output cap, no interactive programs.
+    \item \textbf{Workspace:} a scratch copy or a git worktree, never the repo with your only copy
+      of the work (\texttt{claude -w/-{}-worktree} creates a git worktree for the session).
+    \item \textbf{Secrets and network:} no credentials in the environment the agent runs in;
+      no network unless the task needs it.
+    \item \textbf{Bypass flags:} \texttt{claude -{}-dangerously-skip-permissions} ``Bypass all
+      permission checks. Recommended only for sandboxes with no internet access.'' (help text).
+  \end{itemize}
+  \pitfall{An agent without a step limit and a sandbox is a script that runs arbitrary commands
+  written by a stochastic process. Never run it on a machine with credentials you cannot lose.}
+\end{frame}
+
+% =====================================================================
+% STOPPING AND BUDGETS
+% =====================================================================
+\section{Stopping and budgets}
+
+\begin{frame}{Stopping, budgets and failure handling}
+  \begin{itemize}
+    \item \textbf{Step limit} and \textbf{token budget}: hard ceilings in the harness; log when
+      hit. (The Claude API also offers a beta \emph{task budget} the model can see.)
+    \item \textbf{Check \texttt{stop\_reason}} before reading content: \texttt{tool\_use},
+      \texttt{end\_turn}, \texttt{max\_tokens} (truncated), \texttt{refusal}.
+    \item \textbf{Tool errors are data:} return them as \texttt{tool\_result} with
+      \texttt{is\_error}, so the model can recover; do not crash the loop.
+    \item \textbf{Output truncation:} cap tool output (tail of logs, first $N$ matches) and say
+      it was truncated.
+    \item \textbf{Loop detection:} the same failing call several times is a signal to stop and
+      ask (list L03, Question 9 uses at most 3 repeats).
+    \item \textbf{Dollar cap:} \texttt{claude -p \dots{} -{}-max-budget-usd} (print mode only).
+  \end{itemize}
+  \keyidea{Every autonomous loop has a stop condition: \texttt{max\_iterations}, a task budget, a
+  wall-clock deadline or a dollar cap (\texttt{rules/agents.md} \#4).}
+\end{frame}
+
+\begin{frame}{Proposition 5: a capped loop terminates, with a bounded context}
+  \begin{proposition}[Bounded run]
+    Assume the harness (i) allows at most $K$ model calls, (ii) caps each reply at $O$ output
+    tokens, (iii) executes at most $m$ calls per reply, each result truncated to at most $M$
+    tokens. Then the run ends after at most $K$ calls, and
+    \[
+      n_t\le n_0+(t-1)(O+mM),\qquad I\le Kn_0+(O+mM)\,\frac{K(K-1)}{2}.
+    \]
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item The step counter rises by 1 per call and the loop exits when it reaches $K$; each call
+      returns (API timeout), so the run ends after at most $K$ calls.
+    \item Per turn the appended $|a_t|+|o_t|\le O+mM$ by (ii) and (iii); induction as in
+      Proposition~3 gives the bound on $n_t$.
+    \item Sum the bound over $t=1..K$, as in Proposition~3. $\square$
+  \end{enumerate}
+  {\footnotesize Drop (iii) and one \texttt{cat} of a large log breaks the bound; drop (i) and
+  nothing guarantees termination: the model can always emit another call.}
+\end{frame}
+
+\begin{frame}{Budgets in numbers, and what a repeat guard misses}
+  \small
+  \emph{Hypothetical} caps: $n_0=12{,}000$, $O=2{,}000$, $m=4$, $M=1{,}000$, $K=30$. Scratch
+  script: per-turn growth $\le 6{,}000$; $n_{30}\le186{,}000$ tokens; $I\le2{,}970{,}000$ input
+  tokens, i.e.\ at most USD 8.91 at the hypothetical USD 3 per MTok.
+  \vspace{0.15cm}
+  \begin{itemize}
+    \item The bound is a worst case you can \emph{state before running}: pick $K$ and $M$ from
+      the money you are willing to lose on one task.
+    \item A \textbf{repeat guard} (same command more than $r$ times) catches the exact loop of
+      list L03 Question 11, steps [4]--[5]. It misses near-repeats (\texttt{pytest -q} vs
+      \texttt{pytest}), so the step cap stays the backstop.
+    \item The guard counts \emph{executions}: with $r=3$, list L03 Question 9's test sees the
+      failing command run three times, then the status ``\texttt{stopped: same command
+      repeated}''.
+  \end{itemize}
+  \keyidea{A budget is not pessimism. It turns ``the agent might loop forever'' into a number on
+  your invoice that you chose.}
+\end{frame}
+
+% =====================================================================
+% SUBAGENTS
+% =====================================================================
+\section{Subagents}
+
+\begin{frame}{Subagents: a fresh context per sub-task}
+  \centering
+  \begin{tikzpicture}[x=0.85cm, y=0.6cm]
+    \node[font=\footnotesize, anchor=east] at (-0.1,0.4) {parent};
+    \fill[accent!30] (0,0) rectangle (3,0.8); \node[font=\scriptsize] at (1.5,0.4) {$n_0$ + task};
+    \fill[gray!20] (3,0) rectangle (6,0.8); \node[font=\scriptsize] at (4.5,0.4) {history};
+    \fill[accent!10] (6,0) rectangle (7,0.8); \node[font=\scriptsize] at (6.5,0.4) {call};
+    \fill[ok!30] (7,0) rectangle (8,0.8); \node[font=\scriptsize] at (7.5,0.4) {$r$};
+    \draw (0,0) rectangle (8,0.8);
+    \node[font=\footnotesize, anchor=east] at (-0.1,-2.6) {subagent};
+    \fill[accent!30] (2,-3) rectangle (4,-2.2); \node[font=\scriptsize] at (3,-2.6) {own $n_0'$};
+    \fill[accent!10] (4,-3) rectangle (5,-2.2); \node[font=\scriptsize] at (4.5,-2.6) {brief};
+    \fill[warn!25] (5,-3) rectangle (13,-2.2); \node[font=\scriptsize] at (9,-2.6) {reads, searches, tool results: $R$ tokens};
+    \fill[ok!30] (13,-3) rectangle (14,-2.2); \node[font=\scriptsize] at (13.5,-2.6) {$r$};
+    \draw (2,-3) rectangle (14,-2.2);
+    \draw[-{Stealth}, thick] (6.5,0) -- node[left, font=\scriptsize] {task} (4.5,-2.2);
+    \draw[-{Stealth}, thick, ok] (13.5,-2.2) -- node[right, font=\scriptsize, pos=0.4] {report only} (7.6,0);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item A subagent is the same loop started with a new message list, its own system prompt and
+      usually fewer tools. Only its final report enters the parent.
+    \item It \emph{isolates context}, not authority: give it the narrowest tool surface that
+      does the job (\texttt{rules/agents.md} \#3).
+    \item ``Subagents return findings, never contents'': \texttt{file:line} references plus
+      conclusions (\texttt{rules/agents.md} \#2).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 6: what delegation saves the parent}
+  \begin{proposition}[Delegation]
+    Under the hypotheses of Proposition~3, suppose a sub-task would append $R$ tokens of tool
+    results to the parent if done inline, and a subagent returns a report of $r<R$ tokens. If
+    the parent makes $T'$ further calls after the sub-task, delegation cuts the parent's input by
+    $(R-r)\,T'$ tokens.
+  \end{proposition}
+  \textbf{Proof.} Inline, every later parent context contains the $R$ tokens; delegated, it
+  contains the $r$-token report instead (plus the same call block). Each of the $T'$ later calls
+  re-sends its context, so the difference per call is $R-r$ and the total is $(R-r)T'$. $\square$
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item \emph{Hypothetical:} $R=40{,}000$, $r=1{,}500$, $T'=20$: the parent saves
+      $770{,}000$ input tokens (scratch script).
+    \item The subagent's own loop is not free: its calls re-send \emph{its} context. Delegation
+      pays when $R$ is large and $T'$ is long; a two-line lookup is cheaper inline.
+    \item Quality side: the parent's context also stays free of distractors (Class 01, context
+      rot).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Agent definitions in this repository}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}
+---
+name: reviewer
+description: Read-only code review against
+  this repo's rule packs. ... Cannot edit.
+tools: Read, Grep, Glob, Bash
+model: opus
+---
+You review. You have no edit tools and
+must not request them.
+\end{lstlisting}
+    \column{0.5\textwidth}
+\begin{lstlisting}
+---
+name: implementer
+description: Execute an accepted plan from
+  .agent/plans/, one verifiable step at a time.
+tools: Read, Write, Edit, Grep, Glob, Bash
+model: sonnet
+---
+You implement an existing plan.
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}\small
+    \item \texttt{description} is read by the coordinator to route work; \texttt{tools} is the
+      whitelist $A$ of Proposition~4; \texttt{model} picks the tier; the body is the system
+      prompt.
+    \item The CLI accepts the same idea inline: \texttt{claude -{}-agents <json-or-file>}, e.g.\
+      \texttt{'\{"reviewer": \{"description": "Reviews code", "prompt": "You are a code
+      reviewer"\}\}'} (help text).
+    \item Rule-file question: the reviewer lacks Edit/Write but keeps Bash. What does that leave
+      open? (Proposition~4.)
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% CLASSICAL VIEW
+% =====================================================================
+\section{The classical view}
+
+\begin{frame}{ReAct, AIMA and replanning}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{ReAct} (Yao et al., 2022)
+    \begin{itemize}\small
+      \item Interleave \emph{reasoning} traces with \emph{actions} and \emph{observations}.
+      \item Reasoning updates the plan; actions fetch facts that keep reasoning grounded.
+      \item Today's tool-calling loop is ReAct with the reasoning moved into the model's
+        thinking.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{AIMA view} (Russell \& Norvig)
+    \begin{itemize}\small
+      \item Ch.~2: agent $=$ percepts $\to$ actions; specify the task by PEAS.
+      \item Ch.~10: STRIPS-style actions with preconditions and effects; plans valid for a
+        hand-written model.
+      \item Ch.~11, \S11.3.3 Online replanning: execution monitoring notices when the world does
+        not match the plan and replans.
+      \item An LLM agent replans in prose after every observation: ch.~11 without a formal
+        model (list L03, Question 7; Biswas \& Talukdar ch.~5).
+    \end{itemize}
+  \end{columns}
+  \vspace{0.2cm}
+  {\footnotesize AIMA 3rd ed.\ (2010) predates LLMs: use it for the agent vocabulary and
+  planning, not for how LLM agents are implemented (rule file).}
+\end{frame}
+
+% =====================================================================
+% 5. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L03 Q9): a loop with stop conditions}
+  \textbf{Source:} list L03, Question 9 (original exercise; code and tests in
+  \texttt{Listas/check/L03/agent\_loop.py}).
+  \vspace{0.1cm}
+
+  {\small ``Write, in Python, a function \texttt{agent(model, task, allow, max\_steps,
+  max\_repeats)} that runs the loop model $\to$ tool calls $\to$ results with one tool,
+  \texttt{bash}. The model is any callable taking the message list and returning
+  \texttt{\{"text": ..., "tool\_calls": [\{"id": ..., "cmd": ...\}]\}}, so the loop can be tested
+  without an API. Requirements: (1) stop when the model makes no tool call; (2) stop after
+  \texttt{max\_steps} model calls; (3) stop if the same command is issued more than
+  \texttt{max\_repeats} times; (4) a permission predicate \texttt{allow(cmd)} gates every command
+  and a denied command returns an actionable message; (5) tool output is truncated to its last
+  2000 characters with a marker saying so. Test each requirement with a scripted fake model.''}
+  \vspace{0.1cm}
+
+  \textbf{Method:} map each requirement onto one arrow of the state machine; the harness owns all
+  of them, the model only proposes.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 1: the tool and its gate (list's checked solution)}
+\begin{lstlisting}[language=Python]
+MAX_OUT = 2000          # characters of tool output returned to the model
+
+def run_bash(cmd: str, allow) -> str:
+    if not allow(cmd):                                           # (4) gate
+        return "DENIED by policy. Propose a different command."
+    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
+    out = r.stdout + r.stderr
+    if len(out) > MAX_OUT:                                       # (5) truncate, say so
+        out = f"[truncated: showing last {MAX_OUT} of {len(out)} chars]\n" + out[-MAX_OUT:]
+    return f"exit={r.returncode}\n{out}"
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Requirement (4): the gate runs \emph{before} \texttt{subprocess.run}; a denied command
+      becomes a result that says what to do next, and the run continues.
+    \item Requirement (5): the marker tells the model the output is partial, so it can ask for
+      less (\texttt{pytest -x -q}) instead of assuming it saw everything.
+    \item The return string puts the exit code first: the one fact the next step needs.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 1: the loop and its stop conditions}
+\begin{lstlisting}[language=Python]
+def agent(model, task: str, allow, max_steps: int = 10, max_repeats: int = 3):
+    msgs, seen = [{"role": "user", "content": task}], {}
+    for _ in range(max_steps):                                   # (2) step budget
+        reply = model(msgs)
+        msgs.append({"role": "assistant", "content": reply})
+        if not reply["tool_calls"]:                              # (1) no call: done
+            return "done", reply["text"], msgs
+        results = []
+        for call in reply["tool_calls"]:
+            seen[call["cmd"]] = seen.get(call["cmd"], 0) + 1
+            if seen[call["cmd"]] > max_repeats:                  # (3) repeat guard
+                return "stopped: same command repeated", call["cmd"], msgs
+            results.append({"tool_use_id": call["id"], "content": run_bash(call["cmd"], allow)})
+        msgs.append({"role": "user", "content": results})        # one message, all results
+    return "stopped: step budget exhausted", "", msgs
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Worked example 1: tests, answer and interpretation}
+  \textbf{Steps (the file's \texttt{\_\_main\_\_} drives five scripted runs; observed
+  ``\texttt{agent\_loop: all assertions passed}''):}
+  \begin{enumerate}\small
+    \item normal run: returns \texttt{"done"} with the tool result \texttt{exit=0\textbackslash
+      n42};
+    \item a 50,000-character output returns as ``\texttt{[truncated: showing last 2000 of 50001
+      chars]}'' plus the tail;
+    \item a model repeating a failing command stops with \texttt{"stopped: same command
+      repeated"} after three executions;
+    \item distinct commands forever stop at the step budget;
+    \item \texttt{rm -rf build} is denied with an actionable message and never runs.
+  \end{enumerate}
+  \textbf{Answer.} Stop conditions: no tool call, step budget, repeated command; gating by
+  \texttt{allow}; truncated, labelled output.
+  \textbf{Interpretation.} A fake model makes every harness branch testable without an API key
+  or a bill: the harness is ordinary code, and Propositions 3--5 are properties you can assert.
+\end{frame}
+
+\begin{frame}{Worked example 2 (L03 Q10): an exact-match edit tool}
+  \textbf{Source:} list L03, Question 10 (original exercise; \texttt{Listas/check/L03/edit\_tool.py}).
+  \vspace{0.1cm}
+
+  {\small ``(a) Why does \texttt{edit(path, old, new)} with an exact, unique \texttt{old} beat
+  \texttt{write(path, content)} for changing an existing file? (b) Implement \texttt{edit} in
+  Python so that every misuse returns an error message the model can act on (missing file,
+  \texttt{old} not found, \texttt{old} not unique, no-op) and nothing is written on error.
+  (c) Show the result of replacing \texttt{"\ \ \ \ return a - b\textbackslash n"} in a file that
+  contains both \texttt{add} and \texttt{sub} with that body.''}
+  \vspace{0.15cm}
+
+  \textbf{(a)} \texttt{write} makes the model regenerate the whole file: output tokens (slow,
+  costly) and silent damage anywhere it misremembers a line. \texttt{edit} sends only the
+  changed lines, its diff is small and reviewable, and it \emph{fails loudly} when the model's
+  picture of the file is wrong (stale read, hallucinated line) --- Proposition~2.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2: (b) the implementation}
+\begin{lstlisting}[language=Python]
+def edit(path: str, old: str, new: str) -> str:
+    p = pathlib.Path(path)
+    if not p.is_file():
+        return f"ERROR: {path} does not exist. Use write() to create a file, or list the directory first."
+    if old == new:
+        return "ERROR: old and new are identical; nothing to change."
+    text = p.read_text(encoding="utf-8")
+    n = text.count(old)
+    if n == 0:
+        return (f"ERROR: old text not found in {path}. Read the file again (it may have changed) and copy "
+                "the text exactly, including indentation.")
+    if n > 1:
+        lines = [i + 1 for i, l in enumerate(text.splitlines()) if old.splitlines()[0] in l]
+        return (f"ERROR: old text occurs {n} times in {path} (lines {lines}). Include more surrounding "
+                "lines so it is unique.")
+    p.write_text(text.replace(old, new, 1), encoding="utf-8")
+    line = text[: text.index(old)].count("\n") + 1
+    return f"OK: replaced 1 occurrence at line {line} of {path}."
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Worked example 2: (c) answer and interpretation}
+  \begin{itemize}
+    \item \textbf{(c)} The body \texttt{return a - b} occurs twice, so the tool returns
+      ``\texttt{ERROR: old text occurs 2 times in \dots{} (lines [2, 5]). Include more
+      surrounding lines so it is unique.}'' and the file is unchanged.
+    \item Including the line \texttt{def add(a, b):} makes the match unique and the edit succeeds
+      at line~1. All cases are asserted in the file's self-test (observed: ``\texttt{edit\_tool:
+      all assertions passed}'').
+    \item Each error in (b) names the cause \emph{and} the next action; the only write is on the
+      $\mathrm{count}=1$ branch: Proposition~2's hypothesis, in code.
+    \item \textbf{Answer.} (a) small, verifiable diffs that fail loudly on a wrong mental model;
+      (b) the function shown; (c) a ``not unique'' error naming both lines, no change written.
+  \end{itemize}
+  \keyidea{\textbf{Interpretation.} The error message is a percept: it tells the model what to
+  read or add next. The ACI lesson of SWE-agent, in one function.}
+\end{frame}
+
+\begin{frame}{Worked example 3 (L03 Q11): critique the transcript --- steps}
+  \textbf{Source:} list L03, Question 11 (original exercise); transcript on the incident frame.
+  ``List at least six problems (harness and agent behaviour), and for each the control that
+  prevents it.''
+  \vspace{0.1cm}
+
+  \small
+  \begin{tabular}{p{1.5cm}p{4.4cm}p{6.0cm}}
+    \toprule
+    Line & Problem & Control (layer) \\
+    \midrule
+    {[1]} & unbounded \texttt{cat} of 3,900 lines & read tool with offset/limit, search;
+      truncate (tool surface) \\
+    {[2],[4],[5]} & full \texttt{pytest} output each time & \texttt{pytest -x -q}, tail +
+      ``truncated'' marker (tool surface) \\
+    {[3]} & blind global regex \texttt{sed} & exact-match \texttt{edit} (Q10); read first
+      (tool surface) \\
+    {[5]} & repeats [4] with no change & repeat guard, step budget (Q9) (stopping) \\
+    {[6]} & destructive \texttt{git checkout -{}- tests/} & deny-list, PreToolUse hook
+      (permissions) \\
+    {[7]} & success claimed against 3 failures & harness runs the suite after the final turn, a
+      Stop hook (verification) \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Worked example 3: answer and interpretation}
+  \begin{itemize}
+    \item \textbf{Answer (list's checked solution).} Unbounded reads and outputs; blind global
+      regex edit; repeated identical command; destructive git; success claimed against the
+      evidence; plus no plan or hypothesis before editing.
+    \item \textbf{Method that found them:} walk the state machine. For each line ask which arrow
+      it crossed (EXEC with no cap, GATE with no rule, APPEND with no repeat check, DONE with no
+      acceptance check).
+    \item \textbf{Interpretation.} Every one of the six has a control in the harness. A stronger
+      model may make fewer of these mistakes, but only the harness makes them \emph{impossible}.
+    \item Note the order: line [6] is the agent moving towards editing the tests --- the reward
+      hacking of Class 07 begins with a permission that should not exist.
+  \end{itemize}
+  \keyidea{Diagnose agent failures by layer: tool surface, context, permissions, stopping,
+  verification. Each layer has its own fix.}
+\end{frame}
+
+\begin{frame}{Worked example 4 (AIMA Ex.~10.7; L03 Q6): Sussman anomaly}
+  \textbf{Source:} Russell \& Norvig, AIMA 3rd ed., ch.~10, Exercise 10.7, printed p.~398
+  (figures on p.~371); list L03, Question 6. Solution in the instructor's manual.
+  \vspace{0.1cm}
+
+  {\small ``Figure 10.4 (page 371) shows a blocks-world problem that is known as the
+  \textbf{Sussman anomaly}. [\dots] Write a definition of the problem and solve it, either by hand
+  or with a planning program. A noninterleaved planner is a planner that, when given two subgoals
+  $G_1$ and $G_2$, produces either a plan for $G_1$ concatenated with a plan for $G_2$, or vice
+  versa. Explain why a noninterleaved planner cannot solve this problem.''}
+  \vspace{0.1cm}
+
+  {\small Figure 10.3: $\mathit{Init}(\mathit{On}(A,\mathit{Table})\wedge\mathit{On}(B,\mathit{Table})
+  \wedge\mathit{On}(C,A)\wedge\dots\wedge\mathit{Clear}(B)\wedge\mathit{Clear}(C))$;
+  $\mathit{Goal}(\mathit{On}(A,B)\wedge\mathit{On}(B,C))$; actions $\mathit{Move}(b,x,y)$ and
+  $\mathit{MoveToTable}(b,x)$ with the usual \textsc{Clear} preconditions.}
+  \vspace{0.1cm}
+
+  \textbf{Method:} let $G_1=\mathit{On}(A,B)$, $G_2=\mathit{On}(B,C)$; plan each alone, then try
+  to append the other; search the full problem with breadth-first search
+  (\texttt{Listas/check/L03/sussman.py}).
+\end{frame}
+
+\begin{frame}{Worked example 4: steps and answer}
+  \begin{enumerate}\small
+    \item \textbf{Shortest plan} (BFS over ground actions, three steps):
+      $[\mathit{MoveToTable}(C,A),\ \mathit{Move}(B,\mathit{Table},C),\ \mathit{Move}(A,\mathit{Table},B)]$.
+    \item \textbf{$G_1$ first:} $[\mathit{MoveToTable}(C,A),\mathit{Move}(A,\mathit{Table},B)]$.
+      Now $A$ sits on $B$; achieving $G_2$ moves $B$, which needs $\mathit{Clear}(B)$, i.e.\
+      removing $A$: $G_1$ is undone. The program checks every reachable state with $G_1$ true and
+      $G_2$ false: from none can $G_2$ be reached keeping $G_1$.
+    \item \textbf{$G_2$ first:} $\mathit{Move}(B,\mathit{Table},C)$ gives the tower $B/C/A$. Now
+      $A$ is at the bottom; achieving $G_1$ needs $C$ and then $B$ off it, undoing $G_2$.
+    \item \textbf{Interleaving:} one step for $G_1$ ($\mathit{MoveToTable}(C,A)$), the step for
+      $G_2$, then the rest of $G_1$.
+  \end{enumerate}
+  \textbf{Answer.} Any plan for one subgoal alone leaves a state from which the other is reached
+  only by undoing the first, so no concatenation reaches both.
+  \keyidea{\textbf{Interpretation.} Two failing tests whose fixes conflict through a shared
+  function are a Sussman anomaly: fixing them one at a time ``to green'' oscillates. Run the whole
+  suite after each edit and plan the shared change first.}
+\end{frame}
+
+% =====================================================================
+% 6. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: tool definitions}
 \begin{lstlisting}[language=Python]
 def tool(name, description, **props):
     return {"name": name, "description": description,
@@ -167,9 +1285,11 @@ TOOLS = [
        "code, then the tail of stdout and stderr.", command="the command line"),
 ]
 \end{lstlisting}
+  {\small Verify: send \texttt{TOOLS} with a task such as ``list the files in src'' and check that
+  the reply's \texttt{tool\_use} names \texttt{list\_files} with a schema-valid \texttt{input}.}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example (2/3): implementations and guardrails}
+\begin{frame}[fragile]{Code 2: implementations and guardrails}
 \begin{lstlisting}[language=Python]
 ROOT = Path.cwd().resolve()
 
@@ -190,33 +1310,81 @@ def bash(command):                             # confirm-before-bash gate
     r = subprocess.run(command, shell=True, cwd=ROOT, capture_output=True, text=True, timeout=120)
     return f"exit {r.returncode}\n{r.stdout[-4000:]}\n{r.stderr[-2000:]}"
 \end{lstlisting}
+  {\small Verify: \texttt{safe("../x")} raises; a duplicated \texttt{old\_str} leaves the file unchanged.}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example (3/3): the loop}
+\begin{frame}[fragile]{Code 3: the loop}
 \begin{lstlisting}[language=Python]
-IMPL = {"list_files": list_files, "read_file": read_file,
-        "edit_file": edit_file, "bash": bash}
-
-def run(task: str, max_steps: int = 30):
+client, MODEL = anthropic.Anthropic(), os.environ["MODEL"]    # never hard-code the id
+IMPL = {"list_files": list_files, "read_file": read_file, "edit_file": edit_file, "bash": bash}
+def run(task: str, tools=TOOLS, max_steps: int = 30):
     messages = [{"role": "user", "content": task}]
-    for _ in range(max_steps):
+    for step in range(max_steps):
         resp = client.messages.create(model=MODEL, max_tokens=16000,
-                                      system=SYSTEM, tools=TOOLS, messages=messages)
-        messages.append({"role": "assistant", "content": resp.content})
+                                      system=SYSTEM, tools=tools, messages=messages)
+        messages.append({"role": "assistant", "content": resp.content}); log(step, resp)
         if resp.stop_reason != "tool_use":
-            return resp                        # end_turn, max_tokens, refusal, ...
+            return resp                       # end_turn, max_tokens, refusal: caller decides
         results = []
         for b in (b for b in resp.content if b.type == "tool_use"):
             try:    out, err = IMPL[b.name](**b.input), False
             except Exception as e: out, err = f"{type(e).__name__}: {e}", True
             results.append({"type": "tool_result", "tool_use_id": b.id,
                             "content": out, "is_error": err})
-        messages.append({"role": "user", "content": results})
+        messages.append({"role": "user", "content": results})  # ONE message, all results
     raise RuntimeError("step limit reached")
 \end{lstlisting}
+  {\footnotesize No forced \texttt{tool\_choice}. Verify: a task needing two reads yields two results in one message.}
 \end{frame}
 
-\begin{frame}[fragile]{The same gate in C\#: approval inside the tool}
+\begin{frame}[fragile]{Code 4: log the trajectory}
+\begin{lstlisting}[language=Python]
+import json, time
+
+LOG = open(f"runs/{TASK_ID}.jsonl", "a", encoding="utf-8")
+
+def log(step, resp):
+    """One JSON line per model call: what it asked for and what it cost."""
+    LOG.write(json.dumps({
+        "t": time.time(), "step": step, "stop_reason": resp.stop_reason,
+        "input_tokens": resp.usage.input_tokens,
+        "output_tokens": resp.usage.output_tokens,
+        "calls": [{"name": b.name, "input": b.input}
+                  for b in resp.content if b.type == "tool_use"],
+    }) + "\n")
+    LOG.flush()
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Lab 03 task 5: every turn to \texttt{runs/<task>.jsonl} (tool name, arguments, tokens).
+    \item Verify Proposition~3 on your own run: \texttt{input\_tokens} should be non-decreasing
+      across steps, unless you truncate or clear history.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5: a subagent is a tool that runs the loop}
+\begin{lstlisting}[language=Python]
+READ_ONLY = [t for t in TOOLS if t["name"] in ("list_files", "read_file")]
+
+def explore(question: str) -> str:
+    """Subagent: fresh message list, read-only tools, short report back."""
+    final = run(f"{question}\n\nAnswer with file:line findings and a conclusion, "
+                "at most 150 words. Do not paste file contents.",
+                tools=READ_ONLY, max_steps=15)
+    if final.stop_reason != "end_turn":
+        return f"subagent stopped: {final.stop_reason}"
+    return "".join(b.text for b in final.content if b.type == "text")
+
+TOOLS.append(tool("explore", "Delegate a read-only investigation (where is X defined, "
+                  "who calls Y). Returns a short report, not file contents.",
+                  question="what to find out"))
+IMPL["explore"] = explore
+\end{lstlisting}
+  {\small The subagent's reads stay in its own \texttt{messages}; only the report becomes the
+  parent's \texttt{tool\_result} (Proposition~6). Verify: compare the parent's
+  \texttt{input\_tokens} on the next call with and without delegation.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 6: the same gate in C\#, inside the SDK's tool runner}
 \begin{lstlisting}[language={[Sharp]C}]
 var bash = new BetaRunnableTool {
     Name = "bash",
@@ -231,90 +1399,140 @@ var bash = new BetaRunnableTool {
         Console.Write($"run `{cmd}`? [y/N] ");
         if (Console.ReadLine()?.Trim() != "y")
             return Task.FromResult<BetaToolResultBlockParamContent>("user declined");
-        return Task.FromResult<BetaToolResultBlockParamContent>(Shell.Run(cmd));
-    } };
-var runner = client.Beta.Messages.ToolRunner(parameters, [bash], maxIterations: 30);
+        return Task.FromResult<BetaToolResultBlockParamContent>(Shell.Run(cmd)); } };
+var runner = client.Beta.Messages.ToolRunner(new MessageCreateParams {
+        Model = Environment.GetEnvironmentVariable("MODEL")!, MaxTokens = 16000,
+        Messages = [new BetaUserMessageParam { Content = task }] }, [bash], maxIterations: 30);
 BetaMessage final = await runner.RunUntilDoneAsync();
 \end{lstlisting}
-  {\footnotesize Official \texttt{Anthropic} C\# SDK, beta tool runner: the SDK owns the loop,
-  so the approval must live inside \texttt{Run}. \texttt{Shell.Run} is your helper.}
+  {\footnotesize \texttt{Anthropic} C\# SDK beta tool runner: the gate lives in \texttt{Run}. Verify: answer \texttt{n}.}
 \end{frame}
 
-\begin{frame}{What a production system prompt contains}
-  \begin{itemize}
-    \item \textbf{Identity and scope:} what the agent is for; what it must refuse.
-    \item \textbf{Environment:} working directory, OS, date, git status, available tools.
-    \item \textbf{Tool policy:} prefer dedicated tools over bash; read before editing; batch
-      independent calls in parallel.
-    \item \textbf{Engineering norms:} follow existing conventions, run tests, keep diffs small,
-      do not add unrequested features.
-    \item \textbf{Communication:} be concise; report what was verified and what was not.
-    \item \textbf{Safety:} confirm destructive or irreversible actions; never commit secrets.
-    \item \textbf{Project memory:} contents of CLAUDE.md / AGENTS.md appended (Class 05).
-  \end{itemize}
-  {\small CS146S Fall 2026 week 1 dissects real system prompts. Read one end to end: you will see
-  that most lines encode a failure someone observed.}
-\end{frame}
+\begin{frame}[fragile]{Code 7: the same layers from Claude Code's command line}
+\begin{lstlisting}
+# Tool surface: only search and read tools; it cannot edit or run commands
+claude -p "Where is VAT rounded? Answer with file:line." --tools "Read,Grep,Glob"
 
-\begin{frame}{Agent--computer interfaces (SWE-agent, 2024)}
-  \begin{itemize}
-    \item SWE-agent showed that the \emph{interface} the agent uses changes results, with the
-      same model: interfaces should be designed for LMs the way UIs are designed for people.
-    \item ACI principles it reports:
-      \begin{itemize}\small
-        \item simple, compact commands with few options;
-        \item a file viewer that shows a window of lines with line numbers, not whole files;
-        \item edits checked by a linter, rejecting syntactically invalid changes with a clear
-          message;
-        \item concise, informative feedback --- including an explicit message when a command
-          produced no output.
-      \end{itemize}
-    \item Our \texttt{edit\_file} applies the same idea: a precise error (``found 3 times; add
-      context'') is a better teacher than a silent wrong edit.
+# Permissions: the example rule from `claude --help`
+claude --allowedTools "Bash(git *) Edit"
+
+# Planning only, no edits
+claude --permission-mode plan
+
+# Sandbox + budget: a git worktree for the session, a dollar cap (print mode only)
+claude -p "Make test_vat_rounding pass; run the full suite before finishing." \
+  -w vat-fix --max-budget-usd 2 --output-format json
+\end{lstlisting}
+  \begin{itemize}\small
+    \item All flags appear in \texttt{claude -{}-help} (v2.1.346). The dollar amount is a
+      hypothetical cap.
+    \item Each flag sets one layer of today's state machine: $\Tools$ (\texttt{-{}-tools}), the
+      GATE (\texttt{-{}-allowedTools}, \texttt{-{}-permission-mode}), the workspace
+      (\texttt{-w}), the budget (\texttt{-{}-max-budget-usd}).
   \end{itemize}
 \end{frame}
 
-\begin{frame}{ReAct and the classical agent view}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{ReAct} (Yao et al., 2022)
-    \begin{itemize}\small
-      \item Interleave \emph{reasoning} traces with \emph{actions} and \emph{observations}.
-      \item Reasoning updates the plan; actions fetch facts that keep reasoning grounded.
-      \item Today's tool-calling loop is ReAct with the reasoning moved into the model's
-        thinking.
-    \end{itemize}
-    \column{0.5\textwidth}
-    \textbf{AIMA view} (Russell \& Norvig)
-    \begin{itemize}\small
-      \item Ch.~2: agent = percepts $\to$ actions; specify the task by PEAS (performance,
-        environment, actuators, sensors).
-      \item Coding agent: P = tests and review, E = repo + shell, A = edit/bash, S = tool
-        results.
-      \item Ch.~11: planning \emph{and acting} --- execution monitoring and replanning when
-        observations contradict the plan.
-    \end{itemize}
-  \end{columns}
-\end{frame}
+% =====================================================================
+% 7. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
 
-\begin{frame}{Stopping, budgets and failure handling}
+\begin{frame}{Measuring an agent: what to record}
   \begin{itemize}
-    \item \textbf{Step limit} and \textbf{token budget}: hard ceilings in the harness; log when
-      hit. (The Claude API also offers a beta \emph{task budget} the model can see.)
-    \item \textbf{Check \texttt{stop\_reason}} before reading content: \texttt{tool\_use},
-      \texttt{end\_turn}, \texttt{max\_tokens} (truncated), \texttt{refusal}.
-    \item \textbf{Tool errors are data:} return them as \texttt{tool\_result} with
-      \texttt{is\_error}, so the model can recover; do not crash the loop.
-    \item \textbf{Output truncation:} cap tool output (tail of logs, first $N$ matches) and say
-      it was truncated.
-    \item \textbf{Loop detection:} the same failing call three times is a signal to stop and
-      ask.
+    \item \textbf{Task set:} a fixed list of tasks, each with tests written \emph{before} the
+      run (Lab 03: five small tasks in \texttt{sandbox/}).
+    \item \textbf{Outcome per run:} solved yes/no, decided by the tests, never by the final
+      message.
+    \item \textbf{Cost per run:} model calls, input and output tokens (from \texttt{usage}),
+      wall time (measure it), commands declined at the gate.
+    \item \textbf{Trajectory:} the full transcript (\texttt{runs/*.jsonl}). Read the failures:
+      classify each by layer, as in Worked example 3.
+    \item \textbf{Conditions:} model id, date, step cap, tool descriptions, system prompt --- any
+      of them changes the result.
   \end{itemize}
-  \pitfall{An agent without a step limit and a sandbox is a script that runs arbitrary commands
-  written by a stochastic process. Never run it on a machine with credentials you cannot lose.}
+  \keyidea{An agent is measured on a task \emph{set}, over \emph{runs}, by an \emph{external}
+  check. Each of the three words removes a way to fool yourself.}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+\begin{frame}{Estimators: success rate and cost per completed task}
+  \begin{itemize}
+    \item \textbf{Success rate} $\hat p=k/n$ over $n$ runs, with a Wilson 95\% interval (Class 01).
+      Scratch script: $5/5\to[0.566,\,1.000]$; $3/5\to[0.231,\,0.882]$;
+      $40/50\to[0.670,\,0.888]$.
+    \item \textbf{Cost per completed task} $=\dfrac{\text{tokens (or USD) over \emph{all}
+      runs}}{\text{number solved}}$: failed runs are part of the price of a success.
+    \item \emph{Hypothetical} 5 runs of $180$k, $220$k, $410$k, $150$k, $240$k tokens; runs 3 and
+      5 failed. Total $1{,}200{,}000$; per run $240{,}000$; per completed task $400{,}000$; the
+      mean of the solved runs alone, $183{,}333$, hides the failures.
+  \end{itemize}
+  \pitfall{Reporting tokens per \emph{successful} run makes an agent that fails expensively look
+  cheap. Divide all spend by successes.}
+\end{frame}
+
+\begin{frame}{Comparing two harness designs}
+  \begin{itemize}
+    \item \textbf{Question:} does a windowed \texttt{read\_file} beat plain \texttt{cat}? Does a
+      new tool description help (Lab 03 asks you to change one and rerun)?
+    \item \textbf{Design:} same model, tasks, budgets and prompts; swap \emph{only} the factor
+      under test; several runs per task; tests as the success check. This is the SWE-agent
+      design in miniature.
+    \item \textbf{Pair by task:} compare A and B on the same task, so that easy and hard tasks do
+      not dominate the difference (Class 02, paired comparison).
+    \item \textbf{Report:} success rate with intervals, cost per completed task, and the failure
+      categories that moved.
+  \end{itemize}
+  \pitfall{Changing the model and the tool at once confounds them; so does asking the agent
+  which tool it ``preferred''. Its preference is not a measure of task success.}
+\end{frame}
+
+\begin{frame}{Threats to validity}
+  \small
+  \begin{tabular}{p{3.0cm}p{4.6cm}p{5.0cm}}
+    \toprule
+    Threat & How it fools you & Control \\
+    \midrule
+    Variance & one run per task is a sample of one & repeat runs; report intervals \\
+    Small, hand-picked tasks & 5/5 on easy tasks says little & vary tasks; hold some out \\
+    Contamination & public repos and issues may be in training data & private tasks from your
+      own code (Class 01) \\
+    Flaky tests & pass/fail flips without a code change & rerun the oracle; quarantine flakes \\
+    Weak or editable oracle & agent edits the tests or games them & protect \texttt{tests/};
+      hidden tests (Class 07) \\
+    Self-judged success & ``fixed'' counted as fixed & harness runs the suite \\
+    Harness confound & published agents differ in tools, prompt, model & compare one factor at a
+      time \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Public leaderboards rank agents on a fixed task set; they do not measure your
+  repository. Class 11 turns this into an eval method.}
+\end{frame}
+
+% =====================================================================
+% 8. PITFALLS
+% =====================================================================
+\section{Pitfalls}
+
+\begin{frame}{Failure modes, mapped to layers}
+  \small
+  \begin{tabular}{p{3.7cm}p{2.6cm}p{6.2cm}}
+    \toprule
+    Failure & Layer & Engineering response \\
+    \midrule
+    Loops on the same failing call & stopping & step cap, repeat guard \\
+    Floods context with logs & tool surface & truncate with a marker; windowed reads \\
+    Silent wrong edit & tool surface & exact-match edit, read first \\
+    Destructive command & permissions & deny list, hook, sandbox, worktree \\
+    Hallucinated tool result & protocol & answer every call, \texttt{is\_error} on failure \\
+    Quality drops late in a run & context & truncation, compaction, subagents \\
+    ``I fixed it'' & verification & tests run by the harness \\
+    Agent for a fixed pipeline & architecture & write the workflow in code \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Pitfalls in the harness code}
   \pitfall{Dropping a failed tool call instead of returning an error result: the model then
   ``remembers'' a call with no answer and may hallucinate one.}
   \pitfall{Splitting parallel tool results across several user messages: return all results of
@@ -325,20 +1543,122 @@ BetaMessage final = await runner.RunUntilDoneAsync();
   \texttt{../} and symlinks escape.}
 \end{frame}
 
-\begin{frame}{Lab brief}
-  \labbox{\textbf{\texttt{Labs/lab-03-coding-agent-anatomy/}} --- ``Build Claude Code in 200
-  lines'' (CS146S Fall 2025 week 2 / Fall 2026 week 1).
-  \begin{enumerate}\small
-    \item Write a minimal coding agent (Python; optional C\# port) with \texttt{list\_files},
-      \texttt{read\_file}, \texttt{edit\_file}, \texttt{bash}.
-    \item Add a step limit, output truncation, repo-root path checks and a confirm-before-bash
-      gate.
-    \item Run it on 5 small tasks (fix a failing test, add a CLI flag, rename a function across
-      files, add a docstring, write one test).
+\begin{frame}{Misconceptions}
+  \begin{itemize}
+    \item \textbf{``The model ran the command.''} The harness ran it. The model emitted a
+      request; your permission rules let it through (boundary frame).
+    \item \textbf{``No Edit tool, so it is read-only.''} Bash still writes (Proposition~4).
+    \item \textbf{``It ended cleanly, so it worked.''} \texttt{end\_turn} within budget means
+      the loop stopped, not that the fix is right; a small diff can still break callers.
+    \item \textbf{``More autonomy is better.''} Errors compound over steps; use the lowest tier
+      that solves the task (list L03, Question 8).
+    \item \textbf{``It remembers what it read.''} It re-reads its context every call; what was
+      truncated, cleared or never read does not exist for it (Proposition~1, Class 01).
+  \end{itemize}
+  \pitfall{Letting the agent judge its own success instead of a test result (rule file, common
+  pitfalls).}
+\end{frame}
+
+% =====================================================================
+% 9. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1 (L03 Q8): workflow or agent?}
+  \noindent{\small For each task choose single call, prompt chaining, routing, parallelization,
+  orchestrator--workers, evaluator--optimizer, or an autonomous agent (list L03, Question 8):}
+  \begin{enumerate}[(a)]\small
+    \item Translate 200 docstrings from Portuguese to English.
+    \item Classify incoming issues as bug / feature / question and send each to a different prompt.
+    \item Generate a SQL migration, then check it against the schema and retry until it applies.
+    \item Fix ``the app crashes on startup on Windows only'' in an unfamiliar repository.
+    \item Summarize one 500-line log.
   \end{enumerate}
-  \textbf{Measurable output:} tasks solved out of 5 (verified by tests), steps and input/output
-  tokens per task, and every bash command you declined and why. Commit transcripts and a
-  300-word reflection written without AI.}
+  \pause
+  \textbf{Answer.} (a) parallelization: independent, identical subtasks; (b) routing;
+  (c) evaluator--optimizer with a real checker and a cap; (d) agent, with a step budget and a
+  reproduction test as the goal; (e) single call. Rule: use an agent only when you cannot write the
+  control flow in advance.
+\end{frame}
+
+\begin{frame}{In-class exercise 2 (AIMA Ex.~10.2; L03 Q5): what is allowed?}
+  \noindent{\small Source: AIMA 3rd ed., Exercise 10.2, printed p.~396; Figure 10.1 (p.~369):
+  $\mathit{Fly}(p,\mathit{from},\mathit{to})$ has \textsc{Precond}
+  $\mathit{At}(p,\mathit{from})\wedge\mathit{Plane}(p)\wedge\mathit{Airport}(\mathit{from})\wedge
+  \mathit{Airport}(\mathit{to})$.}
+  \vspace{0.1cm}
+
+  ``What are all the applicable concrete instances of $\mathit{Fly}(p,\mathit{from},\mathit{to})$
+  in the state described by $\mathit{At}(P_1,\mathit{JFK})\wedge\mathit{At}(P_2,\mathit{SFO})\wedge
+  \mathit{Plane}(P_1)\wedge\mathit{Plane}(P_2)\wedge\mathit{Airport}(\mathit{JFK})\wedge
+  \mathit{Airport}(\mathit{SFO})$?''
+  \pause
+  \vspace{0.15cm}
+
+  \textbf{Answer.} $\mathit{Plane}(p)$ forces $p\in\{P_1,P_2\}$; $\mathit{At}$ fixes
+  $\mathit{from}$; $\mathit{Airport}(\mathit{to})$ allows both:
+  $\mathit{Fly}(P_1,\mathit{JFK},\mathit{SFO})$, $\mathit{Fly}(P_1,\mathit{JFK},\mathit{JFK})$,
+  $\mathit{Fly}(P_2,\mathit{SFO},\mathit{JFK})$, $\mathit{Fly}(P_2,\mathit{SFO},\mathit{SFO})$
+  (enumerated by \texttt{L03-check.py}; same four as the instructor's manual). No
+  $\mathit{from}\ne\mathit{to}$ precondition, so flying to the same airport is applicable.
+  \textbf{Lesson for tool schemas:} whatever the schema does not forbid is allowed.
+\end{frame}
+
+\begin{frame}{In-class exercise 3: how fast does a run get expensive?}
+  \emph{Hypothetical} run: standing prefix $n_0=8{,}000$ tokens, each turn appends
+  $\Delta=2{,}000$ tokens, no truncation.
+  \begin{enumerate}
+    \item Total input tokens for $T=10$ model calls? For $T=20$?
+    \item Doubling the turns multiplied the input by how much, and why not by 2?
+    \item Which single change lowers the second term the most?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer} (Proposition~3, scratch script). (1) $I(10)=10\cdot8{,}000+2{,}000\cdot45=
+  170{,}000$; $I(20)=20\cdot8{,}000+2{,}000\cdot190=540{,}000$. (2) About $3.2\times$: the
+  history term grows like $T(T-1)/2$, quadratic in $T$. (3) Shrink $\Delta$: truncate tool
+  results, read windows instead of files, delegate bulky reads to a subagent.
+\end{frame}
+
+\begin{frame}{In-class exercise 4: one call fails}
+  An assistant turn contains two \texttt{tool\_use} blocks, ids \texttt{A} (read a file) and
+  \texttt{B} (run the tests). B's command raises an exception in the harness.
+  \begin{enumerate}
+    \item What exactly does the harness send next?
+    \item What goes wrong if it sends only A's result? If it sends A and B in two messages?
+    \item The test run in B needed A's output to choose its arguments. What does Proposition~1
+      say about that?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer.} (1) One user message with two \texttt{tool\_result} blocks, for A and for B,
+  B marked \texttt{is\_error: true} with a hint to recover. (2) A missing result breaks the
+  contract (the follow-up is rejected, or the model invents an answer); split messages teach it to
+  stop calling in parallel. (3) It could not: arguments are fixed before any result exists. Two
+  dependent calls need two model calls.
+\end{frame}
+
+% =====================================================================
+% 10. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-03-coding-agent-anatomy/}} --- ``Build a coding agent in
+  about 200 lines'' (CS146S Fall 2025 week 2 / Fall 2026 week 1).
+  \begin{enumerate}\small
+    \item Read this repo's \texttt{.claude/settings.json}, \texttt{.claude/agents/} and
+      \texttt{rules/agents.md}; note which ideas your agent will copy.
+    \item Write \texttt{agent.py} with \texttt{read\_file}, \texttt{list\_dir},
+      \texttt{edit\_file} (exact match), \texttt{bash}; a step limit, paths confined to
+      \texttt{sandbox/}, a confirm-before-bash gate; log every turn to \texttt{runs/<task>.jsonl}.
+    \item Run it on 5 small tasks (fix a failing test, add a CLI flag, rename a function across
+      3 files, write tests for a pure function, explain a stack trace and fix the bug).
+  \end{enumerate}
+  \textbf{Measurable output:} tasks solved out of 5 (tests written before the run), median tool
+  calls per solved task, total input/output tokens, bash commands refused --- all ``measure it''.
+  Change one tool description, rerun, report the difference. Commit transcripts and a 300-word
+  reflection written without AI.}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -357,6 +1677,7 @@ BetaMessage final = await runner.RunUntilDoneAsync();
     \reading{Google/Kaggle, \emph{Agents} whitepaper, \url{https://www.kaggle.com/whitepaper-agents}}{guide}
     \reading{Yao et al., \emph{ReAct}, \url{https://arxiv.org/abs/2210.03629}}{paper}
     \reading{Yang et al., \emph{SWE-agent}, \url{https://arxiv.org/abs/2405.15793}}{paper}
+    \reading{\emph{Dive into Claude Code}, \url{https://arxiv.org/pdf/2604.14228}}{paper}
     \reading{Anthropic, \emph{Tool use overview},
       \url{https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview}}{docs}
     \reading{Anthropic, \emph{Claude Agent SDK overview},
@@ -365,26 +1686,50 @@ BetaMessage final = await runner.RunUntilDoneAsync();
 \end{frame}
 
 \begin{frame}{Self-check questions}
-  \begin{enumerate}
-    \item Draw the agent loop and label where the harness, not the model, makes decisions.
-    \item Why must every \texttt{tool\_use} block get a \texttt{tool\_result}, even on failure?
-    \item Why is ``exact-match, must be unique'' a good contract for an edit tool?
-    \item What would you put in a coding agent's system prompt that is \emph{not} in CLAUDE.md?
-    \item Name two ACI lessons from SWE-agent and apply each to a tool of your own.
-    \item Give one task that should be a workflow and one that needs an agent; justify.
-    \item List three stopping conditions and what the harness should do at each.
+  \begin{enumerate}\small
+    \item Write the PEAS description of a coding agent fixing a failing test.
+    \item Draw the agent loop as a state machine and mark every arrow the harness owns.
+    \item Why must every \texttt{tool\_use} block get a \texttt{tool\_result}, even on failure,
+      and why in one message?
+    \item Why is \texttt{edit(path, old, new)} with an exact-match \texttt{old} safer than
+      \texttt{write(path, content)}? State the guarantee.
+    \item Give two stop conditions besides ``the model stopped calling tools'', and the bound on
+      total input tokens they imply.
+    \item A reviewer has \texttt{tools: Read, Grep, Glob, Bash}. Is it read-only? Prove your
+      answer.
+    \item When does a subagent save tokens, and when does it cost more than doing the work inline?
+    \item Which workflow pattern would you use to translate 200 files, and why not an agent?
+    \item How does AIMA ch.~11's execution monitoring map onto an agent reading test output?
   \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
   \begin{itemize}
-    \item Agent = loop (model $\to$ tool calls $\to$ results $\to$ model) + tools + guardrails.
-    \item Four tools --- read, list/search, edit, bash --- cover most coding work; their error
-      messages are part of the design.
-    \item The harness owns safety: path checks, confirmation, sandbox, budgets, truncation.
-    \item System prompts encode observed failures; ACI design changes results with the same
-      model.
-    \item Prefer workflows when the path is known; use agents when it is not.
+    \item Agent = loop (model $\to$ tool calls $\to$ results $\to$ model) + tools + guardrails;
+      formally a state machine whose only learned part is the policy.
+    \item The harness owns every arrow but one: context assembly, permissions, execution,
+      truncation, budgets, acceptance.
+    \item Observations arrive one call late (Prop.~1); exact-match edits change one span or
+      nothing (Prop.~2); context and cost grow quadratically in turns without truncation
+      (Prop.~3).
+    \item Permissions act on effects (Prop.~4); caps make a run terminate with a bounded bill
+      (Prop.~5); subagents trade their own loop for a smaller parent context (Prop.~6).
+    \item Measure on a task set, over runs, with tests --- and prefer workflows when the path is
+      known.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Next class}
+  \begin{itemize}
+    \item \textbf{Class 04 --- Tool use and the Model Context Protocol.}
+    \item Today the tools were four Python functions in one file. Next:
+      \begin{itemize}
+        \item tools as a product: names, schemas, error messages, token cost;
+        \item serving them to any agent through MCP (tools, resources, prompts, transports);
+        \item when to choose MCP, a CLI or a skill.
+      \end{itemize}
+    \item Before then: get Lab 03's agent to solve one task end to end and keep its
+      \texttt{runs/*.jsonl}.
   \end{itemize}
   \keyidea{Next class: tools as a product --- schemas, ergonomics, token cost, and serving them to
   any agent through MCP.}

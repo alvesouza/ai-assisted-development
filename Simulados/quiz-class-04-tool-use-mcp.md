@@ -24,7 +24,7 @@ Q: An agent calls a create_issue tool with a bad labels argument. Which error te
 - "Invalid input. Check your arguments and then try the call again with valid values"
 <!-- YW5zOjI= -->
 > Errors that teach name the field, the expected format and an example, and echo what was received, so the model can fix the call. "400 Bad Request" with no field name or example is a listed pitfall, and a stack trace tells the model where the server broke, not what to send instead.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: actionable errors) and Common pitfalls; Anthropic, *Writing effective tools for agents*
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: actionable errors) and Common pitfalls; Anthropic, *Writing effective tools for agents*; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions": dealing with tool errors)
 
 Q: An MCP server sits in front of a vendor API and adds authentication, rate limiting and audit logging. Which Gang-of-Four pattern names that role?
 - Adapter, which converts the API's interface into the tool schema that the agent expects

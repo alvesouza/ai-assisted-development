@@ -59,7 +59,7 @@ Q: A team wants its AI reviewer to flag formatting violations and type errors on
 - Encode them as custom review rules with pack-id citations so the AI reviewer can apply them consistently
 <!-- YW5zOjI= -->
 > The first layer is deterministic: compiler, formatter, linter, type checker, tests and SAST. Anything such a tool decides should never reach the AI layer, which is reserved for specialist passes that need judgment and context. Custom rules are for team taste a tool cannot check, not for what a formatter already enforces.
-> Ref: rules/08_ai-code-review.md, Key concepts (Layered review and risk-based oversight)
+> Ref: rules/08_ai-code-review.md, Key concepts (Layered review and risk-based oversight); Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 20 Static Analysis
 > Similar: rules/08_ai-code-review.md, Self-check question 3
 
 Q: A pull request changes the authentication middleware and adds a database migration; CI and the AI reviewer are both green. Under risk-based human oversight, how should it be routed?

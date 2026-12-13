@@ -5,18 +5,48 @@
 \author{Self-study course}
 \date{}
 
+% deck-local macros
+\newcommand{\src}[1]{{\footnotesize\color{gray}#1}}
+\newcommand{\defn}[2]{\begin{block}{Definition: #1}#2\end{block}}
+\newcommand{\prop}[2]{\begin{block}{Proposition: #1}#2\end{block}}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,sealed,interface,async,await,readonly,namespace,using,get,set,is,or,when}}
+\tikzset{box/.style={draw, rounded corners, align=center, minimum height=8mm, font=\footnotesize}}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Motivation: from a demo to a product
+  \item Formal setup: calls, shapes, contracts, chunks, embeddings, rankings, prefixes, versions
+  \item Mechanism, layer by layer: shape, serving, structured output, tools, retrieval, caching, reliability, evolution, observability
+  \item Worked examples (six, all from Lista L12)
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Code: Python and C\#, each with how to verify it
+  \item Empirical side: measuring retrieval and answers, uncertainty, threats
+  \item Pitfalls
+  \item In-class exercises
+  \item Lab, readings, self-check, summary, next class
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
 \begin{frame}{Where this sits}
 \begin{center}
-\begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
-  \node[box, fill=gray!10] (p) {Class 11\\Evaluating coding\\agents and LLM features};
-  \node[box, fill=accent!15, right=of p] (c) {\textbf{Class 12}\\Building LLM-powered\\applications};
-  \node[box, fill=gray!10, right=of c] (n) {Class 13\\Delivery, operations\\and measuring impact};
+\begin{tikzpicture}[node distance=6mm and 8mm, b/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
+  \node[b, fill=gray!10] (p) {Class 11\\Evaluating coding\\agents and LLM features};
+  \node[b, fill=accent!15, right=of p] (c) {\textbf{Class 12}\\Building LLM-powered\\applications};
+  \node[b, fill=gray!10, right=of c] (n) {Class 13\\Delivery, operations\\and measuring impact};
   \draw[-Stealth, thick] (p) -- (c);
   \draw[-Stealth, thick] (c) -- (n);
 \end{tikzpicture}
@@ -24,56 +54,246 @@
 \small
 \begin{itemize}
   \item So far the LLM was a tool \emph{for} building software. Now it is a component \emph{inside} the software you ship.
-  \item CS146S covers this lightly; model lectures come from Berkeley CS294/194-196 \emph{Large Language Model Agents} (Fall 2024): LlamaIndex knowledge assistants, enterprise agents and RAG/grounding, compound AI systems and DSPy.
-  \item Classes 03--04 (agent loop, tools, MCP), 10 (injection) and 11 (evals) are prerequisites.
+  \item Model course: CS146S Fall 2025 week 8 (Automated UI and App Building) touches this only lightly; the model lectures come from Berkeley CS294/194-196 \emph{Large Language Model Agents} (Fall 2024): LlamaIndex knowledge assistants, enterprise agents and RAG/grounding, compound AI systems and DSPy.
+  \item Prerequisites: Classes 03--04 (agent loop, tools, MCP), 10 (prompt injection, OWASP LLM Top 10) and 11 (evals and error bars).
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Learning goals}
+By the end of this class you can:
 \begin{enumerate}
-  \item Decide between a single call, a workflow and an agent for a feature.
-  \item Get structured output the code can validate, and handle validation failures.
-  \item Implement a tool-calling loop with a step budget and error results.
-  \item Build retrieval-augmented generation: chunking, embeddings, hybrid search, reranking, citations.
-  \item Control cost and latency: prompt caching, streaming, budgets, timeouts.
-  \item Serve, version and observe an LLM feature so that it can be evaluated and evolved.
+  \item Choose between a single call, a fixed workflow and an agent for an application feature, and justify it.
+  \item Get machine-readable output reliably: structured outputs, validation in code, one retry, fail closed.
+  \item Build a RAG pipeline (chunking, embeddings, hybrid retrieval, reranking, citations) and evaluate retrieval separately from generation.
+  \item Use prompt caching, streaming and batching for cost and latency, and compute when caching pays.
+  \item Treat prompts, schemas and indexes as versioned, evolvable artefacts (DDIA ch 4).
+  \item Serve, log and observe an LLM feature like any other production service.
 \end{enumerate}
 \end{frame}
 
-\section{Architecture}
-\begin{frame}{Call, workflow or agent?}
+% ===============================================================
+\section{Motivation}
+\begin{frame}{A demo is not a product}
 \small
-Anthropic, \emph{Building effective agents}: use the simplest thing that works.
+Friday demo: ``ask the docs'' over the team wiki, 40 lines of code, one prompt, the whole wiki pasted into the context. It answers three questions well. Monday, in production:
 \begin{itemize}
-  \item \textbf{Single call} with good context: classification, extraction, rewriting.
-  \item \textbf{Workflows} (code decides the steps): prompt chaining, routing, parallelization, orchestrator--workers, evaluator--optimizer.
-  \item \textbf{Agents} (the model decides the steps): open-ended tasks where the path cannot be predicted.
+  \item A user asks about \texttt{ERR\_4012}. The answer is fluent, confident and about a different error.
+  \item The UI crashes: the model wrapped its JSON in a Markdown fence one time in fifty.
+  \item The bill for the week is far above the estimate: every request resends the whole wiki.
+  \item Someone asks ``why did you say that?'' --- nobody can reproduce last Tuesday's answer: the prompt was edited twice since.
+  \item The provider returns HTTP 429 during a burst; requests hang until the user gives up.
 \end{itemize}
-\begin{center}
-\begin{tikzpicture}[font=\footnotesize]
-  \draw[thick, -Stealth] (0,0) -- (12,0);
-  \node[below] at (0.8,-0.1) {single call};
-  \node[below] at (6,-0.1) {workflow};
-  \node[below] at (11.2,-0.1) {agent};
-  \node[above, text=ok] at (2.2,0.1) {predictable, cheap, testable};
-  \node[above, text=warn] at (9.8,0.1) {flexible, costly, harder to evaluate};
-\end{tikzpicture}
-\end{center}
-\keyidea{Every step to the right buys flexibility with latency, cost and a larger eval surface. Move right only when an eval shows you need to.}
+\keyidea{Each failure has an engineering fix taught today: hybrid retrieval, structured output with validation, prompt caching and budgets, versioning and logs, timeouts and fallbacks.}
 \end{frame}
 
-\begin{frame}{Reference architecture of an LLM feature}
+\begin{frame}{An LLM call is a remote dependency with four bad habits}
 \begin{center}
-\begin{tikzpicture}[node distance=5mm and 7mm, font=\footnotesize,
-  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=21mm}]
-  \node[box, fill=gray!10] (c) {Client};
-  \node[box, fill=accent!12, right=of c] (api) {Stateless API\\(validate input)};
-  \node[box, fill=accent!20, right=of api] (orc) {Orchestrator\\(prompt version)};
-  \node[box, fill=ok!15, above right=2mm and 8mm of orc] (ret) {Retriever\\(index v$n$)};
-  \node[box, fill=yellow!20, right=8mm of orc] (llm) {LLM API};
-  \node[box, fill=ok!15, below right=2mm and 8mm of orc] (tools) {Tools};
-  \node[box, fill=warn!12, right=of llm] (val) {Output\\validator};
-  \node[box, fill=gray!10, below=12mm of api] (log) {Logs and traces $\to$ eval set};
+\begin{tikzpicture}[node distance=4mm and 10mm]
+  \node[box, fill=accent!15, minimum width=30mm, minimum height=14mm] (app) {Your service};
+  \node[box, fill=yellow!20, right=30mm of app, minimum width=30mm, minimum height=14mm] (llm) {LLM API};
+  \draw[-Stealth, thick] (app.north east) -- node[above, font=\scriptsize] {prompt, tools, schema} (llm.north west);
+  \draw[-Stealth, thick] (llm.south west) -- node[below, font=\scriptsize] {text or tool call (maybe)} (app.south east);
+  \node[right=4mm of llm, align=left, font=\footnotesize, text=warn] {slow (seconds)\\costly (per token)\\non-deterministic\\can fail or be malformed};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Same reliability toolbox as any remote call (DDIA ch 1): timeouts, retries with backoff, idempotency, fallbacks, rate limits.
+  \item Plus two new habits: the output can be well-formed and \emph{wrong}, and the input can be \emph{hostile} (retrieved text and tool results are untrusted, Class 10).
+  \item Plus a cost model: you pay per token, every time --- OWASP LLM10 \emph{Unbounded Consumption} is a design concern, not an ops footnote.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Architecture characteristics of an LLM feature (FSA ch 4--5)}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 4 (p.~56): an architecture characteristic
+\begin{enumerate}
+  \item specifies a \emph{nondomain} design consideration,
+  \item \emph{influences some structural aspect} of the design,
+  \item is \emph{critical or important} to application success.
+\end{enumerate}
+Implicit ones (p.~57) are not written down but still needed: security, bounded cost.
+\end{column}
+\begin{column}{0.48\textwidth}
+For an ``ask the docs'' assistant:
+\begin{itemize}
+  \item \textbf{Latency} under a stated budget $\to$ streaming, timeouts, caching.
+  \item \textbf{Cost per request} $\to$ retrieval instead of whole-corpus context, budgets.
+  \item \textbf{Auditability} $\to$ citations, versioned prompts, request logs.
+  \item \textbf{Elasticity} (p.~70) $\to$ queueing and backoff under provider rate limits.
+\end{itemize}
+(Lista L12, Q1--Q2.)
+\end{column}
+\end{columns}
+\keyidea{Pick the top few characteristics and resolve the trade-offs explicitly; supporting all of them produces a generic, unwieldy design (FSA ch 5, pp.~65--66; Lista L12, Q3).}
+\end{frame}
+
+% ===============================================================
+\section{Formal setup}
+\begin{frame}{Object 1: the model call}
+\defn{LLM call}{A call is a function $y \sim f_{m}(x)$ where $m$ is the model id and $x = (\text{tools}, \text{system}, \text{context}, \text{question})$ is the rendered prompt. The output $y$ is either final text or a \textbf{tool call} (a name plus JSON arguments). $f_m$ is stochastic: two calls with the same $x$ may differ.}
+\small
+\begin{itemize}
+  \item The \textbf{prompt version} $v_p$ identifies the template that renders $x$; together with $m$, the index version $v_i$ and the schema version $v_s$ it is what you need to reproduce a request.
+  \item A call can end in a \textbf{fault}: timeout, HTTP error, truncated output (\texttt{max\_tokens}), refusal, or output that violates the contract.
+  \item Cost of a call: (input tokens) $\times$ (input price) $+$ (output tokens) $\times$ (output price), with cached input billed differently (later in this class).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 2: three application shapes}
+\defn{single call, workflow, agent}{
+A \textbf{single call} computes $y = f_m(x)$ once. A \textbf{workflow} is a program whose \emph{code} fixes the sequence of calls and checks (prompt chaining, routing, parallelization, orchestrator--workers, evaluator--optimizer). An \textbf{agent} is a loop in which the \emph{model} chooses the next tool call until it stops or a budget runs out.}
+\small
+\begin{itemize}
+  \item The distinction is who owns the control flow: your code or the model.
+  \item Anthropic, \emph{Building effective agents}: start with the simplest shape that works and add complexity only when it demonstrably improves outcomes.
+  \item Berkeley F24 (Khattab): a \textbf{compound AI system} treats the app as a program of modules (retrieve, generate, check); DSPy optimises the modules' prompts against a metric instead of hand-tuning strings.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 3: the output contract}
+\defn{structured output contract}{A contract is a pair $(S, V)$: a JSON Schema $S$ that fixes the shape of $y$, and a validator $V(y, \text{ctx}) \in \{\text{accept}, \text{reject}(e)\}$ that checks $S$ \emph{and} the semantic rules that depend on the request context (e.g.\ every citation was retrieved for this request).}
+\small
+\begin{itemize}
+  \item \textbf{Syntax}: is $y$ JSON at all? \quad \textbf{Shape}: does it match $S$ (types, required fields, enums, ranges)?
+  \item \textbf{Semantics}: do values make sense in context (citations $\subseteq$ retrieved ids, dates in range)? No schema can express these.
+  \item Model output is untrusted input (OWASP LLM05 \emph{Improper Output Handling}, Class 10): it is validated at the boundary like any user payload.
+  \item Keep schemas small and flat; use enumerations for any field that code branches on.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 4: corpus, chunks and index}
+\defn{chunk and index}{A corpus is a set of documents. A \textbf{chunk} $c = (\text{id}, \text{text}, \text{meta})$ is a contiguous span of one document; \text{meta} holds at least the source path and position (for citations). An \textbf{index} is a data structure over chunks that returns, for a query $q$, a ranked list of chunk ids.}
+\small
+\begin{itemize}
+  \item An index is \emph{derived data} (DDIA ch 3, Storage and Retrieval): it can be rebuilt from the documents at any time, so it is versioned and replaceable.
+  \item A \textbf{lexical} index maps each term to the list of chunks that contain it (the \emph{postings list}, DDIA ch 3, p.~79).
+  \item A \textbf{dense} (vector) index stores one embedding per chunk and returns nearest neighbours.
+  \item The chunk is the unit of retrieval \emph{and} of citation: its boundaries decide what the model can see and what the user can check.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 5: embeddings and cosine similarity}
+\defn{embedding}{An embedding model $E$ maps text to a vector $E(t)\in\mathbb{R}^d$ such that texts with related meaning map to nearby vectors (\emph{ML Design Patterns}, ch 2, Design Pattern 2: Embeddings --- ``a learnable data representation that map[s] high-cardinality data into a lower-dimensional space''). Similarity is the cosine
+\[
+\cos(\mathbf u,\mathbf v)=\frac{\mathbf u\cdot\mathbf v}{\lVert\mathbf u\rVert\,\lVert\mathbf v\rVert}\in[-1,1].
+\]}
+\small
+\begin{itemize}
+  \item Query and chunks must be embedded by the \emph{same} model $E$; vectors from two models live in unrelated coordinate systems.
+  \item Raw dot product $\mathbf u\cdot\mathbf v$ also grows with vector length; cosine removes the length.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 6: rankings and recall@$k$}
+\defn{ranking, rank, recall@$k$}{A retriever returns a ranking $r = (c_1, c_2, \dots)$; $\mathrm{rank}_r(c)$ is the position of $c$ (1 = best), undefined if $c$ is absent. For a set of queries $Q$ with one gold chunk $g_q$ each,
+\[
+\mathrm{recall@}k = \frac{1}{|Q|}\sum_{q\in Q} \mathbf 1\left[\mathrm{rank}_{r_q}(g_q)\le k\right].
+\]}
+\small
+\begin{itemize}
+  \item recall@$k$ asks: ``was the evidence among the first $k$ chunks we put in front of the model?''
+  \item It is a \emph{retrieval} metric. Answer correctness, faithfulness to the retrieved text and citation validity are \emph{generation} metrics (Class 11).
+  \item With several gold chunks per query, use the share of gold chunks found, or ``all found'', and say which.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 7: prompt prefix and cache}
+\defn{cacheable prefix}{Render the request as a token sequence $x = (x_1,\dots,x_n)$ in a fixed order: tools, then system, then messages. A \textbf{prompt cache} stores the model state for a prefix $(x_1,\dots,x_j)$ marked as a breakpoint. A later request \textbf{hits} if its first $j$ tokens are identical; otherwise it \textbf{writes} a new entry.}
+\small
+\begin{itemize}
+  \item Cost model used today: base input price $p$ per token; a cache write costs $w\,p$, a cache read $r\,p$, with $w>1>r$. Lista L12, Q11 uses $w=1.25$, $r=0.1$ (illustrative; the read multiplier varies by model --- check the provider's price list).
+  \item Any change in the prefix --- a timestamp, a reordered tool list, a user name --- changes every token after it, so nothing after it can hit.
+  \item Verify, do not assume: the response \texttt{usage} reports \texttt{cache\_creation\_input\_tokens} and \texttt{cache\_read\_input\_tokens}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 8: versions and compatibility (DDIA ch 4)}
+\defn{backward and forward compatibility}{Kleppmann, DDIA ch 4 (p.~112): \textbf{backward compatibility} --- newer code can read data that was written by older code; \textbf{forward compatibility} --- older code can read data that was written by newer code.}
+\small
+\begin{itemize}
+  \item In an LLM app the ``data formats'' are the output schema, the prompt template, the logged records and the stored embeddings. Old and new versions coexist during every rollout.
+  \item DDIA (p.~121, on Protocol Buffers and Thrift): every field added after the first deployment must be optional or have a default; a removed field's tag can never be reused. The JSON analogue: add optional fields, never rename or repurpose one.
+  \item A \textbf{versioned artefact} carries an explicit version id that is logged with every response that used it.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Object 9: faults and failures (DDIA ch 1)}
+\defn{reliability}{DDIA ch 1 (p.~6): reliability means, roughly, ``continuing to work correctly, even when things go wrong''. A \textbf{fault} is one component deviating from its spec; a \textbf{failure} is the system as a whole no longer providing the required service. Fault-tolerance mechanisms prevent faults from becoming failures.}
+\small
+\begin{itemize}
+  \item For an LLM feature the faults are: provider outage, HTTP 429, timeout, truncated or malformed output, retrieval that finds nothing, an injected document.
+  \item The failure to avoid: a wrong answer presented as right, or a hang. ``I cannot answer that from the course materials'' is a \emph{correct} response, not a failure.
+  \item DDIA p.~8: systematic faults are correlated across nodes (a bad input that crashes every instance) and cause more failures than independent ones --- keep this in mind when you count on retries.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Mechanism}
+\begin{frame}{Layer 1: choose the shape --- call, workflow or agent}
+\small
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize]
+  \draw[thick, -Stealth] (0,0) -- (13,0);
+  \node[below] at (1,-0.1) {single call};
+  \node[below] at (6.5,-0.1) {workflow};
+  \node[below] at (12,-0.1) {agent};
+  \node[above, text=ok] at (2.4,0.1) {predictable, cheap, testable};
+  \node[above, text=warn] at (10.6,0.1) {flexible, costly, harder to evaluate};
+  \node[below, align=center, font=\scriptsize, text=gray] at (6.5,-0.6) {who decides the next step: your code $\longrightarrow$ the model};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \textbf{Single call} with good context: classification, extraction, rewriting.
+  \item \textbf{Workflow}: the steps are known in advance; code calls the model at each step and checks between steps.
+  \item \textbf{Agent}: the path cannot be predicted (which logs to read depends on what the last query showed).
+  \item The Claude API docs' own test before building an agent: is the task complex, valuable enough to justify cost and latency, within the model's ability, and are errors recoverable? A ``no'' keeps you at a simpler tier.
+\end{itemize}
+\keyidea{Every step to the right buys flexibility with latency, cost and a larger eval surface. Move right only when an eval shows the simpler shape fails.}
+\end{frame}
+
+\begin{frame}{Workflow patterns: code owns the control flow}
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 6mm]
+  \node[font=\footnotesize\bfseries, anchor=east] at (-0.2,0) {Chaining};
+  \node[box, fill=yellow!20] (a1) at (0.8,0) {LLM 1};
+  \node[box, fill=gray!10, right=of a1] (g1) {check};
+  \node[box, fill=yellow!20, right=of g1] (a2) {LLM 2};
+  \node[box, fill=gray!10, right=of a2] (o1) {out};
+  \foreach \x/\y in {a1/g1,g1/a2,a2/o1} \draw[-Stealth] (\x) -- (\y);
+  \node[font=\footnotesize\bfseries, anchor=east] at (-0.2,-1.6) {Routing};
+  \node[box, fill=yellow!20] (r) at (0.8,-1.6) {classify};
+  \node[box, fill=accent!12, right=8mm of r, yshift=5mm] (h1) {handler A};
+  \node[box, fill=accent!12, right=8mm of r, yshift=-5mm] (h2) {handler B};
+  \draw[-Stealth] (r) -- (h1); \draw[-Stealth] (r) -- (h2);
+  \node[font=\footnotesize\bfseries, anchor=east] at (7.6,-1.6) {Parallel};
+  \node[box, fill=yellow!20] (p1) at (8.6,-1.1) {LLM};
+  \node[box, fill=yellow!20] (p2) at (8.6,-2.1) {LLM};
+  \node[box, fill=gray!10, right=6mm of p1, yshift=-5mm] (agg) {aggregate};
+  \draw[-Stealth] (p1) -- (agg); \draw[-Stealth] (p2) -- (agg);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item From Anthropic, \emph{Building effective agents}: prompt chaining, routing, parallelization, orchestrator--workers, evaluator--optimizer.
+  \item The checks between steps are ordinary code: non-empty, length limit, schema valid, allowed label.
+  \item A workflow is evaluated step by step: each arrow is a place to log and to test.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 2: the reference architecture of an LLM feature}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 7mm, bb/.style={box, minimum width=21mm, minimum height=9mm}]
+  \node[bb, fill=gray!10] (c) {Client};
+  \node[bb, fill=accent!12, right=of c] (api) {Stateless API\\(validate input)};
+  \node[bb, fill=accent!20, right=of api] (orc) {Orchestrator\\(prompt $v_p$)};
+  \node[bb, fill=ok!15, above right=2mm and 8mm of orc] (ret) {Retriever\\(index $v_i$)};
+  \node[bb, fill=yellow!20, right=8mm of orc] (llm) {LLM API\\(model $m$)};
+  \node[bb, fill=ok!15, below right=2mm and 8mm of orc] (tools) {Tools};
+  \node[bb, fill=warn!12, right=of llm] (val) {Output\\validator ($v_s$)};
+  \node[bb, fill=gray!10, below=12mm of api] (log) {Logs and traces $\to$ eval set};
   \draw[-Stealth] (c) -- (api);
   \draw[-Stealth] (api) -- (orc);
   \draw[-Stealth] (orc) -- (ret);
@@ -85,36 +305,757 @@ Anthropic, \emph{Building effective agents}: use the simplest thing that works.
 \end{center}
 \small
 \begin{itemize}
-  \item \textbf{Stateless serving function} (\emph{ML Design Patterns}, ch 5, Design Pattern 16): the API holds no session state, so it scales and restarts freely.
-  \item Every request is tagged with prompt version, model id and index version, so any answer can be reproduced and evaluated later.
+  \item Each box is a seam: you can test it, replace it, and log what crosses it.
+  \item Every request is tagged with $(v_p, m, v_i, v_s)$, so any answer can be reproduced and grouped by version in evals.
 \end{itemize}
 \end{frame}
 
-\section{Structured output and tools}
-\begin{frame}[fragile]{Structured output: force a schema, then validate anyway}
+\begin{frame}{Stateless serving function (ML Design Patterns, ch 5, DP 16)}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 6mm]
+  \node[box, fill=gray!10] (lb) {load balancer};
+  \node[box, fill=accent!15, below left=6mm and -4mm of lb] (s1) {\texttt{/ask}\\instance 1};
+  \node[box, fill=accent!15, below right=6mm and -4mm of lb] (s2) {\texttt{/ask}\\instance 2};
+  \node[box, fill=ok!15, below=18mm of lb, minimum width=36mm] (st) {session store\\(keyed by session id)};
+  \draw[-Stealth] (lb) -- (s1); \draw[-Stealth] (lb) -- (s2);
+  \draw[Stealth-Stealth] (s1) -- (st); \draw[Stealth-Stealth] (s2) -- (st);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item MLDP DP 16: ``a stateless function is a function whose outputs are determined purely by its inputs'', deployed behind a REST endpoint so it scales horizontally.
+  \item An LLM endpoint is stateless in the same sense if conversation history comes \emph{in} with the request or from a store keyed by session --- never from instance memory.
+  \item Then any instance can serve any request, and instances restart freely during a rollout (DDIA ch 4: rolling upgrades).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Layer 3: structured output --- constrain, then validate}
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 6mm]
+  \node[box, fill=yellow!20] (m) {model\\output $y$};
+  \node[box, fill=accent!12, right=of m] (s1) {1. parse\\JSON};
+  \node[box, fill=accent!12, right=of s1] (s2) {2. schema\\$S$};
+  \node[box, fill=accent!12, right=of s2] (s3) {3. semantics\\(citations $\subseteq$ retrieved)};
+  \node[box, fill=ok!15, right=of s3] (ok) {accept};
+  \node[box, fill=warn!12, below=8mm of s2] (rj) {retry once with the error,\\then fail closed and log};
+  \foreach \x/\y in {m/s1,s1/s2,s2/s3,s3/ok} \draw[-Stealth] (\x) -- (\y);
+  \draw[-Stealth, warn] (s1) |- (rj); \draw[-Stealth, warn] (s2) -- (rj); \draw[-Stealth, warn] (s3) |- (rj);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Constrain at generation: the provider's structured-output mode (Claude API: \texttt{output\_config.format} with a JSON Schema, or the SDK's \texttt{messages.parse}) or a strict tool schema.
+  \item Validate at receipt anyway: constrained decoding guarantees shape at best, never meaning; a fabricated citation is schema-valid.
+  \item Never repair with regexes. A rejected output becomes an eval case (Lista L12, Q10).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 4: tool calling inside a product}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 18mm, st/.style={draw, circle, minimum size=12mm, align=center, font=\scriptsize}]
+  \node[st, fill=yellow!20] (call) {call\\model};
+  \node[st, fill=accent!12, right=of call] (exec) {authorize\\+ execute};
+  \node[st, fill=gray!10, right=of exec] (res) {append\\results};
+  \node[st, fill=ok!15, below=4mm of call] (done) {final\\answer};
+  \node[st, fill=warn!12, below=4mm of res] (stop) {budget\\exhausted};
+  \draw[-Stealth] (call) -- node[above, font=\scriptsize] {\texttt{tool\_use}} (exec);
+  \draw[-Stealth] (exec) -- (res);
+  \draw[-Stealth] (res) to[bend right=22] node[above, font=\scriptsize] {step $<S$} (call);
+  \draw[-Stealth] (call) -- node[left, font=\scriptsize] {\texttt{end\_turn}} (done);
+  \draw[-Stealth] (res) -- node[right, font=\scriptsize] {step $=S$} (stop);
+\end{tikzpicture}
+\end{center}
+\footnotesize
+\begin{itemize}
+  \item The model \emph{proposes} a call (name + JSON arguments); your code checks the arguments and the user's permissions, executes, and returns a tool result. Authorization lives in code, never in the prompt.
+  \item Errors go back as tool results with \texttt{is\_error}, so the model can recover; outputs are truncated; the loop has a hard step budget $S$.
+  \item Check \texttt{stop\_reason} before reading content: \texttt{max\_tokens} means truncated, \texttt{refusal} means declined (Class 03).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1: a step budget bounds the cost of one request}
+\prop{budget bound}{Hypotheses: the loop makes at most $S$ model calls; each call has \texttt{max\_tokens} $=M$; tool results are truncated to at most $T$ tokens; the initial prompt has $I_0$ tokens. Then one request generates at most $S\,M$ output tokens, and its input to call $s$ is at most $I_0 + (s-1)(M+T)$ tokens.}
+\small
+\textbf{Proof.}
+\begin{enumerate}
+  \item Each call emits at most $M$ tokens and there are at most $S$ calls: total output $\le S M$.
+  \item Call $s$ resends the history: the initial prompt plus, for each earlier step, the model's output ($\le M$) and the tool results ($\le T$). Summing gives the bound. \hfill$\square$
+\end{enumerate}
+\begin{itemize}
+  \item With $S=8$, $M=2048$: at most $16{,}384$ output tokens per request (\texttt{numbers.py}).
+  \item Input grows linearly per step, so total input over the loop grows quadratically in $S$ --- a second reason to keep $S$ small and to cache the stable prefix.
+  \item Without $S$, $M$ and $T$, no bound exists: OWASP LLM10 \emph{Unbounded Consumption}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 5: retrieval-augmented generation (Lewis et al., 2020)}
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 5mm, bb/.style={box, minimum width=17mm}]
+  \node[font=\footnotesize\bfseries, anchor=east] at (-0.3,0) {Ingest};
+  \node[bb, fill=gray!10] (d) at (1,0) {Documents};
+  \node[bb, fill=accent!12, right=of d] (ch) {Chunk\\+ metadata};
+  \node[bb, fill=accent!12, right=of ch] (em) {Embed};
+  \node[bb, fill=ok!15, right=of em] (ix) {Vector index\\+ BM25 index};
+  \node[font=\footnotesize\bfseries, anchor=east] at (-0.3,-1.6) {Query};
+  \node[bb, fill=gray!10] (q) at (1,-1.6) {Question};
+  \node[bb, fill=accent!12, right=of q] (qe) {Embed +\\keywords};
+  \node[bb, fill=ok!15, right=of qe] (rt) {Hybrid\\top-$k$};
+  \node[bb, fill=yellow!20, right=of rt] (rr) {Rerank};
+  \node[bb, fill=accent!20, right=of rr] (g) {Generate\\with citations};
+  \foreach \x/\y in {d/ch,ch/em,em/ix,q/qe,qe/rt,rt/rr,rr/g} \draw[-Stealth] (\x) -- (\y);
+  \draw[-Stealth, dashed] (ix) -- (rt);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item RAG retrieves passages relevant to the query and conditions generation on them, so answers can use private, current data and cite their sources.
+  \item Two pipelines: ingest (offline, rebuildable) and query (online, latency-bound). Each box is versioned.
+  \item Most RAG quality problems are \emph{retrieval} problems: evaluate retrieval on its own before judging answers.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Chunking: split on structure, keep provenance}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=0.9cm, y=0.42cm]
+  \draw[fill=gray!5] (0,0) rectangle (4,-10);
+  \foreach \y/\t in {-0.6/\# Unit 12, -2.6/\#\# Learning goals, -4.6/\#\# Key concepts, -8.6/\#\# Code patterns} \node[anchor=west, font=\scriptsize\ttfamily] at (0.1,\y) {\t};
+  \draw[accent, thick, fill=accent!10, opacity=0.6] (4.2,-0.1) rectangle (4.6,-2.1);
+  \draw[accent, thick, fill=accent!10, opacity=0.6] (4.2,-2.1) rectangle (4.6,-4.1);
+  \draw[ok, thick, fill=ok!10, opacity=0.6] (4.2,-4.1) rectangle (4.6,-6.6);
+  \draw[ok, thick, fill=ok!10, opacity=0.6] (4.8,-6.0) rectangle (5.2,-8.1);
+  \draw[accent, thick, fill=accent!10, opacity=0.6] (4.2,-8.1) rectangle (4.6,-9.9);
+  \node[anchor=west, text=ok] at (5.3,-6.3) {overlap};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.53\textwidth}
+\small
+\begin{itemize}
+  \item Split at headings (or functions, sections) first; cap the size, and split a long section into pieces with a modest overlap.
+  \item Store path, heading and position with each chunk: that is the citation.
+  \item Small chunks retrieve precisely but lose context; large chunks keep context but dilute the embedding and cost tokens. Measure the trade-off with recall@$k$.
+  \item Fixed-size character splitting cuts functions and tables in half (pitfall).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Dense retrieval: the geometry of cosine similarity}
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\begin{center}
+\begin{tikzpicture}[scale=1.1, font=\scriptsize]
+  \draw[gray!50] (0,0) circle (2);
+  \draw[-Stealth] (-0.2,0) -- (2.4,0); \draw[-Stealth] (0,-0.2) -- (0,2.4);
+  \draw[-Stealth, very thick, accent] (0,0) -- (40:2) node[above right] {$\hat{\mathbf q}$};
+  \draw[-Stealth, thick, ok] (0,0) -- (55:2) node[above] {$\hat{\mathbf d}_2$};
+  \draw[-Stealth, thick, warn] (0,0) -- (5:2) node[right] {$\hat{\mathbf d}_3$};
+  \draw[ok] (40:0.7) arc (40:55:0.7); \node[ok] at (48:0.95) {$\theta$};
+  \draw[dashed, gray] (40:2) -- (55:2);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.53\textwidth}
+\small
+\begin{itemize}
+  \item Normalize every vector to unit length: $\hat{\mathbf u} = \mathbf u/\lVert\mathbf u\rVert$. Then $\cos(\mathbf u, \mathbf v) = \hat{\mathbf u}\cdot\hat{\mathbf v} = \cos\theta$.
+  \item Nearest neighbour by angle = nearest by chord length on the unit sphere (dashed): next proposition.
+  \item A vector index (exact or approximate nearest neighbour) returns the top-$k$ chunks by this similarity.
+  \item Embeddings capture meaning and blur rare exact tokens: error codes and identifiers are lexical problems.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 2: on unit vectors, cosine, dot product and distance agree}
+\prop{equivalent rankings}{Hypothesis: $\lVert\hat{\mathbf q}\rVert=\lVert\hat{\mathbf d}\rVert=1$. Then $\lVert\hat{\mathbf q}-\hat{\mathbf d}\rVert^2 = 2 - 2\cos(\hat{\mathbf q},\hat{\mathbf d})$, so ranking chunks by decreasing cosine, by decreasing dot product, or by increasing Euclidean distance gives the same order.}
+\small
+\textbf{Proof.}
+\begin{enumerate}
+  \item Expand: $\lVert\hat{\mathbf q}-\hat{\mathbf d}\rVert^2 = \hat{\mathbf q}\cdot\hat{\mathbf q} - 2\,\hat{\mathbf q}\cdot\hat{\mathbf d} + \hat{\mathbf d}\cdot\hat{\mathbf d} = 1 - 2\,\hat{\mathbf q}\cdot\hat{\mathbf d} + 1$.
+  \item For unit vectors $\hat{\mathbf q}\cdot\hat{\mathbf d} = \cos(\hat{\mathbf q},\hat{\mathbf d})$ (the denominator of the cosine is 1).
+  \item $x \mapsto 2-2x$ is strictly decreasing, so it reverses the order: largest cosine $=$ smallest distance. \hfill$\square$
+\end{enumerate}
+\begin{itemize}
+  \item Lista L12, Q9 data: cosines $14/15, 8/9, 2/3$ give squared distances $2/15=0.1333$, $2/9=0.2222$, $2/3=0.6667$: same order $d_2, d_1, d_3$ (\texttt{numbers.py}).
+  \item Without normalisation the dot product differs: it ranks $d_3$ above $d_1$ only because $\lVert\mathbf d_3\rVert=5>3$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 3: why mixing embedding models breaks retrieval}
+\prop{invariance needs both sides}{Let model B be model A followed by an orthogonal map $Q$ ($Q^\top Q=I$), i.e.\ the ``same geometry in other coordinates''. (i) If query and chunks are both embedded by B, every cosine equals its value under A. (ii) If only the chunks are re-embedded, $\cos(\mathbf q, Q\mathbf d)$ is in general different and the ranking can change.}
+\small
+\textbf{Proof.}
+\begin{enumerate}
+  \item $(Q\mathbf q)\cdot(Q\mathbf d) = \mathbf q^\top Q^\top Q\,\mathbf d = \mathbf q\cdot\mathbf d$, and $\lVert Q\mathbf u\rVert = \lVert\mathbf u\rVert$ by the same identity with $\mathbf q=\mathbf d=\mathbf u$: cosines are preserved.
+  \item With the query left in A, $\mathbf q\cdot Q\mathbf d$ has no reason to equal $\mathbf q\cdot\mathbf d$. Lista L12, Q9(c) gives a counterexample with $Q$ a coordinate permutation: the best chunk drops from first to last. \hfill$\square$
+\end{enumerate}
+\begin{itemize}
+  \item Real models are not even related by an orthogonal map, so the mixed case is worse: re-embed queries and the whole corpus together, build the new index side by side and switch atomically.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Lexical retrieval: an inverted index and BM25}
+\small
+DDIA ch 3 (p.~79): a full-text index maps each term to ``the list of IDs of all the documents that contain the word (the postings list)''. BM25 scores a chunk $c$ for query terms $t\in q$:
+\[
+\mathrm{BM25}(c,q)=\sum_{t\in q}\mathrm{idf}(t)\,\frac{f_{t,c}\,(k_1+1)}{f_{t,c}+k_1\left(1-b+b\,\frac{|c|}{\overline{|c|}}\right)},\qquad
+\mathrm{idf}(t)=\ln\!\left(\frac{N-n_t+0.5}{n_t+0.5}+1\right)
+\]
+\begin{itemize}
+  \item $f_{t,c}$: count of $t$ in $c$; $|c|$: chunk length, $\overline{|c|}$ its mean; $N$ chunks, $n_t$ of them contain $t$; common choices $k_1\in[1.2,2]$, $b=0.75$ (the code uses $1.5$, $0.75$).
+  \item Rare terms (high idf) dominate: \texttt{ERR\_4012} in one chunk outweighs \texttt{the} in all of them.
+  \item Saturation in $f_{t,c}$ and length normalisation by $b$ stop long, repetitive chunks from winning.
+  \item Exact tokens only: no synonyms, and without stemming \texttt{refreshing} does not match \texttt{refresh} (code section).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Hybrid search: fuse lexical and dense rankings}
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 7mm]
+  \node[box, fill=gray!10] (q) {query};
+  \node[box, fill=accent!12, right=of q, yshift=6mm] (bm) {BM25 top-50};
+  \node[box, fill=ok!15, right=of q, yshift=-6mm] (dn) {dense top-50};
+  \node[box, fill=yellow!20, right=of bm, yshift=-6mm] (f) {RRF fuse\\$\to$ top-20};
+  \node[box, fill=accent!20, right=of f] (rr) {rerank\\$\to$ top-5};
+  \node[box, fill=gray!10, right=of rr] (llm) {prompt};
+  \draw[-Stealth] (q) -- (bm); \draw[-Stealth] (q) -- (dn); \draw[-Stealth] (bm) -- (f); \draw[-Stealth] (dn) -- (f); \draw[-Stealth] (f) -- (rr); \draw[-Stealth] (rr) -- (llm);
+\end{tikzpicture}
+\end{center}
+\[
+\mathrm{RRF}(d) = \sum_{r \in \text{rankers}} \frac{1}{k + \mathrm{rank}_r(d)}, \qquad k = 60 \text{ (Cormack et al., 2009)}.
+\]
+\small
+\begin{itemize}
+  \item Dense vectors miss exact identifiers; BM25 misses paraphrases. Running both covers each other's blind spot.
+  \item A reranker (a cross-encoder or an LLM) reads query and chunk together and reorders the short fused list: expensive per pair, so it only sees the top candidates.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4: RRF needs no score normalisation}
+\prop{scale invariance}{Let each ranker $r$ produce scores $s_r(d)$ and rank by them (no ties). For any strictly increasing functions $g_r$, ranking by $g_r(s_r(d))$ instead gives the same RRF scores and the same fused order.}
+\footnotesize
+\textbf{Proof.}
+\begin{enumerate}
+  \item A strictly increasing $g_r$ preserves every comparison: $s_r(a)>s_r(b) \iff g_r(s_r(a))>g_r(s_r(b))$.
+  \item So $\mathrm{rank}_r(d)$ is unchanged for every $d$ and $r$; RRF reads only ranks, so every $\mathrm{RRF}(d)$ is unchanged. \hfill$\square$
+\end{enumerate}
+\begin{itemize}
+  \item BM25 scores (unbounded) and cosines (in $[-1,1]$) cannot be added directly; RRF sidesteps the problem.
+  \item The price: RRF discards how \emph{much} better one chunk was. A chunk found by one ranker scores at most $1/(k+1)$; one found by both, at ranks $\le L$, at least $2/(k+L) > 1/(k+1)$ whenever $L<k+2$. So with top-50 lists and $k=60$, single-ranker finds always fall below (Lista L12, Q8).
+  \item $k$ controls how steeply rank 1 beats rank 5: weight ratio $65/61=1.07$ at $k=60$, but $6/2=3$ at $k=1$ (\texttt{numbers.py}).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 5: answer accuracy decomposes into retrieval and generation}
+\prop{total probability}{Let $R$ be the event ``the gold chunk is in the top $k$'' and $A$ the event ``the answer is correct''. Then
+\[
+P(A) = P(R)\,P(A\mid R) + \bigl(1-P(R)\bigr)\,P(A\mid \bar R),
+\]
+and if answers need the gold chunk ($P(A\mid\bar R)\approx 0$), then $P(A) \le P(R) = \mathrm{recall@}k$.}
+\small
+\textbf{Proof.} $R$ and $\bar R$ partition the outcomes; apply the law of total probability. With $P(A\mid \bar R)=0$ and $P(A\mid R)\le 1$ the bound follows. \hfill$\square$
+\begin{itemize}
+  \item Illustration (\texttt{numbers.py}): recall@5 $=0.8$ (Lista L12, Q8(c)), $P(A\mid R)=0.9$, $P(A\mid\bar R)=0.1$ give $P(A)=0.74$. A perfect generator would only reach $0.82$.
+  \item So log, per eval question, \emph{both} ``gold retrieved?'' and ``answer correct?''. Tuning the prompt cannot fix a chunk that was never retrieved.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 6: prompt caching --- what goes in the prefix}
+\begin{center}
+\begin{tikzpicture}[x=1cm, y=1cm, font=\footnotesize]
+  \draw[fill=accent!20] (0,0) rectangle (2.6,0.8) node[midway] {tools};
+  \draw[fill=accent!20] (2.6,0) rectangle (5.6,0.8) node[midway] {system prompt};
+  \draw[fill=accent!20] (5.6,0) rectangle (9.4,0.8) node[midway] {reference docs};
+  \draw[fill=yellow!25] (9.4,0) rectangle (12.6,0.8) node[midway] {chunks + question};
+  \draw[very thick, warn] (9.4,-0.3) -- (9.4,1.1) node[above, font=\scriptsize] {breakpoint (\texttt{cache\_control})};
+  \draw[decorate, decoration={brace, mirror, amplitude=5pt}] (0,-0.1) -- (9.4,-0.1) node[midway, below=5pt] {stable prefix: identical bytes on every request};
+  \draw[decorate, decoration={brace, mirror, amplitude=5pt}] (9.45,-0.1) -- (12.6,-0.1) node[midway, below=5pt] {variable part, last};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Caching is a prefix match: render order is tools, system, messages; any byte change in the prefix invalidates everything after it.
+  \item Silent invalidators: a timestamp in the system prompt, a tool list built from an unordered set, the user's name or id before the breakpoint (which also puts personal data in the cache).
+  \item Prefixes shorter than a model-dependent minimum are not cached at all, with no error.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 6: when caching pays}
+\prop{break-even hit rate}{Hypotheses: prefix of $P$ tokens, variable part $V$, base price $p$, write multiplier $w>1$, read multiplier $r<1$; a share $h$ of requests read the cache and the rest write it. Caching costs no more than no caching iff
+\[
+h \;\ge\; h^* = \frac{w-1}{w-r}.
+\]}
+\small
+\textbf{Proof.}
+\begin{enumerate}
+  \item Expected cost per request with caching: $p\,[\,h(rP+V) + (1-h)(wP+V)\,]$; without: $p\,(P+V)$.
+  \item The $V$ terms cancel; divide by $pP>0$: $h r + (1-h) w \le 1$.
+  \item Rearrange: $w - 1 \le h(w-r)$, and $w-r>0$ gives $h \ge (w-1)/(w-r)$. \hfill$\square$
+\end{enumerate}
+With $w=1.25$, $r=0.1$: $h^*=0.25/1.15=0.2174$ (Lista L12, Q11(d)). The break-even does not depend on $P$, $V$ or $p$ --- only on the multipliers.
+\end{frame}
+
+\begin{frame}{Streaming and batching: latency versus cost}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[x=0.45cm, y=0.6cm, font=\scriptsize]
+  \draw[-Stealth] (0,0) -- (10.5,0) node[right] {time};
+  \node[anchor=east] at (0,1.5) {blocking};
+  \draw[fill=gray!20] (0,1.2) rectangle (9,1.8); \draw[fill=accent!40] (9,1.2) rectangle (10,1.8);
+  \node[anchor=east] at (0,0.6) {streaming};
+  \draw[fill=gray!20] (0,0.3) rectangle (2,0.9);
+  \foreach \x in {2,2.8,...,9.6} \draw[fill=accent!40] (\x,0.3) rectangle (\x+0.6,0.9);
+  \draw[dashed] (2,0) -- (2,2.1) node[above] {first token};
+\end{tikzpicture}
+\end{center}
+\small
+\textbf{Streaming} cuts time to first token for a chat UI; total time and cost do not change. Measure both.
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\textbf{Batching} trades latency for cost on offline jobs (eval runs, re-indexing, nightly summaries); results may come back in any order.
+\begin{itemize}
+  \item MLDP ch 5, DP 20 \emph{Keyed Predictions}: ``have the client supply a key associated with each input'' so outputs that arrive out of order can be joined back.
+  \item Claude Message Batches does exactly this: each request carries a \texttt{custom\_id}; join results by it, never by position.
+\end{itemize}
+\textbf{Response caching} keyed on (prompt version, model, normalised input) avoids repeat calls entirely.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Layer 7: reliability --- timeouts, retries, fallbacks}
+\begin{center}
+\begin{tikzpicture}[x=0.75cm, font=\scriptsize]
+  \draw[-Stealth] (0,0) -- (17,0) node[right] {s};
+  \foreach \a/\b/\t in {0/1/try 1, 2/3/try 2, 5/6/try 3, 10/11/try 4} {\draw[fill=warn!25] (\a,0.2) rectangle (\b,0.7); \node at ({(\a+\b)/2},1) {\t};}
+  \draw[decorate, decoration={brace, mirror, amplitude=3pt}] (1,-0.1) -- (2,-0.1) node[midway, below=3pt] {1};
+  \draw[decorate, decoration={brace, mirror, amplitude=3pt}] (3,-0.1) -- (5,-0.1) node[midway, below=3pt] {2};
+  \draw[decorate, decoration={brace, mirror, amplitude=3pt}] (6,-0.1) -- (10,-0.1) node[midway, below=3pt] {4};
+  \draw[fill=ok!20] (12,0.2) rectangle (16,0.7) node[midway] {fallback answer};
+  \draw[thick, warn] (16.5,-0.2) -- (16.5,1.2) node[above] {deadline};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Exponential backoff (waits $1, 2, 4$ s, plus random jitter so clients do not retry in lockstep) under one overall deadline; then fall back: a smaller model, a cached answer, or ``cannot answer now''.
+  \item Retry only idempotent requests; the SDKs already retry some errors themselves (Python \texttt{max\_retries}, default 2) --- do not stack a second loop on top without counting.
+  \item If attempts failed \emph{independently} with $p=0.05$, three would all fail with $p^3=1.25\times10^{-4}$. Outages and 429 bursts are correlated (DDIA ch 1), so real numbers are worse: measure them.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 8: evolution --- schemas, prompts and indexes change}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 40mm]
+  \node[box, fill=accent!12] (w1) {writer v1\\(prompt v1)};
+  \node[box, fill=accent!25, below=of w1] (w2) {writer v2\\adds \texttt{follow\_up}};
+  \node[box, fill=ok!12, right=of w1] (r1) {reader v1\\(old service)};
+  \node[box, fill=ok!25, right=of w2] (r2) {reader v2\\(new service)};
+  \node[box, fill=gray!10, right=12mm of r1, yshift=-6mm] (log) {logged\\answers};
+  \draw[-Stealth] (w2) -- node[above, sloped, font=\scriptsize, pos=0.22] {forward} (r1);
+  \draw[-Stealth] (w1) -- node[above, sloped, font=\scriptsize, pos=0.78] {backward} (r2);
+  \draw[-Stealth] (w1) -- (r1); \draw[-Stealth] (w2) -- (r2);
+  \draw[-Stealth, dashed] (log) -- (r2);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Adding an optional field is safe both ways: old readers ignore it, new readers treat it as optional when reading old logs.
+  \item Renaming or repurposing a field breaks forward compatibility for every old reader. Add the new field, migrate readers, remove the old one last.
+  \item A new embedding model is a new index version: build it side by side, evaluate it, switch atomically, keep the old one for rollback.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Keeping the index fresh: streams and change data capture}
+\begin{center}
+\begin{tikzpicture}[node distance=4mm and 8mm]
+  \node[box, fill=gray!10] (db) {system of record\\(docs, tickets)};
+  \node[box, fill=yellow!20, right=of db] (log) {change log\\(ordered events)};
+  \node[box, fill=accent!12, right=of log] (ing) {re-chunk\\+ re-embed};
+  \node[box, fill=ok!15, right=of ing] (ix) {index $v_i$};
+  \node[box, fill=gray!10, below=6mm of log] (req) {request log};
+  \node[box, fill=warn!12, right=of req] (ev) {evals, dashboards};
+  \draw[-Stealth] (db) -- (log); \draw[-Stealth] (log) -- (ing); \draw[-Stealth] (ing) -- (ix); \draw[-Stealth] (req) -- (ev);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item DDIA ch 11 (p.~454): change data capture is ``the process of observing all data changes written to a database and extracting them in a form in which they can be replicated to other systems''; a search index is one such derived system.
+  \item Applied in order, the change log keeps the index consistent with the source; deletions matter as much as inserts (a deleted policy must stop being cited).
+  \item The request log is a second stream: it feeds monitoring and the eval set.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 9: observability --- log what an eval needs}
+\begin{center}
+\begin{tikzpicture}[x=0.9cm, y=0.5cm, font=\scriptsize]
+  \draw[fill=gray!15] (0,3) rectangle (14,3.8); \node[anchor=west] at (0.1,3.4) {request \texttt{/ask} (trace)};
+  \draw[fill=ok!25] (0.3,2) rectangle (3.2,2.8); \node at (1.75,2.4) {retrieve};
+  \draw[fill=yellow!30] (3.3,1) rectangle (9.5,1.8); \node at (6.4,1.4) {LLM call 1};
+  \draw[fill=accent!20] (9.6,0) rectangle (11.2,0.8); \node at (10.4,0.4) {tool};
+  \draw[fill=yellow!30] (11.3,1) rectangle (13.5,1.8); \node at (12.4,1.4) {LLM call 2};
+  \draw[fill=warn!20] (13.55,2) rectangle (13.95,2.8);
+  \node[anchor=west, text=warn] at (14,2.4) {validate};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Per request: request id, prompt / schema / index versions, model id, retrieved chunk ids and scores, input tokens split by cache status, output tokens, latency (first token and total), cost, validation result, user feedback.
+  \item Spans per stage (retrieval, each LLM call, each tool call); OpenTelemetry has GenAI semantic conventions (\texttt{gen\_ai.*} attributes) for these.
+  \item MLDP ch 6 (reproducibility; e.g.\ DP 27 Model Versioning): pin versions so last week's answer can be replayed. Bad production cases become eval tasks.
+\end{itemize}
+\pitfall{Prompts and answers contain user data: log identifiers, apply retention and access control (\texttt{rules/security.md} \#5).}
+\end{frame}
+
+% ===============================================================
+\section{Worked examples}
+\begin{frame}{Worked example 1: choose the shape (Lista L12, Q7)}
+\small
+\textbf{Problem} (original exercise in the list). For each feature, choose a single call, a fixed workflow or an agent; justify; say what would make you move one step right.
+\begin{enumerate}[(a)]
+  \item Classify each incoming support ticket into one of six fixed queues.
+  \item For every merged PR: summarize the diff, translate the summary into Portuguese, post it to the release-notes channel.
+  \item ``Why did checkout latency jump last night?'': the assistant may query logs, metrics, recent deploys and runbooks as it sees fit, read-only.
+\end{enumerate}
+\textbf{Method.} Ask two questions per feature: (1) are the steps known in advance? (2) is the output a fixed set or a free path?
+\keyidea{The test is who must decide the next step. If your code can, it should.}
+\end{frame}
+
+\begin{frame}{Worked example 1: answer and interpretation}
+\small
+\begin{center}
+\begin{tabular}{@{}p{0.6cm}p{2.2cm}p{10.2cm}@{}}
+\toprule
+ & Shape & Why, and what moves it right \\
+\midrule
+(a) & single call & Fixed input and output (an enum of six labels in a structured output); cheap, fast, evaluated by accuracy on a labelled set. Move right only if an eval shows a sub-step (e.g.\ language detection first) helps.\\
+(b) & workflow (chaining) & Steps and order known: summarize $\to$ check $\to$ translate $\to$ check $\to$ post. The model never decides whether to post. An agent adds cost and an unpredictable path for no gain.\\
+(c) & agent, bounded & The path depends on what each query shows. Read-only tools, step budget, truncated tool output, an ``I could not determine'' exit; remediation stays with a human (Class 13).\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Interpretation.} The three shapes are not a maturity ladder: (a) stays a single call forever if the eval is good. Moving right is a cost you pay for a measured gain.
+\end{frame}
+
+\begin{frame}{Worked example 2: hybrid search with RRF (Lista L12, Q8)}
+\small
+\textbf{Problem.} A user asks ``\texttt{ERR\_4012} when refreshing the token''. The gold chunk is \texttt{d7}. The retrievers return (rank 1 first):
+\begin{center}
+\begin{tabular}{lccccc}
+\toprule
+Rank & 1 & 2 & 3 & 4 & 5\\
+\midrule
+Lexical (BM25) & d3 & d7 & d1 & d9 & d2\\
+Dense (embeddings) & d1 & d3 & d5 & d2 & d8\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[(a)]
+  \item Fuse with $\mathrm{RRF}(d)=\sum_r 1/(k+\mathrm{rank}_r(d))$, $k=60$ (absent: no contribution). Scores to 7 decimals, fused order.
+  \item Is the gold chunk in the top 3 / top 5 of each ranking? Why did dense retrieval miss it, and what does that say about how many fused candidates to pass to a reranker?
+  \item Over five queries the fused system put the gold chunk at ranks 1, 2, 4, ``not in top 5'', 3. Compute recall@1, @3, @5.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 2: steps}
+\small
+\textbf{(a) Scores.} Documents in both lists get two terms:
+\[
+\mathrm{RRF}(d3)=\tfrac{1}{61}+\tfrac{1}{62}=0.0325225,\quad
+\mathrm{RRF}(d1)=\tfrac{1}{63}+\tfrac{1}{61}=0.0322665,\]\[
+\mathrm{RRF}(d2)=\tfrac{1}{65}+\tfrac{1}{64}=0.0310096.
+\]
+Documents in one list only: $d7=\tfrac1{62}=0.0161290$, $d5=\tfrac1{63}=0.0158730$, $d9=\tfrac1{64}=0.0156250$, $d8=\tfrac1{65}=0.0153846$.
+\begin{center}
+\begin{tikzpicture}[x=0.75cm, font=\scriptsize]
+  \foreach \d/\s/\i in {d3/0.0325225/1, d1/0.0322665/2, d2/0.0310096/3, d7/0.0161290/4, d5/0.0158730/5, d9/0.0156250/6, d8/0.0153846/7} {
+    \draw[fill=accent!25] (\i*1.7-1.7, 0) rectangle ++(1.2, {\s*60});
+    \node[below] at (\i*1.7-1.1, 0) {\d};
+    \node[above, font=\tiny] at (\i*1.7-1.1, {\s*60}) {\s};
+  }
+  \draw[warn, thick] (5.0,-0.05) rectangle (6.4,1.45);
+\end{tikzpicture}
+\end{center}
+Fused order: d3, d1, d2, \textcolor{warn}{d7}, d5, d9, d8 (no ties). Checked by \texttt{Listas/check/L12-check.py}.
+\end{frame}
+
+\begin{frame}{Worked example 2: answer and interpretation}
+\small
+\textbf{(b) Hits.} Lexical: d7 at rank 2 (hit at 3 and 5). Dense: absent (miss at both). Fused: rank 4 (miss at 3, hit at 5).
+\begin{itemize}
+  \item The query hinges on an exact identifier, \texttt{ERR\_4012}; embeddings encode meaning and blur rare tokens, BM25 matches them exactly --- the reason hybrid search exists.
+  \item RRF rewards agreement, so d7 (found by one ranker) falls below every document both found (Proposition 4). Therefore pass a generous fused top-$k$ (e.g.\ 20) to a reranker, not the fused top-3 straight to the model.
+\end{itemize}
+\textbf{(c) Recall.} Gold ranks $\{1,2,4,\varnothing,3\}$: recall@1 $=1/5=0.2$; recall@3 $=3/5=0.6$; recall@5 $=4/5=0.8$.
+\keyidea{Fusion does not pick the right answer for you; it builds a candidate list with high recall. Precision is the reranker's job.}
+\end{frame}
+
+\begin{frame}{Worked example 3: cosine similarity and a model change (Lista L12, Q9)}
+\small
+\textbf{Problem.} A toy embedding model A maps the query to $\mathbf q=(1,2,2)$ and three chunks to $\mathbf d_1=(2,1,2)$, $\mathbf d_2=(0,3,4)$, $\mathbf d_3=(4,0,3)$.
+\begin{enumerate}[(a)]
+  \item Rank the chunks by cosine similarity, with exact values.
+  \item Rank them by raw dot product. Why do the rankings differ, and which should the index use for unnormalized vectors?
+  \item The team switches to model B but re-embeds only the chunks; the query is still embedded by A. B is stylized as $(x_1,x_2,x_3)\mapsto(x_3,x_1,x_2)$. Recompute the cosines between $\mathbf q$ (from A) and the chunks (from B), then with both from B. Conclude.
+\end{enumerate}
+\textbf{Method.} Norms first, then dot products, then divide; for (c) apply the map to the chunk vectors only, then to both (Proposition 3).
+\end{frame}
+
+\begin{frame}{Worked example 3: steps}
+\small
+\textbf{(a)} $\lVert\mathbf q\rVert=3$, $\lVert\mathbf d_1\rVert=3$, $\lVert\mathbf d_2\rVert=\lVert\mathbf d_3\rVert=5$. Dot products: $\mathbf q\cdot\mathbf d_1=2+2+4=8$, $\mathbf q\cdot\mathbf d_2=0+6+8=14$, $\mathbf q\cdot\mathbf d_3=4+0+6=10$.
+\[
+\cos_1 = \tfrac{8}{9}=0.8889,\qquad \cos_2=\tfrac{14}{15}=0.9333,\qquad \cos_3=\tfrac{10}{15}=0.6667 \quad\Rightarrow\quad d_2, d_1, d_3.
+\]
+\textbf{(b)} By dot product $8, 14, 10$: order $d_2, d_3, d_1$. $d_3$ beats $d_1$ only because it is longer ($5>3$). Use cosine, or normalize every vector to unit length (then dot product $=$ cosine, Proposition 2).
+
+\textbf{(c)} $B(\mathbf d_1)=(2,2,1)$, $B(\mathbf d_2)=(4,0,3)$, $B(\mathbf d_3)=(3,4,0)$. With $\mathbf q$ from A:
+\[
+\cos = \tfrac{8}{9}=0.8889,\quad \tfrac{10}{15}=0.6667,\quad \tfrac{11}{15}=0.7333 \quad\Rightarrow\quad d_1, d_3, d_2.
+\]
+With the query also from B, the permutation preserves dot products and norms: $\tfrac89, \tfrac{14}{15}, \tfrac23$ again, order $d_2, d_1, d_3$.
+\end{frame}
+
+\begin{frame}{Worked example 3: answer and interpretation}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & $d_1$ & $d_2$ & $d_3$\\
+\midrule
+cos, A/A & 0.8889 & \textbf{0.9333} & 0.6667\\
+dot, A/A & 8 & \textbf{14} & 10\\
+cos, A/B (mixed) & \textbf{0.8889} & \textcolor{warn}{0.6667} & 0.7333\\
+cos, B/B & 0.8889 & \textbf{0.9333} & 0.6667\\
+\bottomrule
+\end{tabular}
+\end{center}
+\small Values checked by \texttt{Listas/check/L12-check.py}.
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item In the mixed index the best chunk drops from first to \emph{last}, with no error raised anywhere.
+  \item Both-from-B restores the original ranking: the geometry was the same, the coordinates were not.
+  \item Rule: re-embed queries and the whole corpus together, build the new index side by side, evaluate recall@$k$ on both, switch atomically.
+\end{itemize}
+\end{column}
+\end{columns}
+\pitfall{Store the embedding model id with every vector and refuse queries whose model id differs from the index's.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: validate structured output (Lista L12, Q10)}
+\small
+\textbf{Problem.} The endpoint expects \texttt{answer} (non-empty string), \texttt{citations} (non-empty list of chunk ids) and \texttt{confidence} (number in $[0,1]$). Retrieved for this request: \texttt{docs/auth.md\#L40}, \texttt{docs/errors.md\#L12}. The model returned:
+\begin{lstlisting}
+R1 {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": 0.8}
+R2 ```json {"answer": ..., "citations": ["docs/auth.md#L40"], "confidence": 0.8} ```
+R3 {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": "0.8"}
+R4 {"answer": "Refresh the token.", "citations": ["docs/auth.md#L40"], "confidence": true}
+R5 {"answer": "Refresh the token.", "citations": ["docs/billing.md#L3"], "confidence": 0.8}
+R6 {"answer": "Refresh the token.", "citations": ["docs/errors.md#L12"], "confidence": 1,
+    "follow_up": ["Rotate the key?"]}
+R7 {"answer": "Refresh the token.", "citations": [], "confidence": 0.8}
+\end{lstlisting}
+(R2 abridged.) (a) Write \texttt{parse(raw, allowed\_sources)} with the standard library; unknown extra fields ignored. (b) Accept or reject each. (c) What after a rejection? (d) v2 adds a field and renames \texttt{confidence} to \texttt{score}: who breaks?
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: the validator (a)}
+\begin{lstlisting}[language=Python]
+def parse(raw: str, allowed_sources: set[str]) -> Answer:   # Answer: frozen dataclass
+    data = json.loads(raw)            # JSONDecodeError is a ValueError
+    if not isinstance(data, dict):
+        raise ValueError("top level must be a JSON object")
+    for key in ("answer", "citations", "confidence"):
+        if key not in data:
+            raise ValueError(f"missing field: {key}")
+    text, cites, conf = data["answer"], data["citations"], data["confidence"]
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("answer must be a non-empty string")
+    if not isinstance(cites, list) or not cites or not all(isinstance(c, str) for c in cites):
+        raise ValueError("citations must be a non-empty list of strings")
+    # bool is a subclass of int in Python: reject it explicitly
+    if isinstance(conf, bool) or not isinstance(conf, (int, float)) or not 0 <= conf <= 1:
+        raise ValueError("confidence must be a number in [0, 1]")
+    unknown = set(cites) - allowed_sources
+    if unknown:
+        raise ValueError(f"cited passages that were not retrieved: {sorted(unknown)}")
+    return Answer(text, cites, float(conf))
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: observed outcomes (b) and what to do (c)}
+\src{Output of \texttt{Listas/check/L12/structured\_output.py}, run by \texttt{Listas/check/L12-check.py}:}
+\begin{lstlisting}
+R1 accepted Answer(answer='Refresh the token.', citations=['docs/auth.md#L40'], confidence=0.8)
+R2 rejected: JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+R3 rejected: ValueError: confidence must be a number in [0, 1]
+R4 rejected: ValueError: confidence must be a number in [0, 1]
+R5 rejected: ValueError: cited passages that were not retrieved: ['docs/billing.md#L3']
+R6 accepted Answer(answer='Refresh the token.', citations=['docs/errors.md#L12'], confidence=1.0)
+R7 rejected: ValueError: citations must be a non-empty list of strings
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item R4 is the trap: \texttt{True} is an \texttt{int} in Python, so a naive \texttt{isinstance(conf, (int, float))} accepts it as confidence 1.0.
+  \item R5 is schema-valid and still wrong: a fabricated or injected citation. Only the semantic check catches it.
+  \item (c) Use structured-output mode so R2 cannot occur; on a violation retry once with the error in the prompt, then fail closed (``cannot answer now''); log raw output, error, prompt version and model id so it becomes an eval case.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 4: schema evolution (d) and interpretation}
+\small
+\textbf{(d)} DDIA ch 4 (p.~112): backward compatibility = newer code reads data written by older code; forward compatibility = older code reads data written by newer code.
+\begin{itemize}
+  \item \textbf{Add} \texttt{follow\_up}: safe both ways. The old \texttt{parse} ignores it (R6 shows it); new code treats it as optional when reading logged v1 answers.
+  \item \textbf{Rename} \texttt{confidence} $\to$ \texttt{score}: breaks forward compatibility. Every old reader (deployed services, log consumers, dashboards) raises ``missing field: confidence''.
+  \item \textbf{Safe path}: add \texttt{score} alongside \texttt{confidence}; migrate readers; remove the old field only when no reader needs it; version prompt and schema and log both versions with each response.
+\end{itemize}
+\textbf{Answer.} Accept R1 and R6; reject R2--R5 and R7. Retry once, then fail closed. Add fields; never rename or repurpose one in a single step.
+\keyidea{A schema is an API with readers you do not control --- including your own logs from last month.}
+\end{frame}
+
+\begin{frame}{Worked example 5: prompt caching cost (Lista L12, Q11)}
+\small
+\textbf{Problem} (prices illustrative). Per request: stable prefix $P=20{,}000$ tokens (tools, system prompt, reference documents), variable part $V=500$ tokens (user's name and question). Input price $p=3$ USD per million tokens; cache write $1.25\,p$, cache read $0.1\,p$. All $N=1{,}000$ requests arrive while the cache entry is alive; ignore output tokens.
+\begin{enumerate}[(a)]
+  \item Cost without caching.
+  \item Cost with the stable prefix first and marked cacheable (only the first request writes). Saving in percent.
+  \item A developer moves the user's name to the start of the prompt, keeping the marker. Cost now?
+  \item Break-even hit rate $h$.
+  \item Which fields would you log so (b)--(d) can be audited and a bad answer reproduced?
+\end{enumerate}
+\textbf{Method.} Price each request type (write, read, uncached) once; count how many of each occur.
+\end{frame}
+
+\begin{frame}{Worked example 5: steps}
+\small
+\textbf{(a)} $C_0=N(P+V)\,p=1000\times20{,}500\times3\times10^{-6}=61.5$ USD.
+
+\textbf{(b)} First request writes: $(1.25P+V)\,p=25{,}500\,p=0.0765$ USD. The other 999 read: $(0.1P+V)\,p=2{,}500\,p=0.0075$ USD each, $7.4925$ in total.
+\[
+C_1 = 0.0765+7.4925 = 7.569 \text{ USD},\qquad \text{saving } 1-\tfrac{7.569}{61.5}=0.8769 = 87.7\%.
+\]
+\textbf{(c)} The cache matches on an exact prefix. With the name first, no two users share a prefix: every request writes.
+\[
+C_2=N(1.25P+V)\,p=1000\times25{,}500\times3\times10^{-6}=76.5 \text{ USD} \quad (24\% \text{ more than no caching}).
+\]
+\textbf{(d)} Proposition 6: $h^*=(1.25-1)/(1.25-0.1)=0.2174$.
+
+All values checked by \texttt{Listas/check/L12-check.py}.
+\end{frame}
+
+\begin{frame}{Worked example 5: answer and interpretation}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{center}
+\begin{tikzpicture}[x=0.9cm, y=0.042cm, font=\scriptsize]
+  \draw[-Stealth] (0,0) -- (0,85) node[above] {USD};
+  \draw (0,0) -- (5.2,0);
+  \draw[fill=gray!30] (0.4,0) rectangle (1.4,61.5); \node[above] at (0.9,61.5) {61.5};
+  \draw[fill=ok!40] (2.0,0) rectangle (3.0,7.569); \node[above] at (2.5,7.569) {7.57};
+  \draw[fill=warn!40] (3.6,0) rectangle (4.6,76.5); \node[above] at (4.1,76.5) {76.5};
+  \node[below, align=center] at (0.9,0) {no\\cache};
+  \node[below, align=center] at (2.5,0) {prefix\\first};
+  \node[below, align=center] at (4.1,0) {name\\first};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.5\textwidth}
+\footnotesize
+\begin{itemize}
+  \item The same code with one field moved swings the bill by a factor of 10 --- and nothing fails, so no test catches it.
+  \item Name-first also puts personal data in the cached prefix.
+  \item \textbf{(e)} Log per request: request id, prompt / schema / index versions, model id, chunk ids and scores, input tokens split into cache-write / cache-read / uncached, output tokens, latency, cost, validation result --- identifiers, not raw personal data.
+\end{itemize}
+\end{column}
+\end{columns}
+\keyidea{Assert in an integration test that a second identical request reports \texttt{cache\_read\_input\_tokens} $>0$.}
+\end{frame}
+
+\begin{frame}{Worked example 6: agents for enterprise knowledge (Biswas \& Talukdar ch 10; Lista L12, Q6)}
+\small
+\textbf{Source.} Biswas \& Talukdar, \emph{Building Agentic AI Systems}, ch 10, Question 4, printed p.~236; answer printed p.~237; use case pp.~226--228. ``Using the enterprise knowledge management use case from the chapter, explain how different agents collaborate to solve complex information retrieval problems.''
+
+\textbf{The use case} (summarised from the text reproduced in Lista L12, Q6): a \emph{query understanding agent} (processes natural language questions; identifies implicit context and requirements; breaks down complex queries into subtasks), a \emph{knowledge navigation agent} (maps relationships between knowledge sources; maintains context across documents; tracks information provenance), and a \emph{response synthesis agent} (combines information from multiple sources; adapts detail level to user role; maintains consistency across interactions). They collaborate through a shared understanding of organizational context, continuous learning from user interactions, and dynamic adaptation to user roles. An access control layer (role-based access, security classification, audit logging) sits beside the data sources.
+
+\textbf{Method.} Map each agent to a RAG stage from this class, then ask what must be code and what may be a model.
+\end{frame}
+
+\begin{frame}{Worked example 6: answer and engineering reading}
+\small
+\begin{center}
+\begin{tikzpicture}[node distance=3mm and 7mm]
+  \node[box, fill=yellow!20] (qu) {query understanding\\(rewrite, decompose)};
+  \node[box, fill=warn!12, right=4mm of qu] (ac) {access filter\\(code)};
+  \node[box, fill=ok!15, right=4mm of ac] (kn) {knowledge navigation\\(hybrid retrieval + provenance)};
+  \node[box, fill=accent!20, right=4mm of kn] (rs) {response synthesis\\(grounded, cited)};
+  \foreach \x/\y in {qu/ac,ac/kn,kn/rs} \draw[-Stealth] (\x) -- (\y);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \textbf{Book's answer} (p.~237), in our steps: query understanding decomposes the question and surfaces implicit context; knowledge navigation retrieves across sources and keeps provenance; response synthesis merges the evidence at the user's role level; they share organizational context and learn from interactions.
+  \item \textbf{Engineering reading}: this is a RAG pipeline split into stages. Access control filters chunks \emph{in code, before} any model sees them --- authorization never lives in the prompt.
+  \item A fixed workflow of these three stages is easier to evaluate than three free-running agents; move to agents only if an eval shows the fixed path fails (worked example 1).
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Code}
+\begin{frame}[fragile]{Code 1 (Python): structured answer with the Claude SDK}
 \begin{lstlisting}[language=Python]
 import os, anthropic
 from pydantic import BaseModel, Field
 
-class Answer(BaseModel):
+class Citation(BaseModel):
+    path: str
+    heading: str
+class Answer(BaseModel):                     # the lab's schema
     answer: str
-    citations: list[str] = Field(description="ids of chunks used")
-    confident: bool
+    citations: list[Citation]
+    confidence: float = Field(ge=0, le=1)
 
-client = anthropic.Anthropic()          # key from ANTHROPIC_API_KEY
-resp = client.messages.create(
-    model=os.environ["MODEL"], max_tokens=1024,
-    tools=[{"name": "submit_answer", "description": "Return the final answer.",
-            "input_schema": Answer.model_json_schema()}],
-    tool_choice={"type": "tool", "name": "submit_answer"},
-    messages=[{"role": "user", "content": prompt}])
-block = next(b for b in resp.content if b.type == "tool_use")
-ans = Answer.model_validate(block.input)  # raises on schema violation
+client = anthropic.Anthropic(timeout=30.0, max_retries=2)   # seconds; SDK retries
+resp = client.messages.parse(model=os.environ["MODEL"], max_tokens=2048,
+    system=[{"type": "text", "text": RULES, "cache_control": {"type": "ephemeral"}}],
+    messages=[{"role": "user", "content": render(chunks, question)}],
+    output_format=Answer)
+ans = resp.parsed_output                     # a validated Answer instance
 \end{lstlisting}
-\small Forcing a tool call makes the model emit arguments that follow the schema. Validate anyway: retry once with the validation error in the prompt, then fail closed.
+\footnotesize \texttt{messages.parse} sends the schema as structured output (\texttt{output\_config.format}) and validates the reply. Some current Claude models reject a \emph{forced} tool call (\texttt{tool\_choice} of type \texttt{tool}); structured outputs replace that old trick.
 \end{frame}
 
-\begin{frame}[fragile]{The tool-calling loop, with a budget}
+\begin{frame}[fragile]{Code 1: the checks the schema cannot make, and how to verify}
+\begin{lstlisting}[language=Python]
+def check(resp, ans: Answer, retrieved: dict[str, Chunk]) -> Answer:
+    if resp.stop_reason != "end_turn":                 # max_tokens, refusal, ...
+        raise AnswerError(f"stopped: {resp.stop_reason}")
+    keys = {(c.path, c.heading) for c in retrieved.values()}
+    bad = [c for c in ans.citations if (c.path, c.heading) not in keys]
+    if bad or not ans.citations:
+        raise AnswerError(f"citations not retrieved: {bad}")   # Lista L12, Q10 R5
+    return ans
+\end{lstlisting}
+\small
+\textbf{Verify}
+\begin{itemize}
+  \item Offline unit tests on recorded raw outputs (R1--R7 of Lista L12, Q10): each must be accepted or rejected as expected --- no network, runs in CI.
+  \item One live smoke test per release: a question with a known gold file; assert the answer cites it and \texttt{usage.cache\_read\_input\_tokens} $>0$ on the second call.
+  \item Count rejections in production: a rising rate is a regression signal (log it, Code 7).
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2 (Python): the tool-calling loop, with a budget}
 \begin{lstlisting}[language=Python]
 def run(messages, tools, handlers, max_steps=8):
     for _ in range(max_steps):
@@ -125,105 +1066,150 @@ def run(messages, tools, handlers, max_steps=8):
             return resp
         results = []
         for b in (b for b in resp.content if b.type == "tool_use"):
-            try:
+            try:                                 # authorize inside the handler
                 out, err = str(handlers[b.name](**b.input)), False
-            except Exception as e:           # report, let the model recover
+            except Exception as e:               # report, let the model recover
                 out, err = f"error: {e}", True
             results.append({"type": "tool_result", "tool_use_id": b.id,
                             "content": out[:10_000], "is_error": err})
-        messages.append({"role": "user", "content": results})
+        messages.append({"role": "user", "content": results})   # all results, one message
     raise RuntimeError("step budget exhausted")   # OWASP LLM10
 \end{lstlisting}
-\small Errors go back to the model as tool results; outputs are truncated; the loop has a hard step limit.
+\small Verify with a fake client that always asks for a tool: the loop must stop after exactly \texttt{max\_steps} calls (Proposition 1). A handler that raises must yield \texttt{is\_error: True}, not a crash.
 \end{frame}
 
-\section{Retrieval}
-\begin{frame}{Retrieval-augmented generation (Lewis et al., 2020)}
-\begin{center}
-\begin{tikzpicture}[node distance=3mm and 5mm, font=\footnotesize,
-  box/.style={draw, rounded corners, align=center, minimum height=8mm, minimum width=17mm}]
-  \node[font=\footnotesize\bfseries, anchor=east] at (-0.3,0) {Ingest};
-  \node[box, fill=gray!10] (d) at (1,0) {Documents};
-  \node[box, fill=accent!12, right=of d] (ch) {Chunk\\+ metadata};
-  \node[box, fill=accent!12, right=of ch] (em) {Embed};
-  \node[box, fill=ok!15, right=of em] (ix) {Vector index\\+ BM25 index};
-  \node[font=\footnotesize\bfseries, anchor=east] at (-0.3,-1.6) {Query};
-  \node[box, fill=gray!10] (q) at (1,-1.6) {Question};
-  \node[box, fill=accent!12, right=of q] (qe) {Embed +\\keywords};
-  \node[box, fill=ok!15, right=of qe] (rt) {Hybrid\\top-$k$};
-  \node[box, fill=yellow!20, right=of rt] (rr) {Rerank};
-  \node[box, fill=accent!20, right=of rr] (g) {Generate\\with citations};
-  \foreach \x/\y in {d/ch,ch/em,em/ix,q/qe,qe/rt,rt/rr,rr/g} \draw[-Stealth] (\x) -- (\y);
-  \draw[-Stealth, dashed] (ix) -- (rt);
-\end{tikzpicture}
-\end{center}
-\small
-\begin{itemize}
-  \item RAG puts the relevant evidence in context at query time instead of hoping the model memorised it; citations let users and graders check answers.
-  \item Most RAG quality problems are \emph{retrieval} problems. Evaluate retrieval on its own (recall@$k$ of the gold chunk) before judging answers.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Chunking and embeddings}
-\small
-\begin{itemize}
-  \item \textbf{Chunk size} is a trade-off: small chunks retrieve precisely but lose context; large chunks keep context but dilute the embedding and cost tokens.
-  \item Split on structure (headings, functions, sections) rather than every $N$ characters; keep a little overlap; store title, path and position as metadata.
-  \item An \textbf{embedding} maps text to a dense vector so that similar meaning gives nearby vectors (\emph{ML Design Patterns}, ch 2, Design Pattern 2: Embeddings). Similarity is usually the cosine
-\end{itemize}
-\[
-\cos(\mathbf{q}, \mathbf{d}) = \frac{\mathbf{q}\cdot\mathbf{d}}{\lVert\mathbf{q}\rVert\,\lVert\mathbf{d}\rVert}.
-\]
-\begin{itemize}
-  \item An index is a \emph{derived data structure} built for a read pattern (Kleppmann, DDIA ch 3, Storage and Retrieval): rebuildable from the source documents at any time.
-\end{itemize}
-\pitfall{Query and documents must be embedded by the same model. Changing the embedding model means re-embedding the whole corpus.}
-\end{frame}
-
-\begin{frame}[fragile]{Hybrid search and reciprocal rank fusion}
-Dense vectors miss exact identifiers (\texttt{ERR\_4012}, function names); keyword search (BM25) misses paraphrases. Run both and fuse the rankings:
-\[
-\mathrm{RRF}(d) = \sum_{r \in \text{rankers}} \frac{1}{k + \mathrm{rank}_r(d)}, \qquad k = 60 \text{ (Cormack et al., 2009)}.
-\]
+\begin{frame}[fragile]{Code 3 (Python): chunk Markdown by heading, stdlib only}
 \begin{lstlisting}[language=Python]
-from collections import defaultdict
+def chunk_markdown(path, text, max_chars=1500, overlap=200):
+    chunks, heading, buf = [], "(top)", []
+    def flush():
+        body = "\n".join(buf).strip()
+        for start in range(0, len(body), max_chars - overlap):
+            chunks.append({"id": f"{path}#{len(chunks)}", "path": path,
+                           "heading": heading, "text": body[start:start + max_chars]})
+    for line in text.splitlines():
+        if re.match(r"#{1,3} ", line):          # a heading closes the current chunk
+            flush(); heading, buf = line.lstrip("#").strip(), []
+        else:
+            buf.append(line)
+    flush()
+    return chunks
+\end{lstlisting}
+\small
+\textbf{Run} on \texttt{rules/12\_llm-apps.md} (scratch \texttt{retrieval.py}): 9 chunks under 6 headings, the longest exactly 1{,}500 characters; \emph{Key concepts} is long enough to be split with overlap.
+\textbf{Known ceiling:} a \texttt{\#} comment line inside a fenced code block is taken for a heading. A real chunker tracks fences (or uses a Markdown parser).
+\end{frame}
 
-def rrf(rankings: list[list[str]], k: int = 60) -> list[str]:
-    score: dict[str, float] = defaultdict(float)
+\begin{frame}[fragile]{Code 4 (Python): BM25 over the chunks, stdlib only}
+\begin{lstlisting}[language=Python]
+tok = lambda s: re.findall(r"\w+", s.lower())   # \w keeps ERR_4012 as one token
+
+class BM25:
+    def __init__(self, docs, k1=1.5, b=0.75):
+        self.tf = [Counter(tok(d)) for d in docs]
+        self.len = [sum(c.values()) for c in self.tf]
+        self.avg = sum(self.len) / len(self.len)
+        self.df = Counter(t for c in self.tf for t in c)
+        self.N, self.k1, self.b = len(docs), k1, b
+    def idf(self, t):
+        return math.log((self.N - self.df[t] + 0.5) / (self.df[t] + 0.5) + 1)
+    def scores(self, query):
+        return [sum(self.idf(t) * c[t] * (self.k1 + 1)
+                    / (c[t] + self.k1 * (1 - self.b + self.b * L / self.avg))
+                    for t in tok(query)) for c, L in zip(self.tf, self.len)]
+\end{lstlisting}
+\small
+\textbf{Run} (three toy chunks: token refresh, \texttt{ERR\_4012} revoked, billing): query ``\texttt{ERR\_4012} when refreshing the token'' scores $[0.740, 1.608, 0.149]$ --- the identifier chunk wins; the billing chunk scores only through ``the''. Query ``refreshing'' scores $0$ everywhere: no stemming.
+\end{frame}
+
+\begin{frame}[fragile]{Code 5 (Python): fuse and measure recall@$k$}
+\begin{lstlisting}[language=Python]
+def rrf(*rankings: list[str], k: int = 60) -> list[str]:
+    score: dict[str, float] = {}
     for ranking in rankings:
-        for rank, doc_id in enumerate(ranking, start=1):
-            score[doc_id] += 1.0 / (k + rank)
+        for rank, doc in enumerate(ranking, start=1):
+            score[doc] = score.get(doc, 0.0) + 1.0 / (k + rank)
     return sorted(score, key=score.get, reverse=True)
 
-top = rrf([bm25.search(q, 50), vectors.search(q, 50)])[:20]
+def recall_at_k(gold: dict[str, str], retrieved: dict[str, list[str]], k: int) -> float:
+    return sum(gold[q] in retrieved[q][:k] for q in gold) / len(gold)
+
+# regression test with Lista L12, Q8
+fused = rrf(["d3", "d7", "d1", "d9", "d2"], ["d1", "d3", "d5", "d2", "d8"])
+assert fused == ["d3", "d1", "d2", "d7", "d5", "d9", "d8"]
 \end{lstlisting}
-\small RRF uses only ranks, so the two scorers' incompatible score scales do not matter.
-\end{frame}
-
-\begin{frame}{What the numbers say: contextual retrieval}
 \small
-Anthropic, \emph{Introducing Contextual Retrieval} (2024): prepend a short, model-written context to each chunk before embedding and BM25 indexing. Reported top-20 retrieval failure rates on their test sets:
-\begin{center}
-\begin{tabular}{@{}lcc@{}}
-\toprule
-Configuration & failure rate & reduction \\
-\midrule
-Baseline embeddings & 5.7\% & --- \\
-Contextual embeddings & 3.7\% & 35\% \\
-Contextual embeddings + contextual BM25 & 2.9\% & 49\% \\
-\quad + reranking & 1.9\% & 67\% \\
-\bottomrule
-\end{tabular}
-\end{center}
 \begin{itemize}
-  \item Use this as a hypothesis, not a result for your corpus: rerun the comparison on your own eval set (Class 11) with confidence intervals.
+  \item Both functions are the code patterns of \texttt{rules/12\_llm-apps.md}. The assertion is the hand computation of worked example 2: if someone ``improves'' \texttt{rrf}, the test says so.
+  \item Run \texttt{recall\_at\_k} for dense only, BM25 only and fused, on the same gold set, before any prompt tuning.
 \end{itemize}
-\footnotesize Source: \url{https://www.anthropic.com/news/contextual-retrieval}.
 \end{frame}
 
-\section{Serving}
-\begin{frame}[fragile]{Serving in C\#: a stateless, versioned endpoint}
-\begin{lstlisting}[language={[Sharp]C}]
+\begin{frame}[fragile]{Code 6 (Python): streaming, and proving the cache works}
+\begin{lstlisting}[language=Python]
+t0 = time.perf_counter(); ttft = None
+with client.messages.stream(model=MODEL, max_tokens=2048,
+        system=[{"type": "text", "text": STABLE_PREFIX,     # tools/rules/docs: no user data
+                 "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": render(chunks, question)}]) as stream:
+    for text in stream.text_stream:
+        ttft = ttft or time.perf_counter() - t0               # time to first token
+        send_to_client(text)
+    final = stream.get_final_message()
+u = final.usage
+record.update(ttft_s=ttft, total_s=time.perf_counter() - t0, uncached=u.input_tokens,
+              cache_write=u.cache_creation_input_tokens, cache_read=u.cache_read_input_tokens,
+              output=u.output_tokens)
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item \texttt{input\_tokens} is only the uncached remainder: prompt size $=$ uncached $+$ cache write $+$ cache read.
+  \item Verify: send the same request twice; the second must show \texttt{cache\_read} $>0$. If not, diff the rendered prompts: something in the prefix changes.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 7 (Python): offline jobs with keyed batches}
+\begin{lstlisting}[language=Python]
+from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
+from anthropic.types.messages.batch_create_params import Request
+
+batch = client.messages.batches.create(requests=[
+    Request(custom_id=q["id"], params=MessageCreateParamsNonStreaming(
+        model=MODEL, max_tokens=1024,
+        messages=[{"role": "user", "content": render_eval(q)}]))
+    for q in questions])
+# ... poll client.messages.batches.retrieve(batch.id) until processing_status == "ended"
+answers = {}
+for res in client.messages.batches.results(batch.id):
+    if res.result.type == "succeeded":
+        answers[res.custom_id] = res.result.message.content   # join by key, not position
+missing = {q["id"] for q in questions} - answers.keys()        # errored/expired: report
+\end{lstlisting}
+\small Keyed Predictions (MLDP DP 20) in practice: results arrive in any order. Use batches for the lab's eval runs, not for the interactive \texttt{/ask} path. Verify: \texttt{missing} is reported, never silently dropped.
+\end{frame}
+
+\begin{frame}[fragile]{Code 8 (Python): one log line per request}
+\begin{lstlisting}[language=Python]
+record = {
+    "request_id": rid, "ts": now_iso(), "session": session_hash,     # ids, not names
+    "prompt_version": "ask-v3", "schema_version": "answer-v2",
+    "index_version": "idx-2026-12-01-hybrid", "model": MODEL,
+    "retrieved": [{"id": c.id, "bm25_rank": c.r1, "dense_rank": c.r2} for c in top],
+    "uncached": ..., "cache_write": ..., "cache_read": ..., "output": ...,
+    "ttft_s": ..., "total_s": ..., "valid": ok, "error": err, "refused": refused,
+}
+with open("logs/requests.jsonl", "a", encoding="utf-8") as f:
+    f.write(json.dumps(record) + "\n")
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item This is the lab's task 5. Each field answers a question: versions reproduce, chunk ids separate retrieval from generation failures, token split audits the cache, \texttt{valid} tracks the contract.
+  \item Verify: replay one logged request with the logged versions and compare; a log you never replay is not tested.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 9 (C\#): a stateless, versioned endpoint}
+\begin{lstlisting}[language=CSharp]
 app.MapPost("/ask", async (AskRequest req, IAnswerService svc, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(req.Question) || req.Question.Length > 2_000)
@@ -239,72 +1225,342 @@ public record AskRequest(string Question);
 public record Answer(string Text, string[] Citations,
                      string PromptVersion, string Model, string IndexVersion);
 \end{lstlisting}
-\small Input validated at the trust boundary; a timeout on every call; versions travel with the answer so logs and evals can group by them.
+\small Input validated at the trust boundary; a timeout on every call (the linked token also cancels if the client disconnects); no session state in the instance; versions travel with the answer. Verify with an integration test that a 2{,}001-character question gets HTTP 400 and a stubbed slow service is cancelled.
 \end{frame}
 
-\begin{frame}[fragile]{Cost and latency: caching, streaming, budgets}
-\small
-\begin{itemize}
-  \item \textbf{Prompt caching}: put the stable prefix first (tools, system prompt, reference documents), mark it cacheable, and put the variable part last.
-\end{itemize}
-\begin{lstlisting}[language=Python]
-system=[{"type": "text", "text": RULES_AND_DOCS,
-         "cache_control": {"type": "ephemeral"}}]   # stable prefix, cached
+\begin{frame}[fragile]{Code 10 (C\#): the same validator with System.Text.Json}
+\begin{lstlisting}[language=CSharp, basicstyle=\ttfamily\tiny]
+public static Answer Parse(string raw, IReadOnlySet<string> allowed)
+{
+    using var doc = JsonDocument.Parse(raw);              // JsonException if not JSON
+    var root = doc.RootElement;
+    if (root.ValueKind != JsonValueKind.Object) throw new FormatException("top level must be an object");
+    if (!root.TryGetProperty("answer", out var a) || a.ValueKind != JsonValueKind.String
+        || string.IsNullOrWhiteSpace(a.GetString())) throw new FormatException("answer must be a non-empty string");
+    if (!root.TryGetProperty("citations", out var c) || c.ValueKind != JsonValueKind.Array || c.GetArrayLength() == 0
+        || c.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String))
+        throw new FormatException("citations must be a non-empty list of strings");
+    if (!root.TryGetProperty("confidence", out var k) || k.ValueKind != JsonValueKind.Number
+        || k.GetDouble() is < 0 or > 1)                   // JSON true is ValueKind.True: rejected
+        throw new FormatException("confidence must be a number in [0, 1]");
+    var cites = c.EnumerateArray().Select(e => e.GetString()!).ToArray();
+    var unknown = cites.Where(x => !allowed.Contains(x)).ToArray();
+    if (unknown.Length > 0) throw new FormatException($"cited passages that were not retrieved: {string.Join(", ", unknown)}");
+    return new Answer(a.GetString()!, cites, k.GetDouble());
+}
 \end{lstlisting}
-\begin{itemize}
-  \item \textbf{Streaming} cuts time-to-first-token for chat UIs; it does not cut total cost.
-  \item \textbf{Response caching} keyed by (prompt version, model, normalised input) for repeated questions.
-  \item \textbf{Budgets}: \texttt{max\_tokens}, step limits, per-user rate limits, timeouts --- OWASP LLM10 \emph{Unbounded Consumption}.
-  \item \textbf{Model routing}: a small model for classification and routing, a larger one only where an eval shows it pays.
-\end{itemize}
 \end{frame}
 
-\begin{frame}{Data evolution and reliability}
+\begin{frame}[fragile]{Code 10: run it on R1--R7}
+\src{\texttt{dotnet run} (.NET 10) on the seven outputs of Lista L12, Q10 (scratch project \texttt{cs/}):}
+\begin{lstlisting}
+R1 accepted 0,8
+R2 rejected: JsonReaderException: '`' is an invalid start of a value. LineNumber: 0 | BytePositionInLine: 0.
+R3 rejected: FormatException: confidence must be a number in [0, 1]
+R4 rejected: FormatException: confidence must be a number in [0, 1]
+R5 rejected: FormatException: cited passages that were not retrieved: docs/billing.md#L3
+R6 accepted 1
+R7 rejected: FormatException: citations must be a non-empty list of strings
+all 7 outcomes as expected
+\end{lstlisting}
 \small
-\textbf{Encoding and evolution} (Kleppmann, DDIA ch 4)
 \begin{itemize}
-  \item Output schemas are APIs: add optional fields, never repurpose old ones; keep readers backward and forward compatible.
-  \item Prompts, schemas and indexes are versioned artefacts; a new embedding model means a new index version, built side by side and switched atomically.
-\end{itemize}
-\textbf{Reliability} (DDIA ch 1)
-\begin{itemize}
-  \item Expect faults: provider outages, rate limits (HTTP 429), timeouts, truncated output.
-  \item Retry with exponential backoff and jitter, only for idempotent calls; fall back to a smaller model or a ``cannot answer now'' response.
-  \item Degrade honestly: if retrieval finds nothing relevant, say so instead of letting the model improvise.
+  \item Same verdicts as Python. The R4 trap does not exist here: JSON \texttt{true} has its own \texttt{ValueKind}. Each language has its own trap, so each port needs the same test table.
+  \item \texttt{JsonReaderException} derives from \texttt{JsonException}: catch the public base type. (``0,8'' is the machine's culture formatting the number, not a parsing issue.)
+  \item Verify: the program throws if any outcome differs from the expected table --- it is its own test.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Observability: log what an eval needs}
+% ===============================================================
+\section{Empirical side}
+\begin{frame}{What to measure, stage by stage}
+\small
+\begin{center}
+\begin{tabular}{@{}p{2.2cm}p{3.6cm}p{7cm}@{}}
+\toprule
+Stage & Metric & How it is measured\\
+\midrule
+Retrieval & recall@$k$ (gold) & gold labels per question; no model call needed\\
+Generation & answer correct & against gold answers; LLM judge only after hand-grading a sample\\
+Generation & faithfulness & every claim supported by the retrieved text\\
+Citations & citation precision & cited paths that actually contain the answer\\
+Refusals & correct refusals & questions whose answer is not in the corpus (lab: 5 of 30)\\
+Contract & schema-valid rate & validator outcome per response\\
+Cost/latency & tokens, latency & request log: TTFT and total, p50 and p95, per version; \emph{measure it}\\
+\bottomrule
+\end{tabular}
+\end{center}
 \begin{itemize}
-  \item Per request: prompt version, model id, index version, retrieved chunk ids and scores, input/output tokens, cache hits, latency, cost, validation result, user feedback.
-  \item Traces with spans for retrieval, each LLM call and each tool call; OpenTelemetry defines GenAI semantic conventions (\texttt{gen\_ai.*} attributes) for this.
-  \item Turn bad production cases into eval tasks (\emph{ML Design Patterns}, ch 5, Continued Model Evaluation).
-  \item Streams of events feed dashboards and offline analysis (DDIA ch 11, Stream Processing).
+  \item Report each metric per configuration (dense only vs hybrid) on the \emph{same} questions, with uncertainty.
 \end{itemize}
-\pitfall{Logs of prompts contain user data. Apply the same retention, access control and redaction rules as for any personal data.}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+\begin{frame}{Diagnosing a wrong answer: retrieval or generation?}
+\begin{center}
+\begin{tikzpicture}[node distance=6mm and 10mm]
+  \node[box, fill=gray!10] (w) {wrong answer};
+  \node[box, fill=yellow!20, right=of w] (q) {gold chunk in\\retrieved top-$k$?};
+  \node[box, fill=warn!12, above right=2mm and 12mm of q] (rf) {\textbf{retrieval failure}: chunking,\\hybrid weights, query rewrite, index version};
+  \node[box, fill=accent!15, below right=2mm and 12mm of q] (gf) {\textbf{generation failure}: prompt, model,\\context order, faithfulness check};
+  \draw[-Stealth] (w) -- (q);
+  \draw[-Stealth] (q) -- node[above left, font=\scriptsize] {no} (rf);
+  \draw[-Stealth] (q) -- node[below left, font=\scriptsize] {yes} (gf);
+\end{tikzpicture}
+\end{center}
+\small
 \begin{itemize}
-  \item Stuffing the whole corpus into a long context instead of retrieving: cost, latency and ``lost in the middle'' effects (Class 01).
-  \item Trusting the model's JSON without validating it.
-  \item Retrieved documents are untrusted input: an injected chunk can steer the answer (OWASP LLM08; Class 10).
-  \item No retrieval eval: tuning prompts when the right chunk was never retrieved.
-  \item Mixing embedding models, or re-chunking without re-indexing.
-  \item An agent where a two-step workflow would do.
+  \item Possible only if the log has the retrieved chunk ids (Code 8) and the eval set has gold sources (lab task 6).
+  \item A correct answer \emph{without} the gold chunk is a signal too: another chunk had it (gold labels incomplete) or the model answered from memory (unfaithful to the corpus).
+  \item Proposition 5: fix retrieval first --- its recall caps everything downstream.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Lab brief}
-\labbox{\textbf{Lab 12 --- LLM apps} (\texttt{Labs/lab-12-llm-apps/})
+\begin{frame}{How uncertain is a score on 30 questions?}
+\small
+A score $x/n$ is a binomial proportion. Wilson 95\% interval ($z=1.96$, $\hat p = x/n$):
+\[
+\frac{\hat p + \frac{z^2}{2n}}{1+\frac{z^2}{n}} \;\pm\; \frac{z}{1+\frac{z^2}{n}}\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}
+\]
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Observed (illustrative counts) & $\hat p$ & 95\% Wilson interval\\
+\midrule
+24 of 30 answers correct & 0.80 & $[0.627,\ 0.905]$\\
+27 of 30 answers correct & 0.90 & $[0.744,\ 0.965]$\\
+4 of 5 correct refusals & 0.80 & $[0.376,\ 0.964]$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Computed by \texttt{numbers.py} (scratch). The two answer intervals overlap widely: 24 vs 27 out of 30 is not, by itself, evidence that one configuration is better.
+  \item The lab asks for a 95\% bootstrap CI; Wilson is the closed-form check on it. Five refusal questions measure almost nothing --- say so in \texttt{RESULTS.md}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Comparing dense and hybrid on the same questions}
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\begin{center}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & hybrid \checkmark & hybrid $\times$\\
+\midrule
+dense \checkmark & both & $c=1$\\
+dense $\times$ & $b=6$ & both\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.56\textwidth}
+\small
+\begin{itemize}
+  \item The questions are the same, so compare \emph{paired} outcomes. Only the discordant pairs carry information.
+  \item Exact sign test (McNemar's exact form): under ``no difference'' each discordant pair is a fair coin. With $b=6$, $c=1$: two-sided $p = 2\cdot\frac{\binom70+\binom71}{2^7} = 0.125$.
+  \item Even 6--0 is the minimum for $p<0.05$ ($2/2^6=0.031$; 5--0 gives $0.0625$).
+\end{itemize}
+\end{column}
+\end{columns}
+\small
+Illustrative counts; values from \texttt{numbers.py}. With 30 questions, report the counts and the test, and treat a small win as a direction to investigate, not a result. Class 11 covers paired bootstrap and error bars in depth.
+\end{frame}
+
+\begin{frame}{What the numbers say elsewhere: contextual retrieval}
+\small
+Anthropic, \emph{Introducing Contextual Retrieval} (2024): prepend a short, model-written context to each chunk before embedding and BM25 indexing. Reported top-20 retrieval failure rates on their test sets:
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Configuration & failure rate & reduction \\
+\midrule
+Baseline embeddings & 5.7\% & --- \\
+Contextual embeddings & 3.7\% & 35\% \\
+Contextual embeddings + contextual BM25 & 2.9\% & 49\% \\
+\quad + reranking & 1.9\% & 67\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item The ordering of the rows is the hypothesis this class predicts: lexical $+$ dense beats dense, reranking helps on top.
+  \item Treat it as a hypothesis for your corpus, not a result: rerun the comparison on your own eval set with intervals.
+\end{itemize}
+\footnotesize Source: \url{https://www.anthropic.com/news/contextual-retrieval}.
+\end{frame}
+
+\begin{frame}{Threats to validity}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Eval set}
+\begin{itemize}
+  \item \textbf{Leakage}: tuning prompts on the eval questions, then reporting on them. Keep a held-out split.
+  \item \textbf{Easy questions}: written by someone who knows where the answer is; include paraphrases and identifiers.
+  \item \textbf{Incomplete gold}: the answer exists in two files, one is labelled; recall looks worse than it is.
+  \item \textbf{Judge bias}: an LLM judge must be checked against hand grades (lab: 10 answers, report agreement).
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Measurement}
+\begin{itemize}
+  \item \textbf{Non-determinism}: one run per configuration hides variance; rerun and report the spread.
+  \item \textbf{Latency}: depends on load, region, output length and cache state; report p50 and p95 from many requests, warm and cold cache separately --- \emph{measure it}.
+  \item \textbf{Drift}: model, index and corpus versions change under you; a number without its versions is not reproducible.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ===============================================================
+\section{Pitfalls}
+\begin{frame}{Pitfalls 1: output handling}
+\begin{itemize}
+  \item \textbf{Regex parsing of free text} instead of structured output and validation. It works in the demo and breaks on the first Markdown fence (R2).
+  \item \textbf{Trusting the schema}: constrained decoding gives shape, not truth. A fabricated citation is schema-valid (R5).
+  \item \textbf{Language traps in validators}: \texttt{True} passes as a number in Python (R4). Port the test table with the code.
+  \item \textbf{Failing open}: on a validation error, showing the raw output ``because it is probably fine''. Retry once, then fail closed.
+  \item \textbf{Ignoring \texttt{stop\_reason}}: a truncated answer (\texttt{max\_tokens}) shown as complete.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 2: retrieval}
+\begin{itemize}
+  \item \textbf{Chunking by character count}, splitting functions and tables in half; or chunking without keeping path and heading, so nothing can be cited.
+  \item \textbf{Mixing vectors from two embedding models} in one index, or re-chunking without re-indexing (Proposition 3).
+  \item \textbf{Evaluating only final answers}, so retrieval failures look like model failures and you tune the wrong thing (Proposition 5).
+  \item \textbf{Stuffing the whole corpus into a long context} instead of retrieving: cost, latency, and the model's weaker use of material in the middle of long inputs (Class 01).
+  \item \textbf{Dense only} for a corpus full of identifiers and error codes (worked example 2).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 3: cost and latency}
+\begin{itemize}
+  \item \textbf{User-specific data before the cache breakpoint}: every request writes, cost rises above no caching, and personal data sits in the cache (worked example 5).
+  \item \textbf{Silent cache invalidators}: a timestamp in the system prompt, a tool list built from a set, a reordered document list.
+  \item \textbf{No budget} on tokens, tool steps or retries; one bad request (or one attacker) runs up the bill (OWASP LLM10).
+  \item \textbf{Retry storms}: your retry loop on top of the SDK's, without jitter, all clients retrying a 429 at the same moment.
+  \item \textbf{An agent where a two-step workflow would do} (worked example 1).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 4: security and operations}
+\begin{itemize}
+  \item \textbf{Retrieved documents are untrusted input}: an injected chunk can steer the answer or a tool call (OWASP LLM01 Prompt Injection, LLM08 Vector and Embedding Weaknesses; Class 10).
+  \item \textbf{Authorization in the prompt} (``only show documents the user may see''): filter chunks by the user's permissions in code, before retrieval results reach the model.
+  \item \textbf{Logging full prompts with personal data}: log identifiers; apply retention and access control (\texttt{rules/security.md} \#5).
+  \item \textbf{Unversioned prompts}: an edited prompt in production with no version id makes last week's answers irreproducible.
+  \item \textbf{Stale index}: documents deleted at the source keep being cited because nothing propagates deletions (CDC).
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{In-class exercises}
+\begin{frame}{Exercise 1: what makes it architectural? (FSA; Lista L12, Q1)}
+\small
+\src{Richards \& Ford, \emph{Fundamentals of Software Architecture}, Appendix ``Self-Assessment Questions'', ch 4, Q1, printed p.~374; no answer in the book.}
+
+``What three criteria must an attribute meet to be considered an architecture characteristic?'' Then classify, for an ``ask the docs'' assistant: (i) latency under 30 s; (ii) answers cite the policy section.
+\par\pause
+\vspace{2mm}
+\textbf{Answer} (FSA ch 4, pp.~56--57):
 \begin{enumerate}
-  \item Build a small ``ask the docs'' assistant over this course repository: chunking, embeddings, hybrid search, citations.
-  \item Answers follow a JSON schema (answer, citations, confidence) validated in code.
-  \item Ship it with an eval set built with the Class 11 method.
-  \item Log every request: prompt, retrieved chunks, tokens, latency.
+  \item It specifies a \emph{nondomain} design consideration;
+  \item it \emph{influences some structural aspect} of the design;
+  \item it is \emph{critical or important} to application success.
 \end{enumerate}
-\textbf{Measurable output}: retrieval recall@5 of the gold chunk and answer pass rate on the eval set, each with a 95\% CI; median and p95 latency; cost per 100 questions.\\
-\textbf{Deliverables}: code, eval set, results table, request log sample, 300-word reflection.}
+(i) qualifies: nondomain, forces structure (streaming, timeouts, cache), critical to adoption. (ii) is a domain requirement --- \emph{what} the system does --- not a characteristic.
+\end{frame}
+
+\begin{frame}{Exercise 2: scalability or elasticity? (FSA; Lista L12, Q5)}
+\small
+\src{Richards \& Ford, \emph{Fundamentals of Software Architecture}, Appendix ``Self-Assessment Questions'', ch 5, Q4, printed p.~374; no answer in the book.}
+
+``What is the difference between scalability and elasticity?'' Then: which one does a provider rate limit (HTTP 429) threaten for an LLM endpoint, and what do you add?
+\par\pause
+\vspace{2mm}
+\textbf{Answer} (FSA ch 5, pp.~70--71):
+\begin{itemize}
+  \item \textbf{Scalability}: ``the ability to handle a large number of concurrent users without serious performance degradation'' --- a sustained level.
+  \item \textbf{Elasticity}: ``the ability to handle bursts of requests'' --- sudden change. The book's contrast: a hotel reservation system vs a concert ticket system.
+  \item A stateless serving function (MLDP DP 16) scales horizontally, but the provider's rate limit caps bursts no matter how many instances you run: elasticity needs a queue, backoff with jitter, and a degraded fallback.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 3: translate ``time to market'' (FSA; Lista L12, Q4)}
+\small
+\src{Richards \& Ford, \emph{Fundamentals of Software Architecture}, Appendix ``Self-Assessment Questions'', ch 5, Q3, printed p.~374; no answer in the book.}
+
+``If a business stakeholder states that time-to-market (i.e., getting new features and bug fixes pushed out to users as fast as possible) is the most important business concern, which architecture characteristics would the architecture need to support?''
+\par\pause
+\vspace{2mm}
+\textbf{Answer} (FSA ch 5, Table 5-1, p.~67): \textbf{agility, testability and deployability}, together --- ``agility does not equal time to market. Rather, it is agility + testability + deployability''.
+\begin{itemize}
+  \item For an LLM feature: agility = prompts, schemas and indexes are versioned artefacts you can change quickly; testability = an eval suite that runs in CI (Class 11); deployability = a pipeline with flags and rollback (Class 13).
+  \item Fast prompt edits that cannot be evaluated or rolled back do not reach the market; they reach an incident.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 4: does the RRF constant matter?}
+\small
+\src{Original exercise on RRF, built on worked example 2 (Lista L12, Q8 data) and Proposition 4.}
+
+Recompute the fused ranking of worked example 2 with $k=1$ instead of $k=60$. Does the gold chunk d7 move? How much more does rank 1 weigh than rank 5 at each $k$?
+\par\pause
+\vspace{2mm}
+\textbf{Answer} (\texttt{numbers.py}):
+\[
+d3=\tfrac12+\tfrac13=0.8333,\quad d1=\tfrac14+\tfrac12=0.75,\quad d2=\tfrac16+\tfrac15=0.3667,\]\[d7=\tfrac13=0.3333,\quad d5=\tfrac14=0.25,\quad d9=\tfrac15=0.2,\quad d8=\tfrac16=0.1667.
+\]
+\begin{itemize}
+  \item Same order as with $k=60$: d7 stays fourth. Here the change of $k$ moved nothing; it changes the \emph{margins}.
+  \item Weight of rank 1 over rank 5: $65/61=1.07$ at $k=60$ (agreement dominates) vs $6/2=3$ at $k=1$ (a single top-ranked hit counts much more).
+  \item $k$ is a tuning knob: choose it on your eval set by recall@$k$, not by intuition.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 5: retrieval or generation failure?}
+\small
+\src{Original exercise on two-stage evaluation, built on Proposition 5 and the lab's eval set.}
+
+Eight eval questions; for each, whether the gold chunk was in the retrieved top 5 (R) and whether the answer was correct (A):
+\begin{center}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & q1 & q2 & q3 & q4 & q5 & q6 & q7 & q8\\
+\midrule
+R & 1 & 1 & 0 & 1 & 1 & 0 & 1 & 0\\
+A & 1 & 1 & 0 & 0 & 1 & 0 & 1 & 1\\
+\bottomrule
+\end{tabular}
+\end{center}
+(a) recall@5 and answer accuracy. (b) Classify each wrong answer. (c) $P(A\mid R)$. (d) What do you investigate in q8?
+\end{frame}
+
+\begin{frame}{Exercise 5: answer}
+\small
+\textbf{(a)} recall@5 $=5/8=0.625$; accuracy $=5/8=0.625$ (\texttt{numbers.py}).
+
+\textbf{(b)} q3, q6: gold not retrieved and answer wrong $\to$ \textbf{retrieval failures}. q4: gold retrieved, answer wrong $\to$ \textbf{generation failure}.
+
+\textbf{(c)} $P(A\mid R) = 4/5 = 0.8$ (q1, q2, q5, q7 correct among the five retrieved).
+
+\textbf{(d)} q8 is correct \emph{without} the gold chunk: either another chunk also contains the answer (fix the gold labels) or the model answered from its own memory (unfaithful to the corpus --- a risk when the corpus and the world disagree). Read the retrieved chunks before deciding.
+\keyidea{Two of three failures are retrieval failures: the next hour goes to chunking and hybrid search, not to the prompt.}
+\end{frame}
+
+% ===============================================================
+\section{Wrap-up}
+\begin{frame}{Lab brief}
+\footnotesize
+\labbox{\textbf{Lab 12 --- an ``ask the docs'' assistant over this course repo} (\texttt{Labs/lab-12-llm-apps/}; Python)
+\begin{enumerate}\setlength{\itemsep}{0pt}
+  \item Chunk \texttt{rules/*.md}, \texttt{Labs/*/README.md}, \texttt{Aula/COURSE.md}, \texttt{Map/*.md} by heading with a size cap and overlap; keep path and heading. Exclude \texttt{.env}, \texttt{Livros/}, \texttt{NotebookLM/sources/}.
+  \item Embeddings plus BM25, merged with RRF; answer with a JSON schema \texttt{\{answer, citations: [\{path, heading\}], confidence\}}, validated, one retry.
+  \item Refuse when nothing relevant is retrieved; log every request to \texttt{logs/requests.jsonl}.
+  \item Eval set: 30 questions with gold answers and gold files (5 unanswerable); reuse the Lab 11 harness. Compare dense only vs hybrid; add prompt caching and measure its effect.
+\end{enumerate}
+\textbf{Measurable output} (dense vs hybrid): answers correct /30 with 95\% bootstrap CI, citation precision, correct refusals /5, schema-valid /30, median latency and tokens --- all \emph{measure it}. With an LLM judge, hand-grade 10 and report agreement.\\
+\textbf{Deliverables}: \texttt{app/}, \texttt{schema.json}, \texttt{eval/questions.jsonl}, \texttt{logs/} (sample), \texttt{RESULTS.md}, \texttt{transcript/}, \texttt{REFLECTION.md} (300 words, without AI).}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -312,42 +1568,63 @@ system=[{"type": "text", "text": RULES_AND_DOCS,
 \textbf{Books}
 \begin{itemize}
   \reading{Kleppmann, \emph{Designing Data-Intensive Applications}, ch 1, 3, 4, 11}{reliability, indexes, evolution, streams}
-  \reading{Lakshmanan et al., \emph{ML Design Patterns}, ch 2 (DP 2 Embeddings), ch 5 (DP 16, DP 20), ch 6}{serving, reproducibility}
-  \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems}, ch 10 (Common Use Cases)}{conversational agents}
+  \reading{Lakshmanan et al., \emph{ML Design Patterns}, ch 2 (DP 2 Embeddings), ch 5 (DP 16, DP 20), ch 6}{embeddings, serving, reproducibility}
+  \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems}, ch 10 (Common Use Cases and Applications)}{conversational agents}
   \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 4--5}{architecture characteristics}
 \end{itemize}
 \textbf{Web}
 \begin{itemize}\scriptsize
   \item Lewis et al., Retrieval-Augmented Generation --- \url{https://arxiv.org/abs/2005.11401}
-  \item Anthropic, Building effective agents --- \url{https://www.anthropic.com/engineering/building-effective-agents}
   \item Claude tool use --- \url{https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview}
   \item Claude Agent SDK --- \url{https://platform.claude.com/docs/en/agent-sdk/overview}
+  \item OpenAI, A practical guide to building agents --- \url{https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf}
+  \item Berkeley LLM Agents (Fall 2024): LlamaIndex, DSPy, grounding --- \url{https://rdi.berkeley.edu/llm-agents/f24}
+  \item Anthropic, Building effective agents --- \url{https://www.anthropic.com/engineering/building-effective-agents}\vspace{-1mm}
   \item Anthropic, Contextual Retrieval --- \url{https://www.anthropic.com/news/contextual-retrieval}
-  \item Berkeley LLM Agents (Fall 2024) --- \url{https://rdi.berkeley.edu/llm-agents/f24}
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
+\small
 \begin{enumerate}
-  \item Give one feature each for which a single call, a workflow and an agent is the right choice.
-  \item Why validate output that a forced tool call already shaped to a schema?
-  \item What must the tool loop do when a tool raises? When the step budget runs out?
-  \item Explain why reciprocal rank fusion does not need score normalisation.
-  \item Your answers are wrong. How do you tell a retrieval failure from a generation failure?
-  \item What changes, and what must be rebuilt, when you switch embedding models?
-  \item List the fields you would log per request, and say which eval each one supports.
+  \item When is a fixed workflow better than an agent for an application feature?
+  \item Why validate structured output even when the provider guarantees the schema?
+  \item Give two query types where lexical retrieval beats dense retrieval, and why.
+  \item What must you do to an index when you change embedding model, and why?
+  \item How do you tell whether a wrong RAG answer is a retrieval or a generation failure?
+  \item Which parts of a request should form the cached prefix, and what breaks the cache?
+  \item What does DDIA ch 4 teach about changing an output schema that clients already parse?
+  \item What do you log per request so a bad answer from last week can be reproduced?
+  \item Why does RRF need no score normalisation, and what does it lose?
+  \item Your hybrid configuration beats dense by 6 questions to 1 on 30. What can you conclude?
 \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
 \begin{itemize}
-  \item Prefer the simplest shape --- call, workflow, agent --- that passes your evals.
-  \item Force structure with schemas and validate it in code; loop over tools with budgets and error results.
-  \item RAG is mostly retrieval engineering: structure-aware chunks, hybrid search with RRF, reranking, citations.
-  \item Serve statelessly, version prompts, models and indexes, and log what the evals need.
-  \item Cost, latency and reliability are design constraints, not afterthoughts.
+  \item An LLM call is a slow, costly, non-deterministic remote dependency: timeouts, budgets, retries with backoff, honest fallbacks.
+  \item Prefer the simplest shape --- call, workflow, agent --- that passes your evals; code owns the control flow whenever it can.
+  \item Constrain output with a schema, then validate shape \emph{and} meaning in code; retry once, fail closed.
+  \item RAG is mostly retrieval engineering: structure-aware chunks, hybrid search with RRF, reranking, citations. Recall@$k$ caps answer quality (Prop.\ 5).
+  \item Cache the stable prefix and prove it with \texttt{usage}; caching pays above $h^*=(w-1)/(w-r)$ (Prop.\ 6).
+  \item Prompts, schemas and indexes are versioned data formats (DDIA ch 4); log the versions with every answer.
 \end{itemize}
-\keyidea{Next class: getting AI-written changes and LLM features to production safely --- and measuring the effect with DORA metrics.}
+\end{frame}
+
+\begin{frame}{Next class}
+\begin{center}
+\begin{tikzpicture}[node distance=8mm, b/.style={draw, rounded corners, align=center, minimum width=40mm, minimum height=11mm, font=\small}]
+  \node[b, fill=gray!10] (c) {Class 12\\LLM-powered applications};
+  \node[b, fill=accent!15, right=of c] (n) {\textbf{Class 13}\\Delivery, operations and\\measuring the impact of AI};
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Today you built a feature that can be evaluated. Next: getting AI-written changes and LLM features to production safely, and measuring the effect.
+  \item Main book: Humble \& Farley, \emph{Continuous Delivery} (deployment pipeline, commit stage, deploying and releasing); \emph{Accelerate} for DORA metrics.
+  \item Carry over: your eval set becomes a pipeline gate; your request log becomes the operations dashboard.
+\end{itemize}
+\keyidea{Before next class: run your Lab 12 eval twice with no changes. The spread you see is the noise floor every later ``improvement'' must beat.}
 \end{frame}
 
 \end{document}

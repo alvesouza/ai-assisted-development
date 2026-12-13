@@ -47,7 +47,7 @@ Q: An LLM judge grades pull-request descriptions. Which protocol matches the cou
 - A pairwise preference between two descriptions shown in a fixed order, so every comparison uses the same layout
 <!-- YW5zOjE= -->
 > The judge protocol is binary criteria, a rubric or reference, reasons before the verdict, positions swapped where pairwise, and agreement with 50 to 100 human labels (for example Cohen's kappa) measured before trust. A 1 to 10 scale, a same-family judge, or a fixed order invites verbosity, self-enhancement or position bias.
-> Ref: rules/11_evals.md, Key concepts (Graders); Aula/class-11 deck, LLM-as-judge and judge rubric frames
+> Ref: rules/11_evals.md, Key concepts (Graders); Aula/class-11 deck, LLM-as-judge and judge rubric frames; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 10 Evaluating LLM Applications ("LLM assessment", "SOMA Assessment")
 
 ## conditions
 
@@ -107,7 +107,7 @@ Q: Which statement about paired versus unpaired comparison of configurations A a
 - Pairing is valid only if A and B have equal pass rates, since the difference $d_i$ is otherwise biased by design
 <!-- YW5zOjA= -->
 > $\text{Var}(d_i)=\text{Var}(s_A)+\text{Var}(s_B)-2\,\text{Cov}(s_A,s_B)$; shared task difficulty makes the covariance positive, so the paired variance is smaller and the interval tighter. Comparing unpaired when both ran on the same tasks wastes that information.
-> Ref: rules/11_evals.md, Key concepts (Error bars); Aula/class-11 deck, error bars and paired bootstrap frames
+> Ref: rules/11_evals.md, Key concepts (Error bars); Aula/class-11 deck, error bars and paired bootstrap frames; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020), Ch. 4 §4.9.1 The Paired Bootstrap Test
 
 ## empirics
 

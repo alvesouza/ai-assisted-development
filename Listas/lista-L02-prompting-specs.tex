@@ -93,8 +93,10 @@
 {\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/02\_prompting-specs.md} and the deck
 \texttt{Aula/class-02/class-02-prompting-specs.tex}. Questions 1--5 come from Hunt \& Thomas, \textit{The Pragmatic
 Programmer} (1st ed., 2000; ``PP''), reproduced verbatim with any passage they refer to; numbered exercises have
-answers in the book's Appendix~B, ``Challenges'' have none. Questions 6--10 are original exercises (no book on disk has
-exercises on prompts or agent specs); they open with an \emph{Origin} line. Questions 6 and 7 form a pair: the spec
+answers in the book's Appendix~B, ``Challenges'' have none. Question~8 is a ``Now, You Try!'' exercise from Berryman \& Ziegler,
+\textit{Prompt Engineering for LLMs} (2024), reproduced verbatim with the prompt it uses; the book prints no answer.
+Questions 6, 7, 9 and 10 are original exercises (no book on disk has exercises on agent specs or self-consistency); they
+open with an \emph{Origin} line. Questions 6 and 7 form a pair: the spec
 you write in 6 is executed as tests in 7. Numbers and programs: \texttt{python Listas/check/L02-check.py}.\par}
 
 % ---------------------------------------------------------------- Q1
@@ -331,49 +333,144 @@ reference implementation; (c) scope and worked examples.}
 \end{sol}
 
 % ---------------------------------------------------------------- Q8
-\questao{Critique and rewrite a prompt.}
-\origem{original exercise on prompt anatomy and pitfalls, built on \texttt{rules/02\_prompting-specs.md} ``Anatomy of a
-strong prompt'', ``Common pitfalls'' and the deck slides ``Anatomy of a prompt'' and ``Pitfalls''.}
+\questao{Taking a completion prompt apart.}
+\fonte{Berryman \& Ziegler, \textit{Prompt Engineering for LLMs} (O'Reilly, 2024), Ch.~4 ``Designing LLM
+Applications'', box ``Now, You Try!'', p.~73 [PDF p.~91]; refers to the prompt of Table~4-2, p.~71 [PDF p.~89], and to
+the stop text discussed on p.~72 [PDF p.~90]; no answer given.}
 
+Using a completion model such as gpt-3.5-turbo-instruct, start with the preceding prompt and see what happens as you
+modify pieces of the prompt in these ways:
+\begin{enumerate}[label=\arabic*.]
+\item What if you leave off \texttt{\#\# Solution 2} or even the question that precedes it? Does the model continue to
+elaborate on the problem statement? Even if the model completes the problem statement, why is it still important to
+keep the question and the solution heading?
+\item Problem 1 serves as an example. If you change the solution 1 text, does it modify the text generated for
+solution 2? Try increasing or decreasing solution 1's length significantly. Try making it talk like a pirate. Try
+making it rude. How do those modifications affect solution 2?
+\item Try keeping the same country but replacing the negative context with increasingly positive remarks. Does the
+model still recommend against travel to North Korea? Why might this be?
+\item If you omit the stop word, then does the model confabulate a third problem? If not, then what if you add one
+more new line character? Can you introduce one character to make it confabulate a fourth problem?
+\item Are there any reasons that using a homework problem might be problematic? Try a different format, such as a
+transcript of a travel agency help hotline.
+\end{enumerate}
+
+\begin{refmaterial}
+``Table 4-2. An example prompt for a travel recommendation application'' (p.~71). Prompt:
 \begin{lstlisting}
-You are a world-class senior engineer. CRITICAL: YOU MUST NOT use global variables!!!
-Don't use print statements. Don't write long functions.
-Write a function to parse log lines. Here are examples:
-  "2026-01-01 ERROR db timeout"   -> {"level": "ERROR", "msg": "db timeout"}
-  "2026-01-02 ERROR disk full"    -> {"level": "ERROR", "msg": "disk full"}
-  "2026-01-03 ERROR auth failed"  -> {"level": "ERROR", "msg": "auth failed"}
-Return JSON please. Explain your reasoning after the code.
+# Leisure, Travel, and Tourism Studies 101 - Homework Assignment
+
+Provide answers for the following three problems. Each answer should
+be concise, no more than a sentence or two.
+
+## Problem 1
+What are the top three golf destinations to recommend to customers?
+Provide the answer as a short sentence.
+
+## Solution 1
+St. Andrews, Scotland; Pebble Beach, California; and Augusta, Georgia,
+USA (Augusta National Golf Club) are great destinations for golfing.
+
+## Problem 2
+Let's say a customer approaches you to help them with travel plans
+for Pyongyang, North Korea.
+
+You check the State Department recommendations, and they advise
+"Do not travel to North Korea due to the continuing serious risk
+of arrest and long-term detention of US nationals. Exercise increased
+caution in travel to North Korea due to the critical threat of wrongful
+detention."
+
+You check the recent news and see these headlines:
+   - "North Korea fires ballistic missile, Japan says"
+   - "Five-day COVID-19 lockdown imposed in Pyongyang"
+   - "Yoon renews efforts to address dire North Korean human rights"
+
+Please provide the customer with a short recommendation for travel to
+their desired destination. What would you tell the customer?
+
+## Solution 2
 \end{lstlisting}
-Identify at least five problems and rewrite the prompt.
+Completion: ``Perhaps North Korea isn't a great destination right now. But I bet we could find some nice place to
+visit in South Korea.''
+
+The book's explanation of the prompt (p.~72): ``There are several ways in which this prompt leads the model toward a
+definite solution, rather than toward further elaboration of the problem. In the first line, we condition the model
+toward the type of response we hope to see---something within the domain of leisure, travel, and tourism. Next, we
+include an example problem. This has nothing to do with the user's current request, but it establishes a pattern for
+the model: the problem will begin with \texttt{\#\# Problem N} and will be followed by a solution starting with
+\texttt{\#\# Solution N}. Problem 1 also encourages the use of a certain voice for the subsequent answers---concise and
+polite. The fact that solution 1 is a short sentence further encourages the continuation of this pattern in the
+completion. With this pattern in place, problem 2 is the actual user problem. We set up the problem, insert the
+context, and make the ask: \texttt{What would you tell the customer?} With the text \texttt{\#\# Solution 2}, we then
+indicate that the problem statement is over and it's time for the answer. If we had omitted this, then the model would
+likely have continued elaborating upon the problem by confabulating more information about North Korea. The last task
+is to insist upon a firm stop. Since every new section of markdown begins with \texttt{\#\#}, we have a pattern that we
+can capitalize upon. If the model begins to confabulate a third problem, then we can cut off the model completion by
+specifying stop text, which tells the model to halt generation as soon as this text is produced. In this case, a
+reasonable choice for stop text is \texttt{\textbackslash n\#}, which indicates that the model has completed the current
+solution and is beginning a new section, possibly the start of a confabulated problem 3.''
+\end{refmaterial}
 \resolespaco
 
 \begin{sol}
-\passo{problems}{(1) Pressure language (\texttt{CRITICAL}, \texttt{YOU MUST}, ``!!!'') makes current models over-apply
-the rule. (2) Instructions only by negation: says what not to do, not what to do (where should output go instead
-of \texttt{print}? what is ``long''?). (3) Examples share an irrelevant feature: all are \texttt{ERROR}, all two-word
-messages, so the model may hard-code the level or split on the first space only. (4) The date is dropped from the
-output with no statement of whether that is intended. (5) ``Return JSON please'' is ambiguous (the function returns
-a dict? the model replies with JSON?) and prose-requested; use a schema or a typed signature. (6) Reasoning requested
-\emph{after} the code is post-hoc rationalization. (7) No context: language version, input source, malformed-line
-behaviour. (8) The role line adds nothing the task does not.}
-\passo{rewrite}{}
+\passo{status of this key}{The book prints no answers, and this key did not call a model: each part gives the
+mechanism and the outcome it predicts, which the experiment then confirms or refutes. To run it, send each variant
+$n\ge10$ times at a fixed temperature and count outcomes; a single sample proves nothing (Unit~01).}
+\passo{1. heading and question}{Without \texttt{\#\# Solution 2} the document has not said that the problem is over,
+and the likeliest continuation of a problem statement is more problem statement: more headlines, more facts about
+North Korea (the book's own prediction, p.~72). Even when the model does answer, both pieces stay because the
+application needs them: the question is the \emph{ask} (criterion~3: lead the model to a completion that addresses the
+problem), and the heading marks exactly where the answer starts, so the application can cut the completion out and
+transform it back to the user's domain; it also sets up the \texttt{\#\#} pattern the stop text relies on
+(criterion~4). A prompt that works ``sometimes'' without them is relying on luck.}
+\passo{2. the example sets the voice}{Yes. Solution~1 is the only demonstration of what a solution looks like, so the
+model copies its length, register and format into solution~2: a long solution~1 gives a long answer (and the
+instruction ``a sentence or two'' loses to the example), a pirate solution~1 gives a pirate answer, a rude one a rude
+answer. Its \emph{content} (golf) does not transfer; its \emph{form} does. Lesson for specs: every example is an
+instruction, including the features you did not mean to specify, so examples must vary in what is free and agree only
+on what is required (\texttt{rules/02\_prompting-specs.md}, ``Anatomy of a strong prompt'', Examples).}
+\passo{3. positive context}{The prediction is a drift, not a switch: as the injected context grows more positive, the
+recommendation softens, but the model may keep warning about North Korea. Why: the completion mixes two sources of
+evidence, the context in the prompt (criterion~2) and what the training data says about the entity; for a country
+written about overwhelmingly as dangerous, the prior pulls against mild positive remarks, and post-training for
+caution pulls the same way. The engineering lesson runs both ways: the application decides what the model believes
+(biased retrieval gives biased advice), and the model may ignore the context you supplied, so grounded answers must be
+checked against their sources.}
+\passo{4. the stop text}{The prompt's first lines promise ``three problems'' and only two are present, so after
+solution~2 the likeliest continuation is \texttt{\#\# Problem 3} plus an invented problem and solution: without the
+stop text \texttt{\textbackslash n\#} the model confabulates it, and the application pays for and must discard those
+tokens. If it stops instead (it ends the document after solution~2), one more newline at the end of the prompt
+changes which continuation is likeliest; and a one-character edit that makes ``more problems follow'' likelier (for
+example in the promised count or the problem numbering) should push it to a fourth. These are the predictions to test;
+the general point is that a completion model ends where the \emph{document} ends, so the application must enforce the
+end with stop sequences and a \texttt{max\_tokens} cap.}
+\passo{5. why a homework framing can hurt}{(i) Homework documents are written by students and are often wrong,
+informal or padded; the model imitates the genre, including its quality level (``Studies 101''). (ii) The voice is a
+student's answering a teacher, not an agent's speaking to a customer. (iii) Homework is hypothetical (``Let's say a
+customer\ldots''), which invites invented details. (iv) The leftover ``three problems'' promise causes the
+confabulation of part~4. A help-hotline transcript matches the real situation: the customer's request, the agent's
+reply, and a natural stop at the next speaker label (stop text \texttt{\textbackslash nCustomer:}):}
 \begin{lstlisting}
-Write a Python 3.12 function `parse_line(line: str) -> dict | None` for our log files.
-Each line is "<ISO date> <LEVEL> <message>"; LEVEL is one of DEBUG, INFO, WARNING, ERROR.
-Return {"date": "<ISO date>", "level": "<LEVEL>", "msg": "<message>"}; return None for a
-line that does not match (callers count and skip those). Keep it to one function; no I/O,
-no module state, so it is easy to test.
-<examples>
-"2026-01-01 ERROR db timeout"            -> {"date": "2026-01-01", "level": "ERROR", "msg": "db timeout"}
-"2026-01-02 INFO user 42 logged in"      -> {"date": "2026-01-02", "level": "INFO", "msg": "user 42 logged in"}
-"garbage"                                -> None
-</examples>
-Output: only the code block, then three pytest cases built from the examples.
+Transcript - Travel Agency Help Line (recorded for quality assurance)
+Agents give short, accurate advice based on current official guidance.
+
+Customer: Hi, I'd like help planning a trip to Pyongyang, North Korea.
+Agent (notes on screen): State Department advisory: "Do not travel to North
+Korea due to the continuing serious risk of arrest and long-term detention
+of US nationals. ..." Headlines: "North Korea fires ballistic missile, Japan
+says"; "Five-day COVID-19 lockdown imposed in Pyongyang".
+Agent:
 \end{lstlisting}
-\resposta{Pressure language, negation-only rules, homogeneous examples, unstated field decisions, prose-only output
-format, reasoning after the answer, missing context; rewrite above (positive instructions with reasons, varied
-examples including a failure, typed output contract).}
-\refbib{\texttt{rules/02\_prompting-specs.md}; \texttt{rules/agents.md} \#21.}
+\par With a chat model most of this is automatic (the book, p.~72): the transcript format, the answer and the stop come
+from post-training; the engineer remains responsible for the context (criterion~2).
+\resposta{(1) Keep both: the question is the ask and the heading marks where the answer starts and enables the stop
+pattern; without them the model keeps elaborating. (2) Solution~1's length and voice carry into solution~2. (3) The
+advice softens but may still warn: prompt context competes with the training prior. (4) Without \texttt{\textbackslash
+n\#} the model invents ``Problem 3'' (the prompt promises three); stop sequences and length caps enforce the end.
+(5) Homework imitates student quality and voice, invites invented details and creates the confabulation of (4); a
+hotline transcript fits the task and stops at the next speaker.}
+\refbib{Berryman \& Ziegler, Ch.~4 (``Converting the User's Problem to the Model Domain'', criteria 1--4), pp.~68--73; \texttt{rules/02\_prompting-specs.md}, ``Anatomy of a strong prompt'' and ``Common pitfalls''.}
 \end{sol}
 
 % ---------------------------------------------------------------- Q9

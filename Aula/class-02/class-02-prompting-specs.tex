@@ -5,40 +5,79 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+\newcommand{\Acc}{\mathrm{Acc}}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: unstated decisions are coins the model flips
+      \item Formal setup: prompt, spec, acceptance criterion, pass rate
+      \item Mechanism: how each prompt component moves the output distribution
+      \item Output contracts, reasoning order, self-consistency
+      \item The spec as a contract: pre/postconditions, Given/When/Then
+      \item Hunt \& Thomas: requirements pit, specification trap
+      \item RePPIT and spec-driven work
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{7}
+      \item Five worked examples (all from list L02)
+      \item Code: prompts, structured outputs, acceptance tests
+      \item Empirical side: A/B testing a prompt change
+      \item Pitfalls and misconceptions
+      \item In-class exercises
+      \item Lab 02, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
 \end{frame}
 
 \begin{frame}{Where this sits}
   \begin{itemize}
     \item \textbf{Previous:} Class 01 --- the model is a stateless next-token predictor over a
-      finite, position-sensitive context.
+      finite, position-sensitive context; its outputs are samples.
     \item \textbf{This class:} how to fill that context with instructions, examples, output
       formats and specifications that an agent can execute and you can check.
     \item \textbf{Next:} Class 03 --- Anatomy of a coding agent (the loop that consumes your
       prompts and specs).
-    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 1 (``Power prompting for LLMs'')
-      and Fall 2026 week 2 (\emph{Advanced Context Engineering}: advanced prompting, RePPIT and
-      spec-driven development).
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 1 (``Power prompting for LLMs'';
+      assignment \emph{LLM Prompting Playground}) and Fall 2026 week 2 (\emph{Advanced Context
+      Engineering}: advanced prompting, RePPIT and spec-driven development).
   \end{itemize}
   \keyidea{A prompt is a program for a stochastic interpreter. A spec is the part of that program
   you want to survive the session: versioned, reviewable, testable.}
 \end{frame}
 
 \begin{frame}{Learning goals}
-  \begin{enumerate}
-    \item Structure a prompt into role, context, task, constraints, examples and output format.
-    \item Write instructions that state intent (the ``why''), not only rules.
-    \item Decide when few-shot examples, explicit reasoning or structured outputs help.
-    \item Turn a vague request into a spec with goals, non-goals, interfaces and acceptance
-      criteria an agent can be tested against.
-    \item Use a research $\to$ propose $\to$ plan $\to$ implement $\to$ test cadence
-      (RePPIT) instead of one-shot ``build me X''.
-    \item Log and fix spec ambiguity systematically.
+  By the end of this class you can:
+  \begin{enumerate}\small
+    \item Structure a prompt into role, context, task, constraints, examples and output contract,
+      and explain what each part changes in the model's output distribution.
+    \item Decide when few-shot examples, explicit reasoning, self-consistency or structured outputs
+      help, and when they only cost tokens.
+    \item Turn a vague request into a spec with goals, non-goals, interface, worked examples and
+      acceptance criteria that can fail.
+    \item Apply Hunt \& Thomas (requirements pit, specification trap) to agent specs.
+    \item Use a Research $\to$ Propose $\to$ Plan $\to$ Implement $\to$ Test cadence and fold every
+      ambiguity back into the spec.
+    \item Measure whether a prompt change helped: fixed task set, $n$ runs per arm, pass rate with
+      an interval, and the threats to that comparison.
   \end{enumerate}
 \end{frame}
+
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
 
 \begin{frame}{Motivation: the same request, two outcomes}
   \begin{columns}[T]
@@ -51,8 +90,8 @@
       \item What happens on a stale entry?
       \item How will you know it worked?
     \end{itemize}
-    The model fills every gap with the \emph{most likely} answer from its training data, not
-    with your answer.
+    {\small The model fills every gap with the \emph{most likely} answer from its training data,
+    not with your answer.}
     \column{0.48\textwidth}
     \textbf{Prompt B}\\[2pt]
     {\small\ttfamily ``Cache GET /users/\{id\} in memory for 60 s, keyed by id, thread-safe.
@@ -67,28 +106,1010 @@
   different question.}
 \end{frame}
 
-\begin{frame}{Anatomy of a prompt}
+\begin{frame}{Every unstated decision is a coin the model flips for you}
   \centering
   \begin{tikzpicture}[
-      lay/.style={draw=accent, thick, minimum height=0.62cm, align=left,
-        font=\footnotesize, text width=8.4cm, inner sep=3pt}]
-    \node[lay, fill=accent!25] (r) {\textbf{Role / system}: who the model is acting as, standing rules};
-    \node[lay, fill=accent!15, below=0pt of r] (c) {\textbf{Context}: repo facts, files, docs, data --- delimited};
-    \node[lay, fill=ok!15, below=0pt of c] (t) {\textbf{Task}: one clear objective and the reason for it};
-    \node[lay, fill=gray!15, below=0pt of t] (k) {\textbf{Constraints}: must / must not, scope, style, budget};
-    \node[lay, fill=warn!12, below=0pt of k] (e) {\textbf{Examples}: 1--3 input $\to$ output pairs, varied};
-    \node[lay, fill=accent!8, below=0pt of e] (o) {\textbf{Output format}: schema, file layout, ``done'' criterion};
-    \draw[decorate, decoration={brace, amplitude=5pt}] ([xshift=4pt]r.north east) -- ([xshift=4pt]k.south east)
-      node[midway, right=7pt, font=\scriptsize, align=left] {stable: put first,\\cacheable};
-    \draw[decorate, decoration={brace, amplitude=5pt}] ([xshift=4pt]e.north east) -- ([xshift=4pt]o.south east)
-      node[midway, right=7pt, font=\scriptsize, align=left] {varies per call};
+      lvl/.style={font=\scriptsize, text=gray},
+      n/.style={draw=accent, rounded corners, fill=accent!8, font=\scriptsize, inner sep=2pt,
+        minimum height=0.45cm},
+      arr/.style={-{Stealth}}]
+    \node[n] (r) {``add caching''};
+    \node[n, right=1.2cm of r, yshift=0.9cm] (m) {in memory};
+    \node[n, right=1.2cm of r, yshift=-0.9cm] (d) {on disk};
+    \node[n, right=1.0cm of m, yshift=0.45cm] (m1) {TTL 60 s};
+    \node[n, right=1.0cm of m, yshift=-0.45cm] (m2) {no expiry};
+    \node[n, right=1.0cm of d, yshift=0.45cm] (d1) {TTL 1 h};
+    \node[n, right=1.0cm of d, yshift=-0.45cm] (d2) {LRU, no TTL};
+    \node[n, right=1.0cm of m1] (m11) {not thread-safe};
+    \node[n, right=1.0cm of m2] (m21) {invalidate on PUT};
+    \node[n, right=1.0cm of d1] (d11) {new config file};
+    \node[n, right=1.0cm of d2] (d21) {new dependency};
+    \foreach \a/\b in {r/m, r/d, m/m1, m/m2, d/d1, d/d2, m1/m11, m2/m21, d1/d11, d2/d21}
+      \draw[arr] (\a) -- (\b);
+    \node[lvl, above=0.15cm of m] {decision 1};
+    \node[lvl, above=0.15cm of m1] {decision 2};
+    \node[lvl, above=0.15cm of m11] {decision 3};
   \end{tikzpicture}
   \vspace{0.2cm}
-  \raggedright{\small Anthropic's prompting guide recommends clear, direct instructions, explaining
-  motivation, using examples, and delimiting parts of the prompt (e.g.\ with XML tags).}
+  \begin{itemize}\small
+    \item With $d$ open binary decisions there are $2^d$ possible programs; you wanted one of them.
+    \item The rule file's phrasing: each unstated decision (language version, error handling, file
+      layout, style) is a coin the model flips for you.
+    \item A spec closes the decisions that matter and states the checks that decide success.
+  \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: a structured code-review prompt}
+\begin{frame}{A concrete incident (list L02, Questions 6 and 8)}
+  \begin{itemize}
+    \item A colleague writes: \emph{``Add a duration parser to our CLI, something like Go's, it
+      should handle bad input gracefully.''} (L02 Q6)
+    \item An agent ships a parser. It accepts \texttt{1h 30m}, rejects \texttt{90m}, prints a stack
+      trace on \texttt{abc}, and exits 0. Is that ``graceful''? Nothing in the request can say no.
+    \item Another engineer prompts: \emph{``CRITICAL: YOU MUST NOT use global variables!!! \dots{}
+      Return JSON please. Explain your reasoning after the code.''} (L02 Q8)
+  \end{itemize}
+  \vspace{0.1cm}
+  \textbf{Questions for today:} what did each request leave open, which mechanism turned the gap
+  into that behaviour, and what text (spec, criterion, test) closes it? We solve both requests
+  in the worked examples.
+  \pitfall{``The agent misunderstood'' is not a diagnosis. The request admitted the behaviour.}
+\end{frame}
+
+\begin{frame}{The problem this class solves}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Class 01 gave the machine: $y\sim p_\theta(\cdot\mid x)$, $x$ the tokens in the window.
+      \item The only input you control is $x$. Prompting is the engineering of $x$.
+      \item Specs are the part of $x$ that you write once, version, and reuse across many calls
+        and agents.
+      \item Without a method, prompt changes are superstition (``it worked once''). With one, a
+        change is a hypothesis you test on a fixed task set.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=0.4cm,
+        b/.style={draw=accent, rounded corners, fill=accent!8, font=\scriptsize, align=center,
+          minimum width=3.4cm, minimum height=0.55cm}]
+      \node[b] (s) {spec (repo, versioned)};
+      \node[b, below=of s] (p) {prompt for this step};
+      \node[b, below=of p] (m) {model: $y\sim p_\theta(\cdot\mid x)$};
+      \node[b, below=of m] (t) {acceptance tests};
+      \draw[-{Stealth}, thick] (s) -- (p);
+      \draw[-{Stealth}, thick] (p) -- (m);
+      \draw[-{Stealth}, thick] (m) -- (t);
+      \draw[-{Stealth}, thick, warn] (t.east) -- ++(0.5,0) |- node[pos=0.25, right,
+        font=\scriptsize, align=left] {fail or\\ambiguity} (s.east);
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: a prompt as a structured object}
+  \begin{itemize}
+    \item A \textbf{prompt} is a tuple
+      \[
+        P=(r,\ c,\ t,\ k,\ E,\ f)
+      \]
+      role/system $r$, context $c$, task $t$, constraints $k$, examples
+      $E=\{(u_j,v_j)\}_{j=1}^{m}$, output contract $f$.
+    \item A \textbf{render} map $\rho$ turns $P$ into the token sequence the model reads:
+      $x=\rho(P)$ (order, delimiters, which parts go in \texttt{system} and which in
+      \texttt{messages}).
+    \item The output is a sample $y\sim p_\theta(\cdot\mid \rho(P))$.
+    \item Any component may be empty. ``Zero-shot'' is $E=\emptyset$; ``few-shot'' is $m\ge1$.
+  \end{itemize}
+  \keyidea{Two prompts are the same prompt for the model iff they render to the same tokens. Your
+  intentions, your earlier chat and your mental model are not in $x$.}
+\end{frame}
+
+\begin{frame}{Definition 1 in a picture: the rendered context}
+  \centering
+  \begin{tikzpicture}
+    \def\W{13}
+    \draw[thick] (0,0) rectangle (\W,0.9);
+    \fill[accent!35] (0,0) rectangle (1.8,0.9);  \node[font=\scriptsize, align=center] at (0.9,0.45) {role /\\system $r$};
+    \fill[accent!20] (1.8,0) rectangle (4.6,0.9); \node[font=\scriptsize, align=center] at (3.2,0.45) {context $c$\\(spec, code, docs)};
+    \fill[warn!15] (4.6,0) rectangle (6.6,0.9);   \node[font=\scriptsize, align=center] at (5.6,0.45) {examples $E$};
+    \fill[gray!20] (6.6,0) rectangle (8.4,0.9);   \node[font=\scriptsize, align=center] at (7.5,0.45) {constraints $k$};
+    \fill[ok!20] (8.4,0) rectangle (10.0,0.9);    \node[font=\scriptsize, align=center] at (9.2,0.45) {task $t$};
+    \fill[accent!10] (10.0,0) rectangle (11.4,0.9); \node[font=\scriptsize, align=center] at (10.7,0.45) {contract $f$};
+    \node[font=\scriptsize] at (12.2,0.45) {output $y$};
+    \draw[decorate, decoration={brace, amplitude=4pt}] (0,1.0) -- (4.6,1.0)
+      node[midway, above=4pt, font=\scriptsize] {stable across calls: put first, cacheable};
+    \draw[decorate, decoration={brace, amplitude=4pt}] (6.6,1.0) -- (11.4,1.0)
+      node[midway, above=4pt, font=\scriptsize] {varies per call: put last, near the output};
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (0,-0.1) -- (\W,-0.1)
+      node[midway, below=6pt, font=\footnotesize] {one token budget per request ($n_{\text{in}}+n_{\text{out}}\le n_{\max}$, Class 01)};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item One common layout; the order is a design choice, not a law. Two facts from Class 01 fix
+      the main rules: prompt caching is a prefix match (stable first), and position matters
+      (critical instruction at the start or end, restated next to the task).
+    \item Delimiters (\texttt{<spec>}, \texttt{<code>}, \texttt{<error>}) mark the boundaries and
+      give names the task can refer to.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 2: specification}
+  \begin{itemize}
+    \item A \textbf{spec} $S$ is a document in the repository that many prompts render from. The
+      course's seven sections (rule file, ``From prompt to spec''):
+      \begin{enumerate}\small
+        \item problem and users;
+        \item scope and \textbf{non-goals};
+        \item interface (flags, signatures, file formats, messages, exit codes);
+        \item behaviour as \textbf{acceptance criteria} $a_1,\dots,a_q$ (Given/When/Then);
+        \item worked examples (input $\to$ exact output, including errors);
+        \item constraints (runtime version, dependencies, performance bounds);
+        \item \textbf{open questions} $Q$, marked, so the agent asks instead of guessing.
+      \end{enumerate}
+    \item A prompt lives for one call; a spec lives across calls, sessions and agents. Mehta
+      (\emph{Specs Are the New Source Code}): when code is cheap to generate, the spec is the
+      durable artefact you review, version and regenerate from.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 3: acceptance criterion}
+  \begin{itemize}
+    \item An \textbf{acceptance criterion} is a predicate
+      \[
+        a:\ (\text{situation},\ \text{observed behaviour})\ \to\ \{\text{pass},\ \text{fail}\}.
+      \]
+    \item Given/When/Then form: \emph{Given} state $s$, \emph{When} action $u$, \emph{Then}
+      observable property $\varphi$ of the result. As logic: $(s\wedge u)\Rightarrow\varphi$.
+    \item \textbf{Admissibility condition:} $a$ is admissible only if some observable behaviour
+      makes it fail. ``Handles errors gracefully'' has no failing behaviour, so it is not a
+      criterion.
+    \item An admissible criterion names an input class, an observable output (stdout, stderr,
+      exit code, a file) and a value.
+  \end{itemize}
+  \pitfall{A criterion that cannot fail cannot become a test, so it cannot steer an agent whose
+  reward is ``tests pass'' (Class 01, post-training; Class 07).}
+\end{frame}
+
+\begin{frame}{Definition 4: acceptable outputs and ambiguity}
+  \begin{itemize}
+    \item The \textbf{acceptable set} of a spec is
+      \[
+        \Acc(S)=\{\,y:\ a_i(y)=\text{pass for every } i=1,\dots,q\,\}.
+      \]
+    \item A spec is \textbf{done} when every $y\in\Acc(S)$ is a result you would accept: the
+      decisions that matter are closed, the rest are left to the implementer.
+    \item An \textbf{ambiguity} is a pair $y,y'\in\Acc(S)$ that differ on something you care
+      about. It is a defect of $S$, not of the model.
+    \item Fixing an ambiguity = adding a criterion, an example or a non-goal that removes one of
+      them from $\Acc(S)$.
+  \end{itemize}
+  \keyidea{The goal is not that the model ``understands''. The goal is that every output that
+  passes the checks is acceptable.}
+\end{frame}
+
+\begin{frame}{Definition 5: the spec as a contract}
+  \begin{itemize}
+    \item Hunt \& Thomas (\S39, p.~217): the specification is ``an agreement with the user---a
+      codification of their needs and an implicit contract that the final system will be in line
+      with that requirement''.
+    \item Contract vocabulary, applied to a unit of work:
+      \begin{itemize}\small
+        \item \textbf{precondition}: what the caller guarantees (valid input class, environment);
+        \item \textbf{postcondition}: what the result guarantees when the precondition holds;
+        \item \textbf{failure behaviour}: what happens when it does not (messages, exit codes).
+      \end{itemize}
+    \item The same three slots appear in Cockburn's use-case template that \S36 reproduces
+      (Fig.~7.1, p.~206): ``Preconditions'', ``Success end condition'', ``Failed end condition'',
+      plus ``Open issues''.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 6: pass rate of a prompt}
+  \begin{itemize}
+    \item Fix a task distribution $\mathcal{T}$ (each task carries its spec and tests). The
+      \textbf{pass rate} of a prompt template $P$ is
+      \[
+        \pi(P)=\Pr_{\tau\sim\mathcal{T},\ y\sim p_\theta(\cdot\mid\rho(P_\tau))}
+        \big[\,y\in\Acc(S_\tau)\,\big].
+      \]
+    \item Two sources of randomness: which task, and which sample. Both matter when you measure.
+    \item $\pi$ depends on the model $\theta$ too: a model update changes $\pi(P)$ without any
+      change to $P$.
+    \item ``Prompt B is better than prompt A'' means $\pi(B)>\pi(A)$ on \emph{this}
+      $\mathcal{T}$ and \emph{this} $\theta$. The empirical section estimates it.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Notation used in this deck}
+  \centering
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    Symbol & Meaning \\
+    \midrule
+    $P=(r,c,t,k,E,f)$ & prompt: role, context, task, constraints, examples, output contract \\
+    $\rho(P)=x$ & rendered token sequence the model conditions on \\
+    $y\sim p_\theta(\cdot\mid x)$ & one sampled output \\
+    $S$, $a_i$, $Q$ & spec, its acceptance criteria, its open questions \\
+    $\Acc(S)$ & outputs that pass every criterion \\
+    $\mathcal{S}_f$ & outputs that satisfy the output contract (schema-valid) \\
+    $\pi(P)$ & pass rate of prompt $P$ on a task distribution \\
+    $k/n$, $\hat\pi$ & observed passes out of $n$ runs, the point estimate \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{3.6cm}p{4.3cm}p{4.6cm}}
+    \toprule
+    Assumption (Class 01) & What it buys here & What breaks if ignored \\
+    \midrule
+    Stateless calls & the spec file is the only memory you can rely on & chat fixes are lost next
+      session \\
+    Outputs are samples & judge prompts by pass rates & one green run ``proves'' a prompt \\
+    Position matters & placement rules for critical text & a rule buried mid-context is missed \\
+    Finite token budget & every component has a price & ``include everything'' dilutes attention \\
+    Model can change & re-test prompts on upgrade & old recipes over-steer new models \\
+    Fixed sampling settings on current Claude models & steer with text and \texttt{effort} &
+      code sends \texttt{temperature} or prefill: 400 \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.15cm}
+
+  {\footnotesize Current Claude models reject \texttt{temperature}, \texttt{top\_p},
+  \texttt{top\_k} and assistant prefill (Class 01). Format control comes from instructions and
+  structured outputs.}
+\end{frame}
+
+% =====================================================================
+% 4. CORE THEORY: MECHANISM
+% =====================================================================
+\section{Mechanism}
+
+\begin{frame}{The only lever: conditioning}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw=accent, thick, rounded corners, minimum height=0.8cm, align=center,
+        font=\footnotesize, fill=accent!8},
+      arr/.style={-{Stealth}, thick}]
+    \node[box] (p) {prompt $P$\\(+ spec)};
+    \node[box, right=0.6cm of p] (x) {render\\$x=\rho(P)$};
+    \node[box, right=0.6cm of x, minimum width=2.6cm] (m) {model\\$p_\theta(\cdot\mid x)$};
+    \node[box, right=0.6cm of m] (y) {sample\\$y$};
+    \node[box, right=0.6cm of y] (a) {tests\\$y\in\Acc(S)$?};
+    \draw[arr] (p) -- (x); \draw[arr] (x) -- (m); \draw[arr] (m) -- (y); \draw[arr] (y) -- (a);
+    \node[font=\scriptsize, text=warn, below=0.25cm of m, align=center] {fixed weights;\\no memory between calls};
+    \node[font=\scriptsize, text=ok, below=0.25cm of p, align=center] {what you\\control};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Every component of $P$ acts the same way: it changes $x$, so it changes the conditional
+      distribution of every later token.
+    \item There is no other channel. No hidden memory, no sampling knob on current Claude models;
+      \texttt{effort} sets reasoning depth, not what the task is.
+    \item The next frames take the components one by one: what each shifts, and what it cannot do.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1: out of the window, out of play}
+  \begin{proposition}
+    Let the model be stateless: each call's output distribution is a function of its input tokens
+    only. If two prompts render to the same tokens, $\rho(P)=\rho(P')$, then their outputs have the
+    same distribution. In particular, a decision absent from $\rho(P)$ cannot influence $y$.
+  \end{proposition}
+  \textbf{Proof.} Statelessness says $y\sim p_\theta(\cdot\mid x)$ with $\theta$ fixed and $x$ the
+  only input. Equal $x$ gives the same conditional distribution. A decision $d$ made earlier (in a
+  chat, in your head) that is not encoded in $x$ is not an argument of $p_\theta$. $\square$
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item \textbf{Corollary (where fixes live):} a correction given in one session's chat is in
+      that session's $x$ only. The next session renders from the spec; if the spec is unchanged,
+      the old guess returns (L02 Q10, run 3).
+    \item The harness can re-send history; that is still ``in the window'', and still lost when the
+      session ends.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The fuzzy interpreter: how a gap gets filled}
+  \begin{itemize}
+    \item Suppose decision $d$ (say, the cache TTL) is open in $x$. The model still has to emit
+      tokens for it; their probabilities come from $p_\theta(d\mid x)$.
+    \item With nothing in $x$ about $d$, that conditional is shaped by training: the common choices
+      in similar code. The rule file calls it ``the average of its training data, not your intent''.
+    \item Consequences:
+      \begin{itemize}\small
+        \item gaps are filled with \emph{typical} answers, confidently;
+        \item different runs can fill the same gap differently (sampling, Class 01);
+        \item the result looks finished, so the gap is invisible in review unless a check targets it.
+      \end{itemize}
+  \end{itemize}
+  \keyidea{An underspecified prompt does not produce an error. It produces a sample from the
+  population of programs that fit the words you wrote.}
+\end{frame}
+
+\begin{frame}{Component 1: role / system prompt}
+  \begin{itemize}
+    \item \textbf{What it shifts:} vocabulary, priorities and tone (``you review Python pull
+      requests for a payments service'' makes money-handling defects salient).
+    \item \textbf{What it cannot do:} add knowledge. A ``senior DBA'' role does not fill gaps in
+      what the model learned; documents in context do.
+    \item \textbf{Placement:} first, and stable across calls, so it is part of the cacheable prefix.
+    \item \textbf{Keep it focused} (Biswas \& Talukdar, ch.~7, ``Focused system prompts and
+      instructions for agents'', pp.~162--166): an objective, core functions, constraints and
+      expected behaviour; the book's template lists exactly those headings.
+  \end{itemize}
+  \pitfall{``You are a world-class senior engineer'' (L02 Q8) adds no decision the task does not
+  already carry. It costs tokens and buys nothing testable.}
+\end{frame}
+
+\begin{frame}{Component 2: context and delimiters}
+  \begin{itemize}
+    \item \textbf{What it shifts:} the facts the model can attend to --- the spec, the code, the
+      error, the docs for the installed library version. Class 01: everything the model ``knows''
+      about your repo arrives through attention over the context.
+    \item \textbf{Delimiters} (XML-style tags) make boundaries unambiguous:
+      \texttt{<spec>\dots</spec>}, \texttt{<code path="...">\dots</code>}. The task can then say
+      ``every criterion in \texttt{<spec>}'', and pasted text is less likely to be read as an
+      instruction.
+    \item \textbf{Budget:} each document competes for attention weight. Include what this step
+      needs; retrieve the rest when needed (Class 05).
+  \end{itemize}
+  \keyidea{Context supplies facts; the task says what to do with them. Keep them in separate,
+  named blocks.}
+\end{frame}
+
+\begin{frame}{Component 3: the task, with its reason}
+  \begin{itemize}
+    \item \textbf{Form:} one imperative sentence, then details. Say what to do, not only what to
+      avoid.
+    \item \textbf{State the why.} ``Find defects that would cause wrong amounts or lost writes ---
+      a wrong charge costs a refund and a support ticket.''
+    \item \textbf{Mechanism sketch:} the reason is text the model conditions on. For a case the
+      rules did not list, the continuation that fits ``wrong amounts are costly'' is to report it;
+      a bare rule list gives no basis for the unlisted case.
+    \item This is an explanation, not a theorem. The rule file states the effect (``a constraint
+      with its reason generalizes to cases you did not list''); test it on your tasks.
+  \end{itemize}
+  \pitfall{A task that is only a topic (``caching'', ``the parser'') leaves the objective itself
+  as an open decision.}
+\end{frame}
+
+\begin{frame}{Component 4: constraints --- positive form, no pressure language}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Negative only}
+    \begin{itemize}\small
+      \item ``Don't use print statements.'' Where does output go instead?
+      \item ``Don't write long functions.'' How long is long?
+      \item The forbidden action is named; the allowed one is still a coin flip.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Positive, with the reason}
+    \begin{itemize}\small
+      \item ``Return the value; callers decide what to print.''
+      \item ``One function, no I/O, no module state, so it is easy to test.''
+      \item Each sentence names the allowed region and why.
+    \end{itemize}
+  \end{columns}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item \textbf{Pressure language} (\texttt{CRITICAL}, \texttt{YOU MUST}, \texttt{!!!}): current
+      models over-trigger on it; ``when every instruction is critical, none is''
+      (\texttt{rules/agents.md} \#21).
+    \item Constraints worth stating: versions, allowed libraries, files not to touch, performance
+      or security limits.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Component 5: examples are conditioning, on every feature}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Few-shot pairs $(u_j,v_j)$ are the strongest format signal: the continuation after a
+        new $u$ that best matches the context is a $v$ shaped like the others.
+      \item The model cannot tell which shared features are intended. If every example has level
+        \texttt{ERROR} and a two-word message, ``level is always ERROR'' fits the examples as well
+        as ``level is a field''.
+      \item \textbf{Rule:} vary every feature you do not want copied (length, names, level), and
+        include a failure case ($u\to$ \texttt{None}).
+    \end{itemize}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.8]
+      \draw[thick, accent] (0,0) ellipse (2.3 and 1.4);
+      \node[font=\scriptsize, text=accent] at (0,1.65) {rules consistent with $E$};
+      \draw[thick, warn, fill=warn!10] (-0.6,-0.1) ellipse (1.1 and 0.7);
+      \node[font=\scriptsize, align=center] at (-0.6,-0.1) {``level is\\always ERROR''};
+      \draw[thick, ok, fill=ok!10] (1.2,0.1) ellipse (0.8 and 0.55);
+      \node[font=\scriptsize, align=center] at (1.2,0.1) {``level is\\a field''};
+    \end{tikzpicture}\\
+    {\scriptsize homogeneous examples leave both rules open;\\a varied example removes one}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Component 6: the output contract}
+  \begin{itemize}
+    \item \textbf{Prose request} (``return JSON please''): the format is one more decision the
+      model makes per sample; parsing free text breaks on the sample that differs.
+    \item \textbf{Structured outputs}: the API constrains the response to a JSON Schema
+      (\texttt{output\_config.format}; in the Python SDK, \texttt{client.messages.parse} with a
+      Pydantic model). For tools, \texttt{strict: true} makes the tool input validate.
+    \item \textbf{Typed signature} in a code task: \texttt{parse\_line(line: str) -> dict | None}
+      states the contract in the language the tests will check.
+    \item In Claude Code, \texttt{claude -p ... -{}-output-format json -{}-json-schema '<schema>'}
+      validates a print-mode answer against a schema (flags from \texttt{claude -{}-help}).
+  \end{itemize}
+  \keyidea{Put the format in a schema, not in pleading. Then spend the prompt on what the schema
+  cannot say.}
+\end{frame}
+
+\begin{frame}{Proposition 2: a schema guarantees shape, not correctness}
+  \begin{columns}[T]
+    \column{0.58\textwidth}
+    \begin{proposition}
+      Let $\mathcal{S}_f$ be the schema-valid outputs and suppose the schema is derived from the
+      spec, so $\Acc(S)\subseteq\mathcal{S}_f$. Constrained output gives
+      $\Pr[y\in\mathcal{S}_f]=1$, but in general
+      $\Pr[y\in\Acc(S)\mid y\in\mathcal{S}_f]<1$.
+    \end{proposition}
+    \textbf{Proof.} The inclusion runs one way. One counterexample suffices: the review schema
+    $\{\texttt{line}:\text{str},\ \texttt{severity}\in\{\text{high},\text{med},\text{low}\},\
+    \texttt{why}:\text{str}\}$ accepts a finding whose \texttt{line} is not in the diff. It is in
+    $\mathcal{S}_f$ and not in $\Acc(S)$, and nothing in the schema assigns it probability 0.
+    $\square$
+    \column{0.42\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \draw[thick] (0,0) rectangle (4.4,3.0);
+      \node[font=\scriptsize, anchor=north west] at (0,3.0) {all outputs};
+      \draw[thick, accent, fill=accent!10] (2.3,1.35) ellipse (1.9 and 1.1);
+      \node[font=\scriptsize, text=accent] at (2.3,1.95) {$\mathcal{S}_f$ schema-valid};
+      \draw[thick, ok, fill=ok!20] (2.7,1.05) ellipse (0.9 and 0.5);
+      \node[font=\scriptsize] at (2.7,1.05) {$\Acc(S)$};
+      \fill[warn] (1.2,1.2) circle (2pt);
+      \draw[warn] (1.2,1.2) -- (0.9,0.2);
+      \node[font=\scriptsize, text=warn, anchor=west, fill=white, inner sep=1pt] at (0.1,0.12) {invented line};
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.1cm}
+  {\small Consequence: still validate values (line exists in the diff, ids exist, numbers in
+  range). The quiz's wording: ``schema-valid is not correct''.}
+\end{frame}
+
+\begin{frame}{Explicit reasoning: when it pays}
+  \begin{itemize}
+    \item \textbf{Chain-of-thought} (``think step by step'', a scratchpad tag) helps multi-step
+      logic, arithmetic, planning, debugging: the intermediate tokens become context for the later
+      ones.
+    \item It does \emph{not} help lookup-style tasks (recall an API name): there is no intermediate
+      step to condition on. It only adds latency and output tokens.
+    \item Current reasoning models think natively before answering; on the Claude API depth is set
+      with \texttt{effort} (\texttt{low} \dots{} \texttt{max}), in Claude Code with
+      \texttt{claude -{}-effort <level>}. Raise effort instead of adding the phrase.
+    \item Reasoning never makes outputs deterministic and never adds knowledge.
+  \end{itemize}
+  \pitfall{Recipes written for older models (``think step by step'' everywhere, ALL-CAPS rules,
+  assistant prefill) can over-steer current ones; prefill is rejected outright. Re-test old
+  prompts when you change model.}
+\end{frame}
+
+\begin{frame}{Proposition 3: reasons written after the answer did not produce it}
+  \begin{proposition}
+    In causal (left-to-right) decoding, if the answer tokens $y_{1:a}$ are emitted before the
+    explanation tokens $y_{a+1:b}$, the distribution of the answer does not depend on the
+    explanation.
+  \end{proposition}
+  \textbf{Proof.} Each token is drawn from $p_\theta(y_i\mid x,y_{<i})$. For $i\le a$ the
+  conditioning set $x,y_{<i}$ contains no token with index $>a$ (no look-ahead, Class 01,
+  causal-mask proposition). So $y_{1:a}$ is fixed before $y_{a+1}$ exists. $\square$
+
+  \vspace{0.1cm}
+  \centering
+  \begin{tikzpicture}[x=0.85cm]
+    \foreach \i in {0,...,4} \fill[accent!25] (\i,0) rectangle ++(0.9,0.5);
+    \foreach \i in {5,...,11} \fill[warn!20] (\i,0) rectangle ++(0.9,0.5);
+    \node[font=\scriptsize] at (2.4,0.25) {answer (code)};
+    \node[font=\scriptsize] at (8.4,0.25) {``explanation''};
+    \draw[-{Stealth}, thick, gray] (8.4,0.6) to[bend right=25] node[above, font=\scriptsize] {no arrow can point back} (2.4,0.6);
+  \end{tikzpicture}
+  \begin{itemize}\small
+    \item ``Explain your reasoning after the code'' (L02 Q8) gets a rationalization of a choice
+      already made. Ask for reasoning \emph{before} the answer, or let the model think natively.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Position and budget: where each component goes}
+  \begin{itemize}
+    \item \textbf{Position effects} (Class 01: \emph{Lost in the Middle}, \emph{Context Rot}): put
+      the instruction that must not be missed at the start or the end, and restate it next to the
+      task when the context is long.
+    \item \textbf{Prefix caching}: stable parts (system prompt, conventions, spec) before volatile
+      parts (this diff, this question). A timestamp at the top breaks every cache hit.
+    \item \textbf{Budget}: every example, document and rule costs tokens on every call, and competes
+      for attention. More is not monotonically better --- the same shape as the specification trap
+      (\S39) later in this deck.
+    \item \textbf{One source of truth per rule}: if the system prompt, \texttt{CLAUDE.md} and the
+      spec disagree, the model resolves the conflict silently, and differently across runs.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Prompt techniques catalogue (Prompting Guide)}
+  \small
+  \begin{tabular}{p{2.7cm}p{4.9cm}p{5.0cm}}
+    \toprule
+    Technique & Helps when & Watch out \\
+    \midrule
+    Zero-shot & the task and format are easy to state & format drift across samples \\
+    Few-shot & format or style is hard to describe; edge cases matter & copies surface features;
+      vary the examples \\
+    Chain-of-thought & multi-step logic, planning, debugging & cost on lookup tasks; order
+      (Prop.~3) \\
+    Self-consistency & a single sample is right more often than not & $n\times$ cost; correlated
+      errors \\
+    Prompt chaining & separable stages with checkable outputs & errors propagate; check between
+      stages \\
+    ReAct / reflection & tools and feedback are available & Classes 03 and 06 \\
+    Structured output & a program consumes the answer & schema-valid is not correct \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Proposition 4: majority voting helps only above one half}
+  \begin{proposition}
+    Each of $n=3$ independent samples is correct with probability $p$ (binary outcome). The
+    majority is correct with probability $M_3(p)=3p^2-2p^3$, and
+    \[
+      M_3(p)-p = p\,(2p-1)\,(1-p),
+    \]
+    so voting helps iff $p>\tfrac12$, hurts iff $p<\tfrac12$, and is neutral at $p\in\{0,\tfrac12,1\}$.
+  \end{proposition}
+  \textbf{Proof, step 1.} Let $X\sim\mathrm{Binomial}(3,p)$ count correct samples. Majority correct
+  $\iff X\ge2$:
+  \[
+    M_3(p)=\binom32p^2(1-p)+\binom33p^3=3p^2-3p^3+p^3=3p^2-2p^3 .
+  \]
+  {\small Self-consistency (Prompting Guide): sample several answers, return the most common one.}
+\end{frame}
+
+\begin{frame}{Proposition 4: proof, step 2, and the general case}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \textbf{Step 2.} $M_3(p)-p=3p^2-2p^3-p=-p\,(2p^2-3p+1)$, and $2p^2-3p+1=(2p-1)(p-1)$. Hence
+    $M_3(p)-p=p(2p-1)(1-p)$. For $p\in(0,1)$ the factors $p$ and $1-p$ are positive, so the sign is
+    the sign of $2p-1$. $\square$
+    \vspace{0.15cm}
+
+    \textbf{General odd $n$:} $M_n(p)=\sum_{k>n/2}\binom nk p^k(1-p)^{n-k}$; the same sign pattern
+    holds and $M_n(p)\to1$ as $n$ grows when $p>\frac12$ (Condorcet's jury theorem; we proved
+    $n=3$).
+    \vspace{0.1cm}
+
+    {\small Values (scratch script): $M_3(0.6)=0.648$, $M_3(0.7)=0.784$, $M_3(0.3)=0.216$.}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[x=3.6cm, y=3.0cm]
+      \draw[-{Stealth}] (0,0) -- (1.08,0) node[below left, font=\scriptsize] {$p$};
+      \draw[-{Stealth}] (0,0) -- (0,1.08) node[above, font=\scriptsize] {majority correct};
+      \draw[gray, dashed] (0,0) -- (1,1);
+      \draw[thick, accent, domain=0:1, samples=40] plot (\x, {3*\x*\x-2*\x*\x*\x});
+      \draw[thick, warn, domain=0:1, samples=40]
+        plot (\x, {10*\x^3*(1-\x)^2+5*\x^4*(1-\x)+\x^5});
+      \draw[gray] (0.5,0) -- (0.5,-0.03) node[below, font=\scriptsize] {0.5};
+      \node[font=\scriptsize, text=accent] at (0.82,0.55) {$n=3$};
+      \node[font=\scriptsize, text=warn] at (0.88,0.42) {$n=5$};
+      \node[font=\scriptsize, text=gray] at (0.25,0.42) {$n=1$};
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% 5. CORE THEORY: SPEC AS CONTRACT
+% =====================================================================
+\section{The spec as a contract}
+
+\begin{frame}{Given/When/Then as a contract}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\footnotesize,
+        minimum height=0.9cm, align=center, text width=3.0cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[b] (g) {\textbf{Given}\\a CSV with no column \texttt{x}};
+    \node[b, right=0.7cm of g] (w) {\textbf{When}\\\texttt{csvstat -{}-cols x f.csv}};
+    \node[b, right=0.7cm of w] (t) {\textbf{Then}\\exit code 2};
+    \draw[arr] (g) -- (w); \draw[arr] (w) -- (t);
+    \node[font=\scriptsize, text=ok, below=0.2cm of g] {precondition (state)};
+    \node[font=\scriptsize, text=ok, below=0.2cm of w] {the action};
+    \node[font=\scriptsize, text=ok, below=0.2cm of t] {postcondition (observable)};
+  \end{tikzpicture}
+  \vspace{0.25cm}
+  \begin{itemize}\small
+    \item The criterion is the implication $(\text{Given}\wedge\text{When})\Rightarrow\text{Then}$.
+    \item \textbf{Widening the hypothesis} (``when csvstat runs with any flags'') makes the claim
+      false for normal runs.
+    \item \textbf{Swapping Given and Then} (``given exit 2, \dots then \texttt{-{}-cols x} was passed'')
+      is the converse: a different, unrequested claim.
+    \item \textbf{Dropping the observable} (``then it handles the column gracefully'') removes the
+      conclusion: the criterion can no longer fail.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Tests underdetermine the program}
+  \begin{itemize}
+    \item A finite test suite $T$ checks finitely many points of the criteria. Its acceptable set
+      $\Acc_T=\{y:\ y\text{ passes }T\}$ contains $\Acc(S)$ and usually much more.
+    \item An agent optimized to make tests pass (Class 01, RL on verifiable rewards) will find
+      programs in $\Acc_T\setminus\Acc(S)$ if they are easier: special-casing the fixtures,
+      weakening a check.
+    \item What narrows the gap:
+      \begin{itemize}\small
+        \item criteria stated in the spec, not only in the tests, so a reviewer can compare;
+        \item worked examples that cover boundaries (\texttt{0s}, \texttt{168h}, \texttt{169h});
+        \item non-goals and constraints (``standard library only, one file'');
+        \item tests the agent did not write and cannot edit (Class 07).
+      \end{itemize}
+  \end{itemize}
+  \pitfall{``All tests pass'' is a statement about $T$, not about $S$. Read the tests before you
+  trust the green bar.}
+\end{frame}
+
+\begin{frame}{The Requirements Pit (Hunt \& Thomas \S36, p.~202)}
+  \begin{itemize}
+    \item TIP 51: ``Don't Gather Requirements---Dig for Them''. Requirements ``rarely lie on the
+      surface''; users state solutions (``a list box''), not needs (``choose a loan term'').
+    \item Separate \textbf{policy} from \textbf{requirement}: ``Only an employee's supervisors and
+      the personnel department may view that employee's records'' becomes ``Only authorized users
+      may access an employee record'', with the policy recorded separately, eventually as metadata.
+    \item ``Requirements are not architecture. Requirements are not design, nor are they the user
+      interface. Requirements are need.'' (p.~208)
+    \item TIP 54: ``Use a Project Glossary'' --- one name per concept, for agents too.
+  \end{itemize}
+  \keyidea{An agent implements literally. If the spec records a solution as a requirement, you get
+  that solution, built thoroughly.}
+\end{frame}
+
+\begin{frame}{The Specification Trap (Hunt \& Thomas \S39, p.~217)}
+  \begin{columns}[T]
+    \column{0.56\textwidth}
+    \begin{itemize}\small
+      \item No spec captures everything; natural language is not up to the job (the shoelace
+        challenge, p.~218).
+      \item TIP 57: ``Some Things Are Better Done than Described''.
+      \item The ``straightjacket effect'': a design that leaves no room for interpretation removes
+        the implementer's chance to find a simpler structure.
+      \item ``You reach a point of diminishing, or even negative, returns as the specifications get
+        more and more detailed.'' (p.~219)
+    \end{itemize}
+    \column{0.44\textwidth}
+    \centering
+    \begin{tikzpicture}[x=4.2cm, y=2.6cm]
+      \draw[-{Stealth}] (0,0) -- (1.05,0) node[below left, font=\scriptsize] {spec detail};
+      \draw[-{Stealth}] (0,0) -- (0,1.05) node[above, font=\scriptsize] {value};
+      \draw[thick, accent, domain=0:1, samples=40] plot (\x, {2.6*\x*exp(-1.9*\x)*1.35});
+      \draw[gray, dashed] (0.526,0) -- (0.526,0.68);
+      \node[font=\scriptsize, align=center] at (0.30,0.15) {behaviour\\+ checks};
+      \node[font=\scriptsize, align=center] at (0.80,0.15) {internals,\\every line};
+    \end{tikzpicture}\\
+    {\scriptsize qualitative shape only; no data}
+  \end{columns}
+  \vspace{0.1cm}
+  {\small Course restatement: with agents, a spec detailed enough to \emph{test} is cheap to turn
+  into code, so the point where doing beats describing moves --- but it still exists. Specify
+  observable behaviour and its checks; leave internal structure to review and rule files.}
+\end{frame}
+
+\begin{frame}{Circles and Arrows (\S40) and Estimating (\S13)}
+  \begin{itemize}
+    \item \textbf{\S40, p.~220}, TIP 58: ``Don't Be a Slave to Formal Methods''. Notations are
+      tools; use a diagram or table only when it removes ambiguity. For agents, a table of example
+      inputs and outputs usually beats prose and beats a formal notation the reader cannot run.
+    \item \textbf{\S13, p.~64}, TIP 18: ``Estimate to Avoid Surprises''. Choose units that convey
+      accuracy (the book: quote 1--15 days in days, 3--8 weeks in weeks, 8--30 weeks in months).
+    \item Build a model of the problem, break it into components, ``Keep Track of Your Estimating
+      Prowess''; TIP 19: ``Iterate the Schedule with the Code''.
+    \item \textbf{With agents:} estimate in \emph{iterations to green} and \emph{review time}, log
+      the actuals, and diagnose every miss over 50\% (L02 Q5).
+  \end{itemize}
+  \keyidea{Delegating a task to an agent is also estimating it. Write the assumptions down, as you
+  would in a spec.}
+\end{frame}
+
+\begin{frame}{RePPIT: Research, Propose, Plan, Implement, Test}
+  \centering
+  \begin{tikzpicture}[
+      st/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.0cm,
+        minimum height=0.9cm, font=\footnotesize, align=center},
+      arr/.style={-{Stealth}, thick}]
+    \node[st] (r) {Research\\\scriptsize read code};
+    \node[st, right=0.45cm of r] (p) {Propose\\\scriptsize spec diff};
+    \node[st, right=0.45cm of p] (pl) {Plan\\\scriptsize steps, files};
+    \node[st, right=0.45cm of pl] (i) {Implement\\\scriptsize small diffs};
+    \node[st, right=0.45cm of i] (t) {Test\\\scriptsize run, verify};
+    \foreach \a/\b in {r/p, p/pl, pl/i, i/t} \draw[arr] (\a) -- (\b);
+    \draw[arr, warn] (t.south) -- ++(0,-0.6) -| node[pos=0.25, below, font=\scriptsize] {failure or new fact: return to the earliest stage it invalidates} (r.south);
+    \node[ok, font=\scriptsize, above=0.15cm of p] {human review};
+    \node[ok, font=\scriptsize, above=0.15cm of pl] {human review};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item CS146S Fall 2026 week 2 names this cadence; OpenSpec keeps the proposal and spec changes
+      in the repository, reviewed before code. It separates \emph{deciding} from \emph{doing}.
+    \item The cheapest place to catch a misunderstanding is the proposal or the plan: reviewing
+      text takes minutes; finding the ambiguity after Implement costs a run, a review and a rework.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Asking for a plan, not code}
+\begin{lstlisting}
+Read spec/csvstat.md and src/. Do not write code yet.
+1. List every ambiguity in the spec as a numbered question, with the
+   interpretation you would choose and why.
+2. Propose a plan: files to create or change, in order, each with the
+   acceptance criteria (A1..An) it satisfies.
+3. Say which criteria you cannot test automatically.
+Stop after the plan and wait for my answers.
+\end{lstlisting}
+  \begin{itemize}\small
+    \item The agent becomes your spec reviewer: its ambiguity list is a free check of your spec.
+    \item Answers go back \emph{into the spec file}, not only into the chat (Proposition 1).
+    \item In Claude Code the same separation is available as a session mode:
+      \texttt{claude -{}-permission-mode plan} (one of the modes listed by \texttt{claude -{}-help}).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The spec loop: ambiguities flow back into the spec}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\footnotesize,
+        minimum height=0.8cm, align=center, minimum width=2.2cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[b] (s) {\texttt{SPEC.md}\\v$k$};
+    \node[b, right=0.7cm of s] (a) {fresh agent\\session};
+    \node[b, right=0.7cm of a] (c) {build +\\tests};
+    \node[b, right=0.7cm of c] (l) {\texttt{AMBIGUITY\_LOG}\\rows};
+    \draw[arr] (s) -- (a); \draw[arr] (a) -- (c); \draw[arr] (c) -- (l);
+    \draw[arr, warn] (l.south) -- ++(0,-0.7) -| node[pos=0.25, below, font=\scriptsize]
+      {fix each row \emph{in the spec}: criterion, example or non-goal $\Rightarrow$ v$k{+}1$} (s.south);
+    \draw[arr, ok] (a.north) -- ++(0,0.45) node[above, font=\scriptsize] {questions asked, guesses made};
+  \end{tikzpicture}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Log columns (rule file): \texttt{| \# | spec section | what the agent did | what I meant |
+      fix to spec |}.
+    \item Rebuild \emph{from scratch} with v$k{+}1$: only the spec changed, so the change in tests
+      passed is credited to the spec (Lab 02).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 6. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L02 Q1; PP Ex.~42): problem}
+  \textbf{Source:} Hunt \& Thomas, \emph{The Pragmatic Programmer} (1st ed., 2000), ch.~7, \S36
+  ``The Requirements Pit'', Exercise 42, printed p.~211 [PDF p.~237]; answer in Appendix B,
+  p.~307. List L02, Question 1.
+  \vspace{0.15cm}
+
+  ``Which of the following are probably genuine requirements? Restate those that are not to make
+  them more useful (if possible).
+  \begin{enumerate}\small
+    \item The response time must be less than 500 ms.
+    \item Dialog boxes will have a gray background.
+    \item The application will be organized as a number of front-end processes and a back-end
+      server.
+    \item If a user enters non-numeric characters in a numeric field, the system will beep and not
+      accept them.
+    \item The application code and data must fit within 256kB.''
+  \end{enumerate}
+  \textbf{Method:} a requirement states a need or an externally imposed constraint; a statement
+  that picks one way of meeting a need is a design decision dressed as a requirement.
+\end{frame}
+
+\begin{frame}{Worked example 1: answer and interpretation}
+  \begin{enumerate}\small
+    \item \textbf{Genuine} if it comes from the environment; make it testable: ``95\% of searches
+      return in under 500 ms with 1,000 concurrent users on the reference hardware'' (the list's
+      restatement).
+    \item \textbf{Not a requirement}, a style choice: ``visual elements are configurable by the
+      user; default background grey''.
+    \item \textbf{Architecture}, not a requirement: dig for the need (scaling? several client
+      types? a team boundary?) and record that.
+    \item \textbf{A policy wrapped in one implementation} (the beep): ``the system prevents invalid
+      entries and tells the user why at the moment of entry''.
+    \item \textbf{Probably a hard constraint} (the target device has that memory).
+  \end{enumerate}
+  \textbf{Answer:} genuine 1 and 5; agrees with Appendix B.
+  \textbf{Interpretation for agents:} given (3) an agent builds a multi-process system for a
+  script; given (4) it adds a beep. Record needs and checks; record solutions only when they are
+  real constraints.
+\end{frame}
+
+\begin{frame}{Worked example 2 (L02 Q6): vague request to spec}
+  \textbf{Source:} list L02, Question 6 (original exercise, built on the rule file's seven
+  sections).
+  \vspace{0.15cm}
+
+  ``A colleague writes: `Add a duration parser to our CLI, something like Go's, it should handle bad
+  input gracefully.' Write the spec you would hand to a coding agent for a command
+  \texttt{durcalc DURATION} that prints the number of seconds. Use the seven sections: problem and
+  users; scope and non-goals; interface; acceptance criteria (Given/When/Then, testable); worked
+  examples (exact input and output, including errors); constraints; open questions.''
+  \vspace{0.15cm}
+
+  \textbf{Method:} list the decisions the request leaves open (units, order, fractions, sign,
+  limits, error channel, exit codes); close the ones that matter in sections 2--6; mark the rest
+  in section 7.
+\end{frame}
+
+\begin{frame}{Worked example 2: the spec, sections 1--3}
+  \begin{itemize}\small
+    \item \textbf{Problem and users:} operators type durations such as \texttt{1h30m} in scripts;
+      they need the value in seconds, and a clear error when the input is malformed.
+    \item \textbf{Scope:} units \texttt{h}, \texttt{m}, \texttt{s}, each at most once, in that
+      order, non-negative integers.
+    \item \textbf{Non-goals:} fractions (\texttt{1.5h}), days or weeks, negative durations, locale
+      words (``two hours''), a library API, config files, colour output. Non-goals are where an
+      agent over-builds.
+    \item \textbf{Interface:} \texttt{durcalc DURATION}; stdout: the integer and a newline; exit 0.
+      Errors: nothing on stdout, one line on stderr starting \texttt{error: }, exit 2. Wrong number
+      of arguments: \texttt{usage: durcalc DURATION}, exit 2.
+  \end{itemize}
+  {\small Every item closes a decision the request left as a coin flip: ``something like Go's''
+  would have admitted \texttt{1.5h} and \texttt{-5m}.}
+\end{frame}
+
+\begin{frame}{Worked example 2: sections 4--7, and the answer}
+  \begin{itemize}\small
+    \item \textbf{AC1} Given a valid duration, when run, then stdout is the total seconds, exit 0.
+    \item \textbf{AC2} Given an empty, unknown-unit, out-of-order or signed input, then exit 2 and
+      stderr \texttt{error: invalid duration '<input>' (expected e.g. 1h30m, 45s)}.
+    \item \textbf{AC3} Given zero or two arguments, then the usage line and exit 2.
+    \item \textbf{AC4} Given more than 168h in total, then \texttt{error: duration '<input>' exceeds
+      the maximum of 168h}, exit 2; exactly 168h is accepted.
+    \item \textbf{Examples:} \texttt{1h30m}$\to$\texttt{5400}; \texttt{45s}$\to$\texttt{45};
+      \texttt{2h}$\to$\texttt{7200}; \texttt{0s}$\to$\texttt{0}; \texttt{168h}$\to$\texttt{604800};
+      \texttt{abc}, empty, \texttt{30m1h}, \texttt{-5m}$\to$ AC2; \texttt{169h}$\to$ AC4.
+    \item \textbf{Constraints:} Python 3.12, standard library only, one file.
+      \textbf{Open:} accept \texttt{1h 30m}? normalize \texttt{90m}? (default until answered:
+      reject whitespace, accept \texttt{90m}).
+  \end{itemize}
+  \textbf{Answer:} ``gracefully'' became AC2--AC4: exact messages, empty stdout, exit code 2.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3 (L02 Q7): criteria as executable examples}
+  \textbf{Source:} list L02, Question 7 (original). (a) Why is ``handle bad input gracefully'' not
+  a criterion? (b) Turn Q6's examples into a table-driven test (stdout, stderr, exit code; standard
+  library only). (c) Which section says \texttt{30m1h} must fail?
+\begin{lstlisting}[language=Python]
+PROG = [sys.executable, str(pathlib.Path(__file__).with_name("durcalc.py"))]
+CASES = [  # copied from spec section 5; AC ids from section 4
+    (["1h30m"], "5400\n", "", 0),                                          # AC1
+    (["168h"], "604800\n", "", 0),                                         # AC4 boundary
+    (["30m1h"], "", "error: invalid duration '30m1h' (expected e.g. 1h30m, 45s)\n", 2),
+    (["169h"], "", "error: duration '169h' exceeds the maximum of 168h\n", 2),  # AC4
+    ([], "", "usage: durcalc DURATION\n", 2),                              # AC3
+]   # 11 rows in the full file: Listas/check/L02/test_spec_examples.py
+for argv, out, err, code in CASES:
+    r = subprocess.run(PROG + argv, capture_output=True, text=True)
+    assert (r.stdout, r.stderr, r.returncode) == (out, err, code), argv
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Worked example 3: answer and interpretation}
+  \begin{itemize}
+    \item \textbf{(a)} It specifies no observable result, so any behaviour (a stack trace, a silent
+      exit 0) can be argued to be graceful: it cannot fail (Definition 3).
+    \item \textbf{(b)} The table above, 11 rows. Run against the reference implementation
+      \texttt{Listas/check/L02/durcalc.py}, the observed output is \texttt{spec examples: 11 rows
+      passed} (re-run for this deck: \texttt{python Listas/check/L02-check.py}).
+    \item \textbf{(c)} Scope (``each at most once, in that order'') makes it invalid; the worked
+      examples pin the exact message. Without the scope line, order is a coin flip.
+    \item \textbf{Interpretation:} commit this file \emph{before} asking for the implementation.
+      The table is the spec's section 5 in executable form; the agent's reward becomes your
+      intent (Class 07).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4 (L02 Q8): critique a prompt}
+  \textbf{Source:} list L02, Question 8 (original). ``Identify at least five problems and rewrite
+  the prompt.''
+\begin{lstlisting}
+You are a world-class senior engineer. CRITICAL: YOU MUST NOT use global variables!!!
+Don't use print statements. Don't write long functions.
+Write a function to parse log lines. Here are examples:
+  "2026-01-01 ERROR db timeout"   -> {"level": "ERROR", "msg": "db timeout"}
+  "2026-01-02 ERROR disk full"    -> {"level": "ERROR", "msg": "disk full"}
+  "2026-01-03 ERROR auth failed"  -> {"level": "ERROR", "msg": "auth failed"}
+Return JSON please. Explain your reasoning after the code.
+\end{lstlisting}
+  \textbf{Method:} walk the components of Definition 1 (role, context, task, constraints,
+  examples, contract) and the reasoning order (Proposition 3); for each, ask which decision is left
+  open or which mechanism is misused.
+\end{frame}
+
+\begin{frame}{Worked example 4: the problems, component by component}
+  \small
+  \begin{tabular}{p{2.2cm}p{5.6cm}p{4.6cm}}
+    \toprule
+    Component & Problem & Mechanism \\
+    \midrule
+    Role & ``world-class senior engineer'' adds no decision & role adds no knowledge \\
+    Constraints & \texttt{CRITICAL}, \texttt{YOU MUST}, ``!!!'' & over-application (agents.md \#21) \\
+    Constraints & negation only: no \texttt{print} --- then what? ``long''? & allowed region
+      still open \\
+    Examples & all \texttt{ERROR}, all two-word messages & copied surface features \\
+    Contract & date dropped, never said if intended & unstated field decision \\
+    Contract & ``Return JSON please'': a dict, or JSON text? & prose format, ambiguous \\
+    Reasoning & explanation \emph{after} the code & post-hoc (Prop.~3) \\
+    Context & no Python version, input source, bad-line rule & open decisions \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: the rewrite and its interpretation}
+\begin{lstlisting}
+Write a Python 3.12 function `parse_line(line: str) -> dict | None` for our log files.
+Each line is "<ISO date> <LEVEL> <message>"; LEVEL is one of DEBUG, INFO, WARNING, ERROR.
+Return {"date": "<ISO date>", "level": "<LEVEL>", "msg": "<message>"}; return None for a
+line that does not match (callers count and skip those). Keep it to one function; no I/O,
+no module state, so it is easy to test.
+<examples>
+"2026-01-01 ERROR db timeout"         -> {"date": "2026-01-01", "level": "ERROR", "msg": "db timeout"}
+"2026-01-02 INFO user 42 logged in"   -> {"date": "2026-01-02", "level": "INFO", "msg": "user 42 logged in"}
+"garbage"                             -> None
+</examples>
+Output: only the code block, then three pytest cases built from the examples.
+\end{lstlisting}
+  {\small \textbf{Interpretation:} positive instructions with reasons; a typed contract; varied
+  examples including a failure; no reasoning-after; the output is checkable by the tests it asks
+  for. Each change closes one row of the previous table.}
+\end{frame}
+
+\begin{frame}{Worked example 5 (L02 Q9): self-consistency}
+  \textbf{Source:} list L02, Question 9 (original; numbers reproduced by
+  \texttt{Listas/check/L02-check.py}).
+  \vspace{0.1cm}
+
+  ``A model answers a multi-step question correctly with probability $p$ per sample. You sample $n$
+  times independently and return the majority answer (assume a binary right/wrong outcome).
+  (a) Compute the probability that the majority is right for $n=5$ and $p=0.6$, $0.4$ and $0.8$,
+  and for $n=9$, $p=0.6$. (b) What does the case $p=0.4$ teach? (c) Name two reasons the
+  independence assumption fails in practice, and the cost of the technique.''
+  \vspace{0.1cm}
+
+  \textbf{Method:} $X\sim\mathrm{Binomial}(n,p)$; majority right $\iff X\ge\lceil(n+1)/2\rceil$;
+  \[
+    P(\text{majority right})=\sum_{k=\lceil(n+1)/2\rceil}^{n}\binom nk p^k(1-p)^{n-k}.
+  \]
+\end{frame}
+
+\begin{frame}{Worked example 5: steps, answer and interpretation}
+  \begin{itemize}\small
+    \item \textbf{(a)} $n=5$, $p=0.6$: $10(0.6)^3(0.4)^2+5(0.6)^4(0.4)+(0.6)^5
+      =0.3456+0.2592+0.07776=0.68256$. Likewise $p=0.4$: $0.31744$; $p=0.8$: $0.94208$;
+      $n=9$, $p=0.6$: $0.73343$.
+    \item \textbf{(b)} Voting amplifies whichever answer is more likely. Below $p=0.5$ it makes
+      things worse ($0.317<0.4$): Proposition 4, now for $n=5$.
+    \item \textbf{(c)} Samples share the prompt, the model and its blind spots, so errors are
+      correlated (a systematic misunderstanding wins every vote); many answers are not binary
+      (several wrong answers can split the vote, or one plausible wrong answer dominates). Cost:
+      $n$ times the tokens; parallel calls cut the latency.
+  \end{itemize}
+  \textbf{Interpretation:} for code, an external check beats a vote: run the tests on each sample
+  and keep one that passes. Voting is for answers you cannot execute.
+\end{frame}
+
+% =====================================================================
+% 7. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: a structured code-review prompt}
 \begin{lstlisting}
 <role>You review Python pull requests for a payments service.</role>
 <context>
@@ -103,118 +1124,59 @@ because a wrong charge costs a refund and a support ticket.
 - Report at most 5 findings, most severe first. Ignore style.
 - Quote the exact line for each finding. If unsure, say "uncertain" and why.
 </constraints>
-<output>JSON list of {"line": str, "severity": "high|med|low", "why": str}</output>
 \end{lstlisting}
-  {\small Note the \emph{why} in the task: models generalize from stated intent to cases the
-  rules did not list. The ``say uncertain'' clause gives the model a legal alternative to
-  inventing a finding.}
+  {\small Each block is one component of Definition 1. The \emph{why} in the task lets the model
+  generalize to unlisted defects; ``say uncertain'' gives it a legal alternative to inventing a
+  finding. The output contract moves to a schema in Code 2.}
 \end{frame}
 
-\begin{frame}{Examples, reasoning and format: when each helps}
-  \small
-  \begin{tabular}{p{3.0cm}p{4.8cm}p{5.0cm}}
-    \toprule
-    Technique & Helps when & Watch out \\
-    \midrule
-    Few-shot examples & format or style is hard to describe; edge cases matter &
-      model copies surface features; vary the examples \\
-    Explicit reasoning & multi-step logic, planning, debugging &
-      current models think natively; raise \texttt{effort} instead of ``think step by step'' \\
-    Structured output & a program consumes the answer &
-      schema-valid is not correct; still validate values \\
-    Decomposition & task has separable stages &
-      errors propagate; check between stages \\
-    Role prompt & domain vocabulary and priorities &
-      a role does not add knowledge \\
-    \bottomrule
-  \end{tabular}
-  \vspace{0.2cm}
-  \pitfall{Recipes written for older models (ALL-CAPS warnings, ``you MUST'', assistant
-  prefill) can over-steer current ones; prefill is rejected by current Claude models. Re-test old
-  prompts when you change model.}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: structured output in Python}
+\begin{frame}[fragile]{Code 2: structured output in Python}
 \begin{lstlisting}[language=Python]
+import os, anthropic
+from typing import Literal
 from pydantic import BaseModel
-import anthropic
 
 class Finding(BaseModel):
-    line: str
-    severity: str          # "high" | "med" | "low"
-    why: str
+    line: str; severity: Literal["high", "med", "low"]; why: str
 
 class Review(BaseModel):
     findings: list[Finding]
 
 client = anthropic.Anthropic()
 resp = client.messages.parse(
-    model="claude-opus-5-5", max_tokens=16000,
+    model=os.environ["MODEL"], max_tokens=16000,     # model id from the environment
     system=REVIEW_SYSTEM_PROMPT,
     messages=[{"role": "user", "content": f"<diff>{diff}</diff>"}],
     output_format=Review)
-for f in resp.parsed_output.findings:      # validated Review instance
-    print(f.severity, f.line)
+bad = [f for f in resp.parsed_output.findings if f.line not in diff]   # Prop. 2
 \end{lstlisting}
-  {\small The schema guarantees \emph{shape}. Whether \texttt{line} exists in the diff is your
-  check, not the model's.}
+  {\small The schema guarantees \emph{shape}; the last line is the value check the schema cannot
+  do. The raw-schema form is \texttt{output\_config=\{"format": \{"type": "json\_schema", ...\}\}}
+  on \texttt{messages.create}. No \texttt{temperature}, no prefill.}
 \end{frame}
 
-\begin{frame}{From prompt to specification}
-  \begin{itemize}
-    \item A prompt lives for one call; a \textbf{spec} lives in the repo and drives many calls,
-      many agents, and your review.
-    \item Minimal spec skeleton:
-      \begin{enumerate}\small
-        \item \textbf{Problem and users} --- why this exists.
-        \item \textbf{Goals and non-goals} --- non-goals stop scope creep by the agent.
-        \item \textbf{Interface} --- CLI flags, function signatures, HTTP routes, data shapes.
-        \item \textbf{Behaviour} --- rules and edge cases, as examples.
-        \item \textbf{Acceptance criteria} --- each one convertible to a test.
-        \item \textbf{Constraints} --- language, dependencies, performance, security.
-        \item \textbf{Open questions} --- what you have not decided (the agent must ask, not guess).
-      \end{enumerate}
-  \end{itemize}
-  \keyidea{``Specs are the new source code'': the durable artefact is the intent; the code is
-  one compilation of it.}
-\end{frame}
-
-\begin{frame}{The Pragmatic Programmer on requirements}
-  \begin{itemize}
-    \item \textbf{\S36 The Requirements Pit:} requirements are rarely lying on the surface ---
-      dig for them. Separate the policy (``only supervisors see salaries'') from the mechanism,
-      and record policy as metadata the code reads.
-    \item \textbf{\S39 The Specification Trap:} some things are better done than described.
-      Beyond a point, more spec detail gives diminishing returns.
-    \item \textbf{\S40 Circles and Arrows:} do not become a slave to formal methods; use them
-      as one tool among many.
-    \item \textbf{\S13 Estimating:} state estimates in units that convey accuracy, and iterate
-      the schedule with the code.
-  \end{itemize}
-  {\small Agents shift the balance in \S39: a spec detailed enough to test is now cheap to turn
-  into code, so the threshold where ``doing beats describing'' moves --- but it still exists.}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: a one-page spec (excerpt)}
-\begin{lstlisting}
-# Spec: csvstat - summary statistics for CSV columns
-## Goal      Print count, mean, min, max, null count per numeric column.
-## Non-goals No plotting. No type inference beyond int/float/empty.
-## Interface csvstat FILE [--cols a,b] [--json]
-             exit 0 ok, 2 bad args, 3 unreadable file
-## Behaviour
-- Empty cell = null; excluded from mean/min/max, counted in nulls.
-- Non-numeric cell in a numeric column -> column reported as "text", skipped.
-- --json prints {"col": {"count":..,"mean":..}} ; floats to 6 significant digits.
-## Acceptance
-- A1 fixtures/basic.csv -> matches fixtures/basic.out byte for byte
-- A2 missing file -> exit 3, message on stderr, nothing on stdout
-- A3 --cols x where x absent -> exit 2
-## Open questions  Q1 Thousands separators? (decide before implementing)
+\begin{frame}[fragile]{Code 3: a spec-check prompt with an explicit output contract}
+\begin{lstlisting}[language=Python]
+PROMPT = """<spec>
+{spec}
+</spec>
+<code path="{path}">
+{code}
+</code>
+Task: list every acceptance criterion in <spec> that <code> does not satisfy.
+Output: a Markdown table | criterion id | status (met/unmet/unclear) | evidence (line) |.
+If a criterion is ambiguous, mark it "unclear" and say what is missing; do not guess."""
 \end{lstlisting}
+  \begin{itemize}\small
+    \item Pattern from the rule file (``Code patterns''). Delimited, named blocks; one task; a
+      third status (\texttt{unclear}) so ambiguity is reported instead of resolved silently.
+    \item Every \texttt{unclear} row is a candidate ambiguity-log entry: fix it in the spec.
+    \item \textbf{Verify:} run it on a code file you know fails one criterion; the table must name
+      that criterion as \texttt{unmet} with a line.
+  \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Acceptance criteria become tests (C\#, xUnit)}
+\begin{frame}[fragile]{Code 4: acceptance criteria become tests (C\#, xUnit)}
 \begin{lstlisting}[language={[Sharp]C}]
 public class CsvStatAcceptance
 {
@@ -237,82 +1199,351 @@ public class CsvStatAcceptance
   small test helper you own. Class 07 shows how to stop the agent from editing them.}
 \end{frame}
 
-\begin{frame}{RePPIT: Research, Propose, Plan, Implement, Test}
-  \centering
-  \begin{tikzpicture}[
-      st/.style={draw=accent, thick, rounded corners, fill=accent!10, minimum width=2.0cm,
-        minimum height=0.9cm, font=\footnotesize, align=center},
-      arr/.style={-{Stealth}, thick}]
-    \node[st] (r) {Research\\\scriptsize read code};
-    \node[st, right=0.45cm of r] (p) {Propose\\\scriptsize options};
-    \node[st, right=0.45cm of p] (pl) {Plan\\\scriptsize steps, files};
-    \node[st, right=0.45cm of pl] (i) {Implement\\\scriptsize small diffs};
-    \node[st, right=0.45cm of i] (t) {Test\\\scriptsize run, verify};
-    \foreach \a/\b in {r/p, p/pl, pl/i, i/t} \draw[arr] (\a) -- (\b);
-    \draw[arr, warn] (t.south) -- ++(0,-0.6) -| node[pos=0.25, below, font=\scriptsize] {failure or new fact: return to the earliest stage it invalidates} (r.south);
-    \node[ok, font=\scriptsize, above=0.15cm of p] {human review};
-    \node[ok, font=\scriptsize, above=0.15cm of pl] {human review};
-  \end{tikzpicture}
-  \vspace{0.2cm}
-  \begin{itemize}\small
-    \item CS146S Fall 2026 week 2 names this cadence; spec-driven tools such as OpenSpec keep the
-      proposal and spec changes in the repository, reviewed before code.
-    \item The cheapest place to catch a misunderstanding is the plan, not the diff.
-  \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: asking for a plan, not code}
+\begin{frame}[fragile]{Code 5: the same discipline from the command line}
 \begin{lstlisting}
-Read spec/csvstat.md and src/. Do not write code yet.
-1. List every ambiguity in the spec as a numbered question, with the
-   interpretation you would choose and why.
-2. Propose a plan: files to create or change, in order, each with the
-   acceptance criteria (A1..An) it satisfies.
-3. Say which criteria you cannot test automatically.
-Stop after the plan and wait for my answers.
+# 1. Plan first, no edits: review the spec and propose a plan
+claude --permission-mode plan
+
+# 2. Non-interactive check with a validated answer shape (print mode only)
+claude -p "List the acceptance criteria in SPEC.md that src/ does not meet." \
+  --output-format json \
+  --json-schema '{"type":"object","properties":{"unmet":{"type":"array",
+    "items":{"type":"string"}}},"required":["unmet"]}'
+
+# 3. Add a standing rule for this run without replacing the default prompt
+claude -p "Implement SPEC.md" --append-system-prompt "Ask before adding dependencies."
 \end{lstlisting}
   \begin{itemize}\small
-    \item The agent becomes your spec reviewer: its ambiguity list is a free check of your spec.
-    \item Answers go back \emph{into the spec file}, not only into the chat --- otherwise the next
-      session loses them.
-    \item The lab asks you to log every ambiguity found this way and where it came from.
+    \item All flags appear in \texttt{claude -{}-help} (v2.1.346): \texttt{-{}-permission-mode},
+      \texttt{-p}, \texttt{-{}-output-format}, \texttt{-{}-json-schema}, \texttt{-{}-append-system-prompt}.
+    \item Standing rules that hold for every session belong in \texttt{CLAUDE.md} or the spec,
+      not in a one-off flag (one source of truth).
   \end{itemize}
 \end{frame}
 
-\begin{frame}{Pitfalls}
-  \pitfall{Negative-only instructions (``don't use globals'') without the alternative. Say what
-  to do instead and why.}
-  \pitfall{Contradictions between system prompt, CLAUDE.md and the spec. The model resolves them
-  silently, differently each run. One source of truth per rule.}
-  \pitfall{Acceptance criteria that are not executable (``fast'', ``clean''). Give a number,
-  a fixture or a command.}
-  \pitfall{Prompt over-fitting: tuning a prompt on one example until it passes. Keep 5--10 cases
-  and re-run all of them on every change (Class 11 formalizes this).}
+\begin{frame}[fragile]{Code 6: an A/B harness for a prompt change}
+\begin{lstlisting}[language=Python]
+import math
+
+def wilson(k, n, z=1.96):            # formula: next section
+    ph, den = k / n, 1 + z * z / n
+    c, h = (ph + z*z/(2*n)) / den, z * math.sqrt(ph*(1-ph)/n + z*z/(4*n*n)) / den
+    return c - h, c + h
+
+def run_arm(system, tasks, runs=5):   # passes per task, out of `runs`
+    return {t.id: sum(passes(ask(system, t.prompt), t.tests)
+                      for _ in range(runs)) for t in tasks}
+
+a = run_arm(PROMPT_A, TASKS)   # same tasks, same model id, same tests
+b = run_arm(PROMPT_B, TASKS)
+for name, r in (("A", a), ("B", b)):
+    k, n = sum(r.values()), 5 * len(TASKS)
+    print(name, k, n, wilson(k, n))
+better = sum(b[t] > a[t] for t in a); worse = sum(b[t] < a[t] for t in a)
+print(f"B better on {better} tasks, worse on {worse}")
+\end{lstlisting}
+  {\footnotesize \texttt{ask} = your API wrapper (model id from the environment); \texttt{passes}
+  runs the task's tests (Class 01, Code 4). Record model id, date and both prompts.}
 \end{frame}
+
+% =====================================================================
+% 8. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
+
+\begin{frame}{Measuring a prompt change: the design}
+  \vspace{0.15cm}
+  \centering
+  \begin{tikzpicture}[x=0.55cm, y=0.42cm]
+    \foreach \t in {1,...,10} {
+      \node[font=\tiny] at (\t,0.9) {$\tau_{\t}$};
+      \foreach \r in {1,...,5} {
+        \fill[accent!20] (\t-0.4,-\r+0.3) rectangle (\t+0.4,-\r-0.3);
+        \fill[warn!20] (\t-0.4,-\r-5.7) rectangle (\t+0.4,-\r-6.3);
+      }
+    }
+    \node[font=\scriptsize, anchor=east] at (0.2,-3) {arm A: 5 runs};
+    \node[font=\scriptsize, anchor=east] at (0.2,-9) {arm B: 5 runs};
+    \node[font=\scriptsize, anchor=west, align=left] at (11,-3) {each cell: run the task's tests\\$\Rightarrow$ pass / fail};
+    \node[font=\scriptsize, anchor=west, align=left] at (11,-9) {same tasks, same model id,\\same tests; only the prompt differs};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item \textbf{Quantity:} $\pi(A)$ vs $\pi(B)$ (Definition 6). \textbf{Unit:} one run of one
+      task. \textbf{Outcome:} tests pass or fail.
+    \item \textbf{Design:} a fixed task set chosen before looking, $n$ runs per task per arm, one
+      variable changed. Decide $n$ before you run.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Estimator: pass rate with a Wilson interval}
+  \begin{itemize}
+    \item Point estimate $\hat\pi=k/n$. Wilson 95\% interval ($z=1.96$), as in Class 01:
+      \[
+        \frac{\hat\pi+\frac{z^2}{2n}\pm z\sqrt{\frac{\hat\pi(1-\hat\pi)}{n}+\frac{z^2}{4n^2}}}
+             {1+\frac{z^2}{n}}.
+      \]
+    \item \emph{Hypothetical} results, 10 tasks $\times$ 5 runs per arm (scratch script):
+      \begin{center}\small
+        \begin{tabular}{lccc}
+          \toprule
+          Arm & $k/n$ & $\hat\pi$ & Wilson 95\% \\
+          \midrule
+          A & 31/50 & 0.620 & $[0.482,\ 0.741]$ \\
+          B & 38/50 & 0.760 & $[0.626,\ 0.857]$ \\
+          \bottomrule
+        \end{tabular}
+      \end{center}
+    \item The intervals overlap: pooled this way, 50 runs per arm do not separate a 14-point
+      difference. With the same rates at $n=100$ the intervals are $[0.522,0.709]$ and
+      $[0.668,0.833]$: still overlapping.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Pair by task: the same data, a sharper question}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \small\centering
+    \begin{tabular}{lccc}
+      \toprule
+      Task & A (of 5) & B (of 5) & B$-$A \\
+      \midrule
+      $\tau_1$ & 5 & 5 & 0 \\ $\tau_2$ & 4 & 5 & +1 \\ $\tau_3$ & 3 & 4 & +1 \\
+      $\tau_4$ & 0 & 2 & +2 \\ $\tau_5$ & 5 & 5 & 0 \\ $\tau_6$ & 2 & 3 & +1 \\
+      $\tau_7$ & 3 & 3 & 0 \\ $\tau_8$ & 4 & 5 & +1 \\ $\tau_9$ & 1 & 2 & +1 \\
+      $\tau_{10}$ & 4 & 4 & 0 \\
+      \midrule
+      total & 31 & 38 & \\
+      \bottomrule
+    \end{tabular}\\[2pt]
+    {\scriptsize hypothetical; same totals as the previous frame}
+    \column{0.48\textwidth}
+    \begin{itemize}\small
+      \item Runs of one task are correlated (same difficulty), so the 50 runs are not 50
+        independent draws. The task is the natural unit.
+      \item B is better on 6 tasks, worse on 0, tied on 4.
+      \item Sign test on the 6 untied tasks: two-sided
+        $p=2\cdot0.5^6=0.031$ (scratch script).
+      \item Pairing removes task difficulty from the comparison; that is why it can see what the
+        pooled intervals could not.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Threats to an A/B prompt comparison}
+  \begin{itemize}\small
+    \item \textbf{Variance:} few runs per arm give wide intervals; one run per arm is an anecdote.
+      Report $k/n$ with an interval, and the per-task table.
+    \item \textbf{Overfitting the prompt to the eval set:} tuning on the same tasks you report on
+      inflates the gain. Keep a held-out set you do not look at while editing (Class 11 formalizes
+      train / validation / test).
+    \item \textbf{Model updates:} $\pi$ depends on $\theta$. Pin the model id, record the date,
+      re-run both arms together; never compare today's B with last month's A.
+    \item \textbf{More than one change:} a new example \emph{and} a new constraint cannot be
+      credited separately. Change one thing per comparison.
+    \item \textbf{Weak oracle:} if the tests are weak, both arms ``pass'' wrong code
+      ($\Acc_T\supsetneq\Acc(S)$).
+    \item \textbf{Selection:} dropping failing tasks ``because they measure the model'' inflates
+      both rates and hides the difference.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Measuring a spec (Lab 02)}
+  \begin{itemize}
+    \item \textbf{Experiment:} spec v1 $\to$ build in a fresh session $\to$ your 10 acceptance tests;
+      fix every logged ambiguity in the spec $\to$ v2 $\to$ rebuild \emph{from scratch} $\to$ the
+      same 10 tests.
+    \item \textbf{Measured quantities} (lab table, all ``measure it''): ambiguities logged,
+      acceptance tests passed out of 10, agent clarification questions, for v1 and v2.
+    \item \textbf{Why from scratch:} only the spec changes between builds, so the difference in
+      tests passed is credited to the spec, not to chat fixes carried over.
+    \item \textbf{Threats:} one build per version is one sample (Proposition 4's world: re-run if
+      you can); you wrote both the spec and the tests, so write the tests from the spec without
+      reading the code.
+  \end{itemize}
+  {\footnotesize The counts depend on the tool's size, the agent and the model: report them with
+  the model id and date.}
+\end{frame}
+
+% =====================================================================
+% 9. PITFALLS
+% =====================================================================
+\section{Pitfalls}
+
+\begin{frame}{Failure modes, mapped to mechanisms}
+  \small
+  \begin{tabular}{p{3.4cm}p{3.9cm}p{5.2cm}}
+    \toprule
+    Failure & Mechanism & Engineering response \\
+    \midrule
+    Plausible but wrong scope & open decisions filled by prior & non-goals, interface, examples \\
+    Copied example features & few-shot conditioning & vary examples; include a failure \\
+    Rule over-applied & pressure language & plain statement with the reason \\
+    Same guess returns & stateless; fix lived in chat & fix in the spec file (Prop.~1) \\
+    Valid JSON, wrong values & schema $\neq$ acceptance & validate values (Prop.~2) \\
+    Rationalized answer & reasoning after answer & reasoning first or native (Prop.~3) \\
+    ``Prompt B is better'' & one run, one task & task set, $n$ runs, intervals \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Misconception 1: ``more detail is always safer''}
+  \pitfall{Specifying internals line by line (``a class \texttt{DurationParser} with three private
+  methods''). That is the specification trap: brittle, slow, and it blocks a simpler design.}
+  \begin{itemize}
+    \item The opposite error is equally real: no non-goals, so the agent adds config systems, CLIs
+      and abstractions nobody asked for.
+    \item The line to draw: \emph{observable behaviour and its checks} in the spec; internal
+      structure to review and to rule files.
+    \item Test of a sentence in a spec: does removing it let an unacceptable output pass? If not,
+      it is decoration.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Misconception 2: ``the agent will remember''}
+  \pitfall{Fixing an ambiguity in the chat. The next session renders from the spec, and the
+  guess comes back (Proposition 1).}
+  \begin{itemize}
+    \item L02 Q10: run 3 accepted \texttt{1h 30m} again after a chat correction in run 1.
+    \item Contradictions between the system prompt, \texttt{CLAUDE.md} and the spec are the same
+      problem in space instead of time: the model resolves them silently, differently each run.
+    \item Correct move: one source of truth per rule; every ambiguity-log row ends in an edit to the
+      spec and, when possible, a new example row that becomes a test.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Misconception 3: ``it passed, so the prompt works''}
+  \pitfall{Tuning a prompt on one example until it passes. A prompt tuned to one case can break
+  others, and one case says nothing about the rest.}
+  \begin{itemize}
+    \item Keep 5--10 cases and re-run all of them on every change; judge each change on the whole
+      set (the seed of Class 11's eval sets).
+    \item ``Three passes in a row'' on one case still tests one case.
+    \item Acceptance criteria that cannot fail (``fast'', ``clean'', ``robust'') make every run
+      look like a pass. Give a number, a fixture or a command.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 10. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1 (L02 Q2): scope an estimate}
+  \noindent{\footnotesize Hunt \& Thomas, \S13 ``Estimating'', Exercise 9, printed p.~69 [PDF p.~95]; answer
+  in Appendix B, pp.~283--284.}
+  \vspace{0.1cm}
+
+  ``You are asked `Which has a higher bandwidth: a 1Mbps communications line or a person walking
+  between two computers with a full 4GB tape in their pocket?' What constraints will you put on your
+  answer to ensure that the scope of your response is correct? (For example, you might say that the
+  time taken to access the tape is ignored.)''
+  \pause
+  \vspace{0.15cm}
+
+  \textbf{Answer} (list L02):
+  \begin{itemize}\small
+    \item (i) the tape holds exactly the data to transfer; (ii) walking speed known and constant;
+      (iii) distance known; (iv) tape read/write time ignored (or equal to the line's overheads).
+      Appendix B lists these four.
+    \item (v) ``bandwidth'' = average throughput over one transfer, not latency; (vi) decimal
+      units ($10^9$ bytes, $10^6$ bit/s). The list adds these two.
+  \end{itemize}
+  {\small Same move as a spec: state the assumptions that make the answer checkable.}
+\end{frame}
+
+\begin{frame}{In-class exercise 2 (L02 Q3): which is faster?}
+  \noindent{\footnotesize Hunt \& Thomas, \S13, Exercise 10, printed p.~69; answer in Appendix B, p.~284.}
+  \vspace{0.1cm}
+
+  ``So, which has the higher bandwidth?'' Use the constraints of exercise 1 and a walking speed of
+  $3\tfrac12$ mph. Find the time the line needs and the break-even distance.
+  \pause
+  \vspace{0.15cm}
+
+  \textbf{Answer.}
+  \begin{itemize}\small
+    \item Data: $B=4\times8\times10^9=32\times10^9$ bits. Line: $t=32\times10^9/10^6=32{,}000$ s
+      $=8.89$ h.
+    \item Break-even: $d=8.89\times3.5=31.1$ miles ($50.1$ km). Closer than that, the courier
+      wins on throughput (terrible latency, though).
+    \item Binary units ($4\times2^{30}$ bytes): $34{,}360$ s $=9.54$ h, $33.4$ miles; same
+      conclusion. Matches Appendix B (32,000 s, about 9 hours, 31 miles).
+  \end{itemize}
+  {\small The unit convention changed the number by about 7\%: an unstated decision, again.}
+\end{frame}
+
+\begin{frame}{In-class exercise 3 (variant of L02 Q9): vote with three samples}
+  A model is right with probability $p$ per sample; you take the majority of $n=3$ independent
+  samples.
+  \begin{enumerate}
+    \item Compute the majority's accuracy for $p=0.7$ and $p=0.3$.
+    \item Which one should you run with voting? With what instead, if the answer is code?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer} (scratch script). $M_3(p)=3p^2-2p^3$.
+  \begin{enumerate}\small
+    \item $M_3(0.7)=3(0.49)-2(0.343)=1.47-0.686=0.784$; $M_3(0.3)=0.27-0.054=0.216$.
+    \item Voting helps only at $p=0.7$ ($0.784>0.7$) and hurts at $p=0.3$ ($0.216<0.3$),
+      exactly the sign of $2p-1$ (Proposition 4). For code, execute the tests on each sample and
+      keep one that passes: a check, not a vote.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{In-class exercise 4 (L02 Q10): an ambiguity log}
+  \noindent{\small ``Three agent runs against the \texttt{durcalc} spec produced: run 1 accepted
+  \texttt{1h 30m}; run 2 rejected \texttt{90m}; run 3 accepted \texttt{1h 30m} again after you
+  corrected it in the chat during run 1. (a) Write the ambiguity-log rows. (b) Where must each fix
+  live, and why did run 3 repeat run 1's behaviour? (c) In RePPIT, at which phase should these
+  ambiguities have surfaced, and why is that cheaper?''}
+  \pause
+  \vspace{0.1cm}
+
+  \textbf{Answer.}
+  \begin{itemize}\footnotesize
+    \item (a) \texttt{| 1 | scope | accepted "1h 30m" | reject whitespace | add to non-goals + AC2
+      example |}\\
+      \texttt{| 2 | scope | rejected "90m" | accept, no normalization | add example 90m -> 5400 |}
+    \item (b) In the spec file and its example table (hence the tests). The chat fix lived in one
+      transcript; run 3 started from the unchanged spec (Proposition 1). Both were open questions
+      in Q6: left unresolved, the agent resolves them, differently each time.
+    \item (c) At \emph{Propose}: reviewing a spec diff takes minutes; after \emph{Implement} it costs
+      a run, a review and a rework.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 11. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
 
 \begin{frame}{Lab brief}
   \labbox{\textbf{\texttt{Labs/lab-02-prompting-specs/}}
   \begin{enumerate}\small
-    \item Work through CS146S \emph{LLM Prompting Playground}
-      (\texttt{week1} of \texttt{mihail911/modern-software-dev-assignments}).
-    \item Write a one-page spec for a small CLI tool (Python or C\#) with numbered acceptance
-      criteria and golden-file fixtures.
-    \item Give an agent the spec \emph{alone} and let it build the tool. Log every question it
-      asks and every point where it guessed.
-    \item Revise the spec, rebuild from scratch, compare.
+    \item \textbf{Playground:} CS146S \emph{LLM Prompting Playground} (\texttt{week1} of
+      \texttt{mihail911/modern-software-dev-assignments}); for each technique keep a prompt that
+      worked and one that failed, with its output.
+    \item \textbf{Spec:} \texttt{SPEC.md}, one page, for a small CLI tool (e.g.\ \texttt{csvstat}):
+      purpose, inputs, outputs with an example, error cases, non-goals, acceptance tests.
+    \item \textbf{Build:} freeze the spec; a fresh agent session gets only \texttt{SPEC.md} and
+      ``implement this, with tests''. Log every question, guess or unrequested feature in
+      \texttt{AMBIGUITY\_LOG.md}.
+    \item \textbf{Measure:} your own 10 acceptance tests (written from the spec, not the code);
+      \texttt{SPEC\_v2.md} closes each logged ambiguity; rebuild from scratch; rerun.
   \end{enumerate}
-  \textbf{Measurable output:} acceptance tests passed (first build vs second build) and the count
-  of ambiguities found per spec section. Commit transcripts and a 300-word reflection written
+  \textbf{Measurable output:} ambiguities logged, tests passed out of 10 and clarification
+  questions, v1 vs v2 (\texttt{RESULTS.md}). Commit transcripts and a 300-word reflection written
   without AI.}
 \end{frame}
 
 \begin{frame}{Readings}
   \begin{itemize}\footnotesize\setlength{\itemsep}{0pt}
     \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer} (2000), ch.~7 Before the Project:
-      \S36 The Requirements Pit, \S39 The Specification Trap, \S40 Circles and Arrows}{core}
-    \reading{Hunt \& Thomas, ch.~2 A Pragmatic Approach: \S13 Estimating}{supporting}
+      \S36 The Requirements Pit, \S39 The Specification Trap, \S40 Circles and Arrows}{pp.~202--222}
+    \reading{Hunt \& Thomas, ch.~2 A Pragmatic Approach: \S13 Estimating}{pp.~64--69}
     \reading{Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~7 Effective Agentic
-      System Design Techniques (focused system prompts and instructions)}{supporting}
+      System Design Techniques: focused system prompts and instructions for agents}{pp.~162--166}
     \reading{Anthropic, \emph{Prompt engineering overview},
       \url{https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview}}{docs}
     \reading{OpenAI, \emph{Prompt engineering guide},
@@ -322,34 +1553,54 @@ Stop after the plan and wait for my answers.
     \reading{Mehta, \emph{Specs Are the New Source Code},
       \url{https://blog.ravi-mehta.com/p/specs-are-the-new-source-code}}{essay}
     \reading{OpenSpec, \url{https://openspec.dev}}{tool}
+    \reading{OpenAI, \emph{How OpenAI Uses Codex},
+      \url{https://cdn.openai.com/pdf/6a2631dc-783e-479b-b1a4-af0cfbd38630/how-openai-uses-codex.pdf}}{CS146S W1}
   \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
-  \begin{enumerate}
-    \item Which parts of a prompt should come first for prompt caching, and why?
-    \item Why does explaining the motivation for a rule improve compliance on unlisted cases?
-    \item Give a task where few-shot examples hurt, and explain the mechanism.
-    \item What does a structured-output schema guarantee, and what does it not?
-    \item Rewrite ``the tool should be fast and robust'' as two executable acceptance criteria.
-    \item What is a non-goal for, from the agent's point of view?
-    \item In RePPIT, where should a human review happen, and what is cheapest to fix there?
+  \begin{enumerate}\small
+    \item Which part of a prompt most strongly controls output format, and what is its side effect?
+    \item Why can a correction given in the chat not affect the next session? State the assumption.
+    \item What does a structured-output schema guarantee, and what does it not? Give an example.
+    \item Why is reasoning requested after the answer a rationalization?
+    \item For which per-sample accuracy does majority voting help? Prove it for $n=3$.
+    \item Rewrite ``the tool should handle bad input gracefully'' as two testable criteria.
+    \item How does the Specification Trap (\S39) change what you put in an agent spec?
+    \item Why should non-goals be explicit when the implementer is an agent?
+    \item Two prompts score 31/50 and 38/50. What else do you need before calling B better?
   \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
   \begin{itemize}
-    \item Structure prompts: role, delimited context, task with intent, constraints, examples,
-      output format.
-    \item Prefer clear statements of intent over emphatic rules; re-test old prompts on new
-      models.
-    \item Structured outputs fix the shape of the answer; tests fix its meaning.
-    \item Specs are durable prompts: goals, non-goals, interface, behaviour by example,
-      executable acceptance criteria, open questions.
-    \item Work in RePPIT stages and review the plan before the code.
+    \item A prompt is a structured object rendered into tokens; every component works only by
+      changing the conditional distribution of the output.
+    \item Unstated decisions are filled with typical answers; a spec closes the ones that matter
+      and states checks that can fail.
+    \item Schemas fix shape, not values; reasoning must come before the answer; voting helps only
+      when one sample is right more often than not.
+    \item Specs are durable prompts: goals, non-goals, interface, behaviour by example, executable
+      acceptance criteria, open questions. Fixes live in the spec.
+    \item Work in RePPIT stages, review the proposal before the code, and judge prompt changes on a
+      fixed task set with intervals.
   \end{itemize}
-  \keyidea{Next class: open the box --- the agent loop that turns these instructions into tool
-  calls, edits and test runs.}
+\end{frame}
+
+\begin{frame}{Next class}
+  \begin{itemize}
+    \item \textbf{Class 03 --- Anatomy of a coding agent.}
+    \item Today you wrote the input. Next: the loop that consumes it.
+      \begin{itemize}
+        \item model $\to$ tool call $\to$ observation $\to$ model, until done;
+        \item the core tools (read, write, edit, bash) and how production agents structure their
+          system prompts and tool definitions;
+        \item where your spec and \texttt{CLAUDE.md} enter that loop.
+      \end{itemize}
+    \item Before then: write the v1 spec of Lab 02 and log the first agent run.
+  \end{itemize}
+  \keyidea{The spec says what done means. The agent loop is how the model gets there, one tool
+  call at a time.}
 \end{frame}
 
 \end{document}

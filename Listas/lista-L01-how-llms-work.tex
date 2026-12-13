@@ -95,8 +95,12 @@
 \textit{Hands-On Machine Learning with Scikit-Learn and TensorFlow} (1st ed., 2017), reproduced verbatim; the
 book is an epub with no fixed page numbers, so sources give chapter and exercise number. These chapters
 predate transformers: each solution answers the book's question first and then connects it to LLMs.
-Questions 7--11 are original exercises (no book on disk has exercises on transformers, sampling or
-serving costs); they open with an \emph{Origin} line. Every number in the solutions is reproduced by
+Question~10 is Exercise~3.12 of Jurafsky \& Martin, \textit{Speech and Language Processing} (3rd ed.\ draft,
+2020), reproduced verbatim with the definition it uses. Questions 7--9 and 11 are original exercises; they open with an
+\emph{Origin} line. No book on disk has a hand-checkable exercise on attention, sampling, serving costs or LLM failure
+modes: SLP's transformer chapter (Ch.~9) has no exercises, and the only sampling exercise, Berryman \& Ziegler's
+``Now, You Try!'' on temperature (\textit{Prompt Engineering for LLMs}, 2024, p.~59), is an API experiment whose result
+cannot be checked by hand. Every number in the solutions is reproduced by
 \texttt{Listas/check/L01-check.py}. Show your steps.\par}
 
 % ---------------------------------------------------------------- Q1
@@ -401,31 +405,68 @@ goes at the end of the prompt, never in the prefix.}
 \end{sol}
 
 % ---------------------------------------------------------------- Q10
-\questao{Cross-entropy and perplexity of a code completion.}
-\origem{original exercise on the training objective, built on \texttt{rules/01\_how-llms-work.md}
-``Autoregressive language model'' and Goodfellow et al.\ ch~5 (maximum likelihood).}
+\questao{Unigram perplexity of a skewed test set.}
+\fonte{Jurafsky \& Martin, \textit{Speech and Language Processing}, 3rd ed.\ draft (30 Dec 2020), Ch.~3 ``N-gram
+Language Models'', end-of-chapter Exercises, Exercise~3.12, p.~54 [PDF p.~62]; no answer given (the draft has no
+solutions; the text on p.~37 only says the result should be lower than~10).}
 
-Two models score the same four-token continuation. The probabilities they assign to the actual next tokens are
-model A: $(0.5,\,0.25,\,0.8,\,0.1)$; model B: $(0.6,\,0.3,\,0.7,\,0.4)$.
-(a) Compute each model's average cross-entropy (natural log) and perplexity. (b) Which token contributes most
-to A's loss? (c) Does lower perplexity on this text mean B writes more correct code? Explain.
+You are given a training set of 100 numbers that consists of 91 zeros and 1 each of the other digits 1-9. Now we
+see the following test set: 0 0 0 0 0 3 0 0 0 0. What is the unigram perplexity?
+
+\begin{refmaterial}
+Definition used by the exercise (\S3.2.1 ``Perplexity'', p.~36 [PDF p.~44]): ``The perplexity (sometimes called PP for
+short) of a language model on a test set is the inverse probability of the test set, normalized by the number of
+words. For a test set $W=w_1w_2\ldots w_N$,:
+\[
+\mathrm{PP}(W)=P(w_1w_2\ldots w_N)^{-\frac1N}=\sqrt[N]{\frac{1}{P(w_1w_2\ldots w_N)}}\qquad(3.14)''
+\]
+Context of the exercise (p.~36--37 [PDF p.~44--45]): ``There is another way to think about perplexity: as the weighted
+average branching factor of a language. The branching factor of a language is the number of possible next words that
+can follow any word. Consider the task of recognizing the digits in English (zero, one, two,\ldots, nine), given that
+(both in some training set and in some test set) each of the 10 digits occurs with equal probability $P=\frac{1}{10}$.
+The perplexity of this mini-language is in fact 10. To see that, imagine a test string of digits of length $N$, and
+assume that in the training set all the digits occurred with equal probability. By Eq.~3.15, the perplexity will be
+\[
+\mathrm{PP}(W)=P(w_1w_2\ldots w_N)^{-\frac1N}=\Big(\frac{1}{10}^{N}\Big)^{-\frac1N}=\frac{1}{10}^{-1}=10\qquad(3.17)
+\]
+But suppose that the number zero is really frequent and occurs far more often than other numbers. Let's say that 0
+occur 91 times in the training set, and each of the other digits occurred 1 time each. Now we see the following test
+set: 0 0 0 0 0 3 0 0 0 0. We should expect the perplexity of this test set to be lower since most of the time the next
+number will be zero, which is very predictable, i.e.\ has a high probability. Thus, although the branching factor is still 10, the perplexity or weighted branching factor is
+smaller. We leave this exact calculation as exercise 12.''
+\end{refmaterial}
 \resolespaco
 
 \begin{sol}
 \begin{notacao}
-\item $\mathcal L=-\frac1T\sum_{t=1}^T\ln p_\theta(x_t\mid x_{<t})$; perplexity $\mathrm{PPL}=e^{\mathcal L}$; $T=4$.
+\item $N=10$: number of test tokens; $P(d)$: maximum-likelihood unigram probability of digit $d$ (count / 100).
+\item Unigram model: tokens are independent, so $P(w_1\ldots w_N)=\prod_i P(w_i)$.
 \end{notacao}
-\passo{model A}{$-\ln p=(0.6931,\,1.3863,\,0.2231,\,2.3026)$, mean $\mathcal L_A=1.1513$, $\mathrm{PPL}_A=e^{1.1513}=3.1623$
-(the product of the probabilities is $0.01$, so $\mathrm{PPL}=0.01^{-1/4}=\sqrt{10}$).}
-\passo{model B}{$-\ln p=(0.5108,\,1.2040,\,0.3567,\,0.9163)$, $\mathcal L_B=0.7469$, $\mathrm{PPL}_B=2.1105$.}
-\passo{largest term}{Token 4 for A: $-\ln0.1=2.3026$, half of A's total loss: one surprising token dominates.}
-\passo{interpretation}{Perplexity is ``on average, as uncertain as a uniform choice among PPL tokens''. It
-measures how well the model predicts \emph{this} text, i.e.\ likelihood, not truth: a model can assign high
-probability to plausible but wrong code (an API that does not exist, a subtle off-by-one). Correctness is
-measured by executing tests (pass@$k$, Unit~07), not by likelihood.}
-\resposta{(a) A: $\mathcal L=1.1513$, PPL $=3.1623$; B: $\mathcal L=0.7469$, PPL $=2.1105$. (b) A's fourth token
-($2.3026$). (c) No: lower perplexity means better prediction of this text, not correct code.}
-\refbib{Goodfellow et al.\ ch~5 (Maximum Likelihood Estimation); \texttt{rules/01\_how-llms-work.md}; \texttt{Listas/check/L01-check.py}.}
+\passo{train the unigram model}{From the 100 training numbers: $P(0)=91/100=0.91$ and $P(d)=1/100=0.01$ for each
+$d=1,\ldots,9$ (the ten probabilities sum to $0.91+9\times0.01=1$).}
+\passo{test-set probability}{The test set has nine 0s and one 3:
+\begin{equation}
+P(W)=0.91^{9}\times0.01=0.42793\times0.01=0.0042793.
+\end{equation}}
+\passo{perplexity}{By Eq.~3.14 with $N=10$:
+\begin{equation}
+\mathrm{PP}(W)=\big(0.91^{9}\times0.01\big)^{-1/10}
+=\exp\!\Big(-\tfrac{1}{10}\big(9\ln0.91+\ln0.01\big)\Big)=\exp(0.54540)=1.7253.
+\end{equation}
+Equivalently, the per-token cross-entropy is $0.7868$ bits and $2^{0.7868}=1.7253$. The test sequence has no
+sentence markers, so no \texttt{</s>} token is counted.}
+\passo{reading the number}{The branching factor is still 10, but the model is, on average, as uncertain as a
+uniform choice among about 1.73 digits: the nine predictable 0s cost $-\ln0.91=0.094$ nats each, while the single 3
+costs $-\ln0.01=4.605$ nats, more than five times all the zeros together. One surprising token dominates the loss,
+exactly as one wrong-looking token dominates an LLM's loss on a line of code.}
+\passo{connection to LLMs}{An LLM's reported perplexity is this quantity per \emph{token} of its own tokenizer. The
+book's warnings carry over directly (p.~37): perplexities ``are only comparable if they use identical
+vocabularies'' (so two vendors' models, with different tokenizers, cannot be ranked by perplexity), and ``an
+(intrinsic) improvement in perplexity does not guarantee an (extrinsic) improvement'' on a task. For code, the
+extrinsic test is whether the generated code passes tests (pass@$k$, Unit~07): likelihood is not correctness.}
+\resposta{$P(0)=0.91$, $P(3)=0.01$; $\mathrm{PP}=(0.91^{9}\cdot0.01)^{-1/10}\approx1.73$, well below the branching
+factor~10, as the book anticipates.}
+\refbib{Jurafsky \& Martin, SLP3 draft, \S3.2.1 (Perplexity), pp.~36--37; \texttt{rules/01\_how-llms-work.md}, ``Autoregressive language model''; \texttt{Listas/check/L01-check.py}.}
 \end{sol}
 
 % ---------------------------------------------------------------- Q11

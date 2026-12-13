@@ -127,4 +127,4 @@ Q: How do you detect a flaky test, and why must it be fixed rather than retried 
 - Delete it on its first failure; retrying wastes CI time, and a deleted test can never send the agent down a wrong path
 <!-- YW5zOjI= -->
 > Flakiness is a property of repeated runs, so detection needs repetition and order shuffling. A flaky red sends the agent debugging the wrong thing; a flaky green lets a broken change through; agents then add retries, sleeps or skips that hide real races. The rule: fix or delete within a week (quarantine with an owner), never retry into green.
-> Ref: rules/07_testing-ai-code.md, Key concepts (Flaky tests); Aula/class-07 deck, "Flaky tests and agents"
+> Ref: rules/07_testing-ai-code.md, Key concepts (Flaky tests); Aula/class-07 deck, "Flaky tests and agents"; Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 11 Testing Overview ("Case Study: Flaky Tests Are Expensive")

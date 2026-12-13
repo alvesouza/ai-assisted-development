@@ -92,8 +92,9 @@
 
 {\footnotesize\noindent\textbf{Instructions.} Scope: \texttt{rules/03\_coding-agent-anatomy.md} and the deck
 \texttt{Aula/class-03/class-03-coding-agent-anatomy.tex}. Real exercises come from Russell \& Norvig,
-\textit{Artificial Intelligence: A Modern Approach} (3rd ed., 2010; ``AIMA'') and from Biswas \& Talukdar,
-\textit{Building Agentic AI Systems} (2025), reproduced verbatim with any figure they use. AIMA predates LLMs:
+\textit{Artificial Intelligence: A Modern Approach} (3rd ed., 2010; ``AIMA''), from Biswas \& Talukdar,
+\textit{Building Agentic AI Systems} (2025) and, for Question~9, from Berryman \& Ziegler, \textit{Prompt Engineering
+for LLMs} (2024), reproduced verbatim with any figure they use. AIMA predates LLMs:
 its exercises give the vocabulary (agent function, PEAS, planning); the original exercises apply it to LLM
 coding agents. The solutions to AIMA exercises were written independently and then compared with the
 instructor's manual on disk. Programs: \texttt{Listas/check/L03/}; run \texttt{python Listas/check/L03-check.py}.\par}
@@ -397,62 +398,115 @@ only when you cannot write the control flow in advance.}
 \end{sol}
 
 % ---------------------------------------------------------------- Q9
-\questao{Write the agent loop with its stop conditions.}
-\origem{original exercise on the agent loop and its budgets, built on \texttt{rules/03\_coding-agent-anatomy.md}
-``The loop'', ``Code patterns'' and the deck slides ``The agent loop'' and ``Stopping, budgets and failure handling''.}
+\questao{A chat API and tool calling on top of a completion model.}
+\fonte{Berryman \& Ziegler, \textit{Prompt Engineering for LLMs} (O'Reilly, 2024), Ch.~3 ``Moving to Chat'', box
+``Now, You Try!'', p.~63 [PDF p.~81]; no answer given.}
 
-Write, in Python, a function \texttt{agent(model, task, allow, max\_steps, max\_repeats)} that runs the loop
-model $\to$ tool calls $\to$ results with one tool, \texttt{bash}. The model is any callable taking the message list
-and returning \texttt{\{"text": ..., "tool\_calls": [\{"id": ..., "cmd": ...\}]\}}, so the loop can be tested without
-an API. Requirements: (1) stop when the model makes no tool call; (2) stop after \texttt{max\_steps} model calls;
-(3) stop if the same command is issued more than \texttt{max\_repeats} times; (4) a permission predicate
-\texttt{allow(cmd)} gates every command and a denied command returns an actionable message; (5) tool output is
-truncated to its last 2000 characters with a marker saying so. Test each requirement with a scripted fake model.
+This whole chapter describes how RLHF fine-tuning has been used to make LLM models act like tool-calling chat models.
+However, as we keep iterating, deep down, LLMs will always just be completing a document. It's just that in the case of
+a chat model, the document being completed is a transcript, and in the case of tool calling, the document includes
+special syntax to describe functions and allow them to be called.
+
+It's an exceptionally good exercise to start with a completion model, such as GPT-3.5-turbo, and build a fully
+functional chat API. To do this, all you have to do is create a document that lays out a transcript that includes
+opening text that describes the pattern of conversation (a back-and-forth dialogue between a user and an assistant)
+and the expectations of the assistant's behavior (e.g., to be helpful, funny, talk like a pirate, whatever). And then,
+you'll need to build the rest of the application, which is effectively a while loop that wraps, manages the state, and
+correctly assembles the full conversation as it unfolds.
+
+Once you've done all that, maybe you can take it a step farther and see if you can build tool calling as well. In this
+case, you'll need to convey to the model what functions it can use and give it a special syntax to use to call the
+functions (for instance, by placing the request in backticks). You'll also need to update the application to actually
+execute the function calls and add the results back into the prompt.
+
+If you've done all that, then congratulations, you've just aced a 2024 GitHub Copilot technical interview. Shh\ldots
+don't let anyone know that we told you.
 \resolespaco
 
 \begin{sol}
-\passo{design}{The harness owns the loop and every budget; the model only proposes. Each stop returns a status
-string so the caller knows \emph{why} the run ended (success is decided later by tests, not by the model's text).}
-\passo{code (from \texttt{Listas/check/L03/agent\_loop.py})}{}
+\passo{design}{The model sees one string and continues it, so the whole ``chat API'' is three decisions owned by the
+application. (i) \emph{The document}: a header that describes the conversation, the assistant's behaviour and the tools
+with their call syntax, then the turns as \texttt{User:}/\texttt{Assistant:} lines, ending with the cue
+\texttt{Assistant:} so that the likeliest continuation is the assistant's reply. (ii) \emph{The end of a turn}: stop
+sequences \texttt{\textbackslash nUser:} and \texttt{\textbackslash nTool result:}; without them a completion model goes
+on to write the user's next line itself. (iii) \emph{The state}: the transcript list is the only memory; every call
+resends all of it. Tool calling is the same loop with one more line type: if the reply is a single backticked call,
+the harness runs the function, appends \texttt{Tool result: \ldots} and asks for another completion. The harness also
+owns the budgets (step limit, repeated-call guard) and turns unknown tools and bad arguments into messages the model
+can act on, exactly as in a coding agent's loop.}
+\passo{code (from \texttt{Listas/check/L03/chat\_from\_completion.py})}{}
 \begin{lstlisting}[language=Python]
-MAX_OUT = 2000          # characters of tool output returned to the model
+HEADER = """The following is a transcript of a conversation between a User and an Assistant.
+The Assistant is helpful, accurate and brief. It can use these tools:
+{tools}
+To use a tool, the Assistant writes one line `tool_name {{json arguments}}` in backticks and nothing
+else; the result then appears on a line starting with "Tool result:".
+"""
+STOP = ["\nUser:", "\nTool result:"]   # where an assistant turn ends, for the model and for us
+CALL = re.compile(r"^`(\w+) (\{.*\})`$")
 
-def run_bash(cmd: str, allow) -> str:
-    """Run cmd if the permission gate `allow(cmd)` says yes; return exit code + tail of output."""
-    if not allow(cmd):
-        return "DENIED by policy. Propose a different command."
-    r = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
-    out = r.stdout + r.stderr
-    if len(out) > MAX_OUT:
-        out = f"[truncated: showing last {MAX_OUT} of {len(out)} chars]\n" + out[-MAX_OUT:]
-    return f"exit={r.returncode}\n{out}"
 
-def agent(model, task: str, allow, max_steps: int = 10, max_repeats: int = 3):
-    msgs = [{"role": "user", "content": task}]
-    seen = {}
-    for _ in range(max_steps):
-        reply = model(msgs)
-        msgs.append({"role": "assistant", "content": reply})
-        if not reply["tool_calls"]:
-            return "done", reply["text"], msgs
-        results = []
-        for call in reply["tool_calls"]:
-            seen[call["cmd"]] = seen.get(call["cmd"], 0) + 1
-            if seen[call["cmd"]] > max_repeats:
-                return "stopped: same command repeated", call["cmd"], msgs
-            results.append({"tool_use_id": call["id"], "content": run_bash(call["cmd"], allow)})
-        msgs.append({"role": "user", "content": results})
-    return "stopped: step budget exhausted", "", msgs
+class Chat:
+    """Chat state over a completion model.
+
+    complete: callable(prompt: str, stop: list[str]) -> str, the completion endpoint.
+    tools: name -> (description, python function taking keyword arguments).
+    max_steps: completions allowed per user turn; max_repeats: identical tool calls allowed per turn.
+    """
+
+    def __init__(self, complete, tools, max_steps=5, max_repeats=2):
+        self.complete, self.tools = complete, tools
+        self.max_steps, self.max_repeats = max_steps, max_repeats
+        self.lines = []                      # the transcript; the only state the model ever sees
+
+    def prompt(self) -> str:
+        tools = "\n".join(f"- {n}: {d}" for n, (d, _) in self.tools.items())
+        return HEADER.format(tools=tools) + "\n" + "\n".join(self.lines) + "\nAssistant:"
+
+    def run_tool(self, name: str, args: str) -> str:
+        if name not in self.tools:
+            return f"ERROR: no tool named {name}; available: {', '.join(self.tools)}"
+        try:
+            return str(self.tools[name][1](**json.loads(args)))
+        except Exception as e:               # bad JSON or bad arguments go back to the model
+            return f"ERROR: {type(e).__name__}: {e}"
+
+    def send(self, user_text: str) -> str:
+        """One user turn: loop completion -> (tool call -> result)* -> assistant reply."""
+        self.lines.append(f"User: {user_text}")
+        seen = {}
+        for _ in range(self.max_steps):
+            text = self.complete(self.prompt(), STOP)
+            for s in STOP:                   # the API should stop there already; enforce it anyway
+                text = text.split(s)[0]
+            text = text.strip()
+            self.lines.append(f"Assistant: {text}")
+            m = CALL.match(text)
+            if not m:
+                return text
+            seen[text] = seen.get(text, 0) + 1
+            if seen[text] > self.max_repeats:
+                return "[stopped: same tool call repeated]"
+            self.lines.append(f"Tool result: {self.run_tool(*m.groups())}")
+        return "[stopped: step budget exhausted]"
 \end{lstlisting}
-\passo{tests (run)}{The file's \texttt{\_\_main\_\_} block drives five scripted runs: a normal run returns
-\texttt{"done"} with the tool result \texttt{exit=0\textbackslash n42}; a 50,000-character output comes back as
-``\texttt{[truncated: showing last 2000 of 50001 chars]}'' plus the tail; a model repeating a failing command stops
-with \texttt{"stopped: same command repeated"} after three executions; distinct commands forever stop at the step
-budget; \texttt{rm -rf build} is denied with an actionable message and never runs. Observed output:
-\texttt{agent\_loop: all assertions passed}.}
-\resposta{The loop above; stop conditions: no tool call, step budget, repeated command; gating by \texttt{allow};
-truncated, labelled output.}
-\refbib{\texttt{rules/03\_coding-agent-anatomy.md}, ``The loop'', ``Common pitfalls''; \texttt{rules/agents.md} \#4; \texttt{Listas/check/L03/agent\_loop.py}.}
+\passo{tests (run)}{The file's \texttt{\_\_main\_\_} block drives the class with a scripted fake completion model that
+records every prompt (no model was called for this key; a real endpoint only replaces \texttt{complete}). Six checks:
+a two-turn chat whose second prompt contains the first exchange and ends with \texttt{Assistant:}; a tool call
+\texttt{\textasciigrave{}add \{"a": 2, "b": 3\}\textasciigrave} whose next prompt ends with \texttt{Tool result: 5} and the answer ``2 + 3 = 5.'';
+a model that runs past its turn (``\texttt{Hi!\textbackslash nUser: now write my essay\ldots}'') cut back to
+``Hi!''; an unknown tool and a missing argument returned as \texttt{ERROR} lines; a repeated identical call stopped
+with \texttt{[stopped: same tool call repeated]}; endless distinct calls stopped at the step budget. Observed output:
+\texttt{chat\_from\_completion: all assertions passed}.}
+\passo{what it shows}{Chat and tool calling are document conventions plus a loop. What post-training adds is
+reliability: a chat model has been trained on this transcript format, emits its end-of-turn token, and produces calls
+in its own syntax, so the harness no longer has to rely on a few-shot header and stop strings (Berryman \& Ziegler,
+``Moving Beyond Chat to Tools'', p.~61). The harness duties do not go away: assembling the context, executing the
+calls, enforcing budgets and stops.}
+\resposta{The class above: a transcript document with a behaviour and tool header, the cue \texttt{Assistant:}, stop
+sequences at the next speaker, the transcript as the only state, and a loop that parses backticked calls, executes
+them, appends \texttt{Tool result:} lines and asks again, with a step budget and a repeated-call guard.}
+\refbib{Berryman \& Ziegler, Ch.~3 (``Chat Models'', ``Moving Beyond Chat to Tools''), pp.~54--63, and Ch.~8 (``LLMs Trained for Tool Usage''); \texttt{rules/03\_coding-agent-anatomy.md}, ``The loop''; \texttt{Listas/check/L03/chat\_from\_completion.py}.}
 \end{sol}
 
 % ---------------------------------------------------------------- Q10

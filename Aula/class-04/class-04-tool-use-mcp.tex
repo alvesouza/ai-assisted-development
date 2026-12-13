@@ -5,38 +5,77 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: $N\times M$ integrations, an API-shaped toolset
+      \item Formal setup: the tool contract, effects, MCP roles, primitives, transports, scopes
+      \item Layer 1: the tool contract (validation, strict tools)
+      \item Layer 2: tool design (errors, pagination, standing cost, retries)
+      \item Layer 3: MCP (sessions, the wire, errors, auth, trust boundaries)
+      \item Running servers in Claude Code
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{6}
+      \item Five worked examples (list L04 and Biswas ch.~5)
+      \item Code: Anthropic SDK, a host bridge, an MCP server in Python and C\#, a client test
+      \item Empirical side: measuring a toolset
+      \item Pitfalls, in-class exercises
+      \item Lab 04, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
+\end{frame}
+
 \begin{frame}{Where this sits}
   \begin{itemize}
-    \item \textbf{Previous:} Class 03 --- the agent loop and four hand-written tools.
+    \item \textbf{Previous:} Class 03 --- the agent loop, \texttt{stop\_reason}, the
+      \texttt{tool\_use}/\texttt{tool\_result} contract, permissions, four hand-written tools.
+      Today assumes all of it and does not repeat it.
     \item \textbf{This class:} tools as a designed product (names, schemas, outputs, errors,
       token cost) and the Model Context Protocol (MCP) that lets any agent use them.
     \item \textbf{Next:} Class 05 --- Context engineering and agent-ready repositories.
     \item \textbf{Model course:} Stanford CS146S Fall 2025 week 2 (``Building a custom MCP
       server'') and its week-3 assignment \emph{Build a Custom MCP Server}; Fall 2026 week 2
-      (MCP fundamentals, tool design for agent ergonomics).
+      (MCP fundamentals, tool design for agent ergonomics); weeks 3--4 (skills vs MCP).
   \end{itemize}
   \keyidea{A tool is a prompt the model reads on every request plus a program whose output the
   model reads after every call. Design both halves.}
 \end{frame}
 
 \begin{frame}{Learning goals}
-  \begin{enumerate}
-    \item Apply tool-design principles: consolidation, naming, response shape, errors, token
-      budget.
-    \item Explain MCP's architecture: host, client, server; data layer and transport layer.
-    \item Name the MCP primitives (tools, resources, prompts; sampling, roots, elicitation) and
-      who controls each.
-    \item Build an MCP server in Python and in C\#, and connect it to a coding agent.
-    \item Secure a remote server (OAuth 2.1 roles, no token passthrough) and a local one.
-    \item Decide between an MCP server, a CLI and a skill for a given capability.
+  By the end of this class you can:
+  \begin{enumerate}\small
+    \item State a tool as a typed contract and say what schema validation does and does not
+      guarantee.
+    \item Apply tool-design principles: task-shaped tools, naming, response shape, errors that
+      teach, pagination, token budget, idempotency.
+    \item Explain MCP: host, client, server; tools, resources, prompts; stdio and Streamable
+      HTTP; the session lifecycle on the wire.
+    \item Build an MCP server in Python and in C\#, test it with a client, and connect it to a
+      coding agent at the right scope.
+    \item Locate the trust boundaries: OAuth roles and no token passthrough for remote servers,
+      untrusted tool text for every server.
+    \item Measure a toolset (selection, success, tokens) and choose between an MCP server, a CLI
+      and a skill.
   \end{enumerate}
 \end{frame}
+
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
 
 \begin{frame}{Motivation: why a protocol}
   \begin{columns}[T]
@@ -46,7 +85,7 @@
       \foreach \i/\n in {0/Agent A,1/Agent B,2/Agent C} \node[draw=accent, fill=accent!10, minimum width=1.4cm] (a\i) at (0,-\i*0.9) {\n};
       \foreach \j/\n in {0/GitHub,1/Jira,2/DB,3/Docs} \node[draw=ok, fill=ok!10, minimum width=1.2cm] (t\j) at (3.6,-\j*0.7+0.1) {\n};
       \foreach \i in {0,1,2} \foreach \j in {0,1,2,3} \draw[gray] (a\i.east) -- (t\j.west);
-      \node at (1.8,-2.6) {$N\times M$ custom integrations};
+      \node at (1.8,-2.6) {$N\times M=12$ custom integrations};
     \end{tikzpicture}
     \column{0.5\textwidth}
     \centering
@@ -56,16 +95,391 @@
       \foreach \j/\n in {0/GitHub,1/Jira,2/DB,3/Docs} \node[draw=ok, fill=ok!10, minimum width=1.2cm] (t\j) at (3.6,-\j*0.7+0.1) {\n};
       \foreach \i in {0,1,2} \draw[gray] (a\i.east) -- (m.west|-a\i);
       \foreach \j in {0,1,2,3} \draw[gray] (m.east|-t\j) -- (t\j.west);
-      \node at (1.8,-2.6) {$N+M$ implementations};
+      \node at (1.8,-2.6) {$N+M=7$ implementations};
     \end{tikzpicture}
   \end{columns}
   \vspace{0.2cm}
   \begin{itemize}\small
+    \item $N$ hosts, $M$ services: without a shared protocol every pair needs an adapter ($N M$);
+      with one, each side implements it once ($N+M$). For $N=3$, $M=4$: 12 vs 7.
     \item MCP is an open protocol (JSON-RPC 2.0 messages) for exposing tools, data and prompts to
       LLM applications. Claude Code, IDE agents and many other hosts speak it.
-    \item Write the GitHub integration once; every compliant agent can use it.
   \end{itemize}
 \end{frame}
+
+\begin{frame}{A concrete incident (list L04, Question 3)}
+  An issue tracker's REST API was wrapped \textbf{one tool per endpoint}:
+  \begin{center}\footnotesize
+    \texttt{GET /users}, \texttt{GET /users/\{id\}}, \texttt{GET /projects}, \texttt{GET /issues},
+    \texttt{GET /issues/\{id\}},\\ \texttt{POST /issues}, \texttt{PATCH /issues/\{id\}},
+    \texttt{POST /issues/\{id\}/comments}, \texttt{GET /labels}.
+  \end{center}
+  \begin{itemize}\small
+    \item Task: ``file a bug about login timeouts, unless one exists, and assign it to Alice''.
+    \item The agent chains \texttt{GET /users} (to turn ``alice'' into an id), \texttt{GET
+      /issues} (raw payloads full of opaque ids), \texttt{GET /labels}, then \texttt{POST /issues}.
+    \item Nine definitions ride along on every turn; each payload fills the context with fields
+      the task never reads; names do not match the task, so selection is guesswork.
+  \end{itemize}
+  \textbf{Question for today:} what should the toolset look like, how is it served to any agent,
+  and how do we \emph{measure} that it is better?
+\end{frame}
+
+\begin{frame}{The problem this class solves, layer by layer}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}\small
+      \item \textbf{Contract:} what a valid call is (schema), and what validation cannot promise.
+      \item \textbf{Design:} what a good call returns: shape, errors, pages, cost, retries.
+      \item \textbf{Protocol:} how a host discovers and calls tools it has never seen (MCP).
+      \item \textbf{Transport and trust:} where the server runs, with whose privileges, and whose
+        text reaches the model.
+      \item \textbf{Configuration and evaluation:} which servers a session loads, and how you know
+        the toolset works.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=0.22cm,
+        b/.style={draw=accent, rounded corners, fill=accent!8, font=\scriptsize, align=center,
+          minimum width=4.6cm, minimum height=0.55cm}]
+      \node[b] (e) {evaluation: task set, success, tokens};
+      \node[b, below=of e] (c) {configuration: scopes, per-run configs};
+      \node[b, below=of c, fill=warn!10, draw=warn] (t) {transport + trust: stdio, HTTP, OAuth};
+      \node[b, below=of t] (p) {protocol: MCP, JSON-RPC 2.0};
+      \node[b, below=of p] (d) {design: shape, errors, cost};
+      \node[b, below=of d, fill=ok!10, draw=ok] (k) {contract: name, description, schema};
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: a tool as a typed contract}
+  A \textbf{tool} is a tuple $T=(n,\ d,\ S,\ \mathrm{Eff},\ R)$ plus an implementation $h$:
+  \begin{itemize}\small
+    \item $n$ --- \textbf{name}, unique in the request (namespaced: \texttt{tracker\_search\_issues});
+    \item $d$ --- \textbf{description}: what it does, when to use it (and when not), parameter
+      meanings with examples, output format;
+    \item $S$ --- \textbf{input JSON Schema}: the set of well-formed argument objects;
+    \item $\mathrm{Eff}$ --- \textbf{effects}: what $h$ can change in the world (nothing, files, a
+      remote system);
+    \item $R$ --- \textbf{result/error shape}: what comes back on success, and the error text on
+      failure.
+  \end{itemize}
+  The model reads only $(n,d,S)$; the host runs $h$ and reads $R$ back into the context. This
+  refines Class 03, Definition 5 (name, description, schema, implementation).
+  \keyidea{$(n,d,S)$ is a prompt; $R$ is the next prompt. Both are interfaces you design.}
+\end{frame}
+
+\begin{frame}{Definition 2: valid calls and acceptable calls}
+  \begin{itemize}
+    \item $V(S)$: the set of JSON values that \textbf{validate} against $S$ (types, required
+      keys, enums, bounds the schema states).
+    \item $A_T(\sigma)\subseteq V(S)$: the inputs $h$ can \textbf{carry out meaningfully} in world
+      state $\sigma$ (the issue exists, the user may edit it, the date is in the future).
+    \item A call with input $x$ is \textbf{valid} iff $x\in V(S)$; \textbf{acceptable} iff
+      $x\in A_T(\sigma)$.
+    \item The host answers every call with exactly one outcome: a \textbf{result} (in shape $R$)
+      or an \textbf{error} the model can read (\texttt{is\_error}).
+  \end{itemize}
+  \pitfall{``The input matched the schema'' means $x\in V(S)$. It says nothing about $A_T(\sigma)$.
+  Proposition~1 makes this precise.}
+\end{frame}
+
+\begin{frame}[fragile]{Definition 3: the call protocol, two dialects}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    {\small \textbf{Claude API} (Class 03)}
+\begin{lstlisting}
+assistant: {"type": "tool_use",
+  "id": "toolu_01", "name": "issues_search",
+  "input": {"query": "login"}}
+user: {"type": "tool_result",
+  "tool_use_id": "toolu_01",
+  "content": "#7 [open] Login fails ...",
+  "is_error": false}
+\end{lstlisting}
+    \column{0.5\textwidth}
+    {\small \textbf{MCP} (host $\to$ server)}
+\begin{lstlisting}
+--> {"method": "tools/call", "id": 3,
+     "params": {"name": "issues_search",
+       "arguments": {"query": "login"}}}
+<-- {"id": 3, "result": {
+       "content": [{"type": "text",
+         "text": "#7 [open] Login fails ..."}],
+       "isError": false}}
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}\small
+    \item Same contract, two hops: the model talks to the host in \texttt{tool\_use} /
+      \texttt{tool\_result}; the host talks to the server in \texttt{tools/call}. The host
+      translates (Code 2).
+    \item MCP tools may also declare an \texttt{outputSchema}; results then carry
+      \texttt{structuredContent} (fields of \texttt{Tool} and \texttt{CallToolResult} in the
+      \texttt{mcp} 2.3.0 SDK).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 4: effects, idempotency, annotations}
+  \begin{itemize}\small
+    \item \textbf{Read-only:} $\mathrm{Eff}=\emptyset$; calling it never changes $\sigma$.
+    \item \textbf{Idempotent:} executing the call twice leaves the same state as once:
+      $h_x(h_x(\sigma))=h_x(\sigma)$ for every $\sigma$ (\texttt{set\_label(\#7, bug)} yes;
+      \texttt{create\_issue(...)} no).
+    \item \textbf{Destructive:} may delete or overwrite (\texttt{delete\_branch}, \texttt{deploy}).
+    \item \textbf{Open world:} touches systems outside the server's own domain (the web, email).
+  \end{itemize}
+  \vspace{0.1cm}
+  \textbf{In MCP} these are \emph{tool annotations}: \texttt{readOnlyHint},
+  \texttt{destructiveHint}, \texttt{idempotentHint}, \texttt{openWorldHint} (on the wire; Python
+  \texttt{ToolAnnotations(read\_only\_hint=...)}, C\# \texttt{[McpServerTool(ReadOnly = true)]}).
+  \pitfall{They are \emph{hints} written by the server author. From a server you do not trust, a
+  ``read-only'' annotation is a claim, not a guarantee; the host's permissions still decide.}
+\end{frame}
+
+\begin{frame}{Definition 5: MCP roles}
+  \begin{itemize}
+    \item \textbf{Host:} the LLM application (Claude Code, an IDE, your app). Owns the model, the
+      loop, the permissions and the user interface.
+    \item \textbf{Client:} a connector inside the host; one client per server, each holding a
+      1:1 stateful connection.
+    \item \textbf{Server:} a program that exposes capabilities (tools, resources, prompts) to
+      clients. Local process or remote service.
+    \item \textbf{Data layer:} JSON-RPC 2.0 messages --- lifecycle, capability negotiation,
+      primitives, notifications.
+    \item \textbf{Transport layer:} how bytes move --- stdio or Streamable HTTP (Def.~7).
+  \end{itemize}
+  \keyidea{The model never talks to a server. The host's client does, and the host decides what
+  the model sees.}
+\end{frame}
+
+\begin{frame}{Definition 6: MCP primitives and who controls them}
+  \footnotesize
+  \begin{tabular}{p{1.9cm}p{1.6cm}p{3.1cm}p{5.5cm}}
+    \toprule
+    Primitive & Offered by & Controlled by & Example \\
+    \midrule
+    Tools & server & the model & \texttt{issues\_search}, \texttt{run\_query} \\
+    Resources & server & the application & file contents, a schema, \texttt{issues://412} \\
+    Prompts & server & the user & a ``triage this issue'' template / slash command \\
+    \midrule
+    Sampling & client & server asks host's LLM & server needs a summary without its own API key \\
+    Roots & client & user / host & which directories the server may touch \\
+    Elicitation & client & server asks the user & ``which environment: staging or prod?'' \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Discovery is dynamic: \texttt{tools/list}, \texttt{resources/list},
+      \texttt{prompts/list}; servers can notify \texttt{list\_changed}.
+    \item Only \emph{tools} are invoked by the model on its own; resources and prompts are
+      surfaced by the host or the user.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 7: transports and the session lifecycle}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Transports}
+    \begin{itemize}\small
+      \item \textbf{stdio:} the host launches the server as a subprocess; newline-delimited
+        JSON-RPC on stdin/stdout; stderr is free for logs.
+      \item \textbf{Streamable HTTP:} one HTTP endpoint; the client POSTs messages, the server may
+        stream responses; authorization based on OAuth 2.1.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Lifecycle}
+    \begin{enumerate}\small
+      \item \texttt{initialize} request/reply: protocol version and capabilities negotiated.
+      \item \texttt{notifications/initialized} (no id, no reply).
+      \item Operation: \texttt{tools/list}, \texttt{tools/call}, \dots
+      \item Shutdown: over stdio the client closes stdin, waits, then kills the process tree
+        (the \texttt{mcp} SDK's stdio client).
+    \end{enumerate}
+  \end{columns}
+  \vspace{0.2cm}
+  {\small Observed with \texttt{mcp} 2.3.0 (scratch \texttt{client\_test.py}): the SDK client and
+  server negotiated protocol version \texttt{2025-11-25}; the C\# server
+  (\texttt{ModelContextProtocol} 2.4.1) negotiated the same with that client.}
+\end{frame}
+
+\begin{frame}{Definition 8: configuration scopes (Claude Code)}
+  \small
+  \begin{tabular}{p{1.6cm}p{4.7cm}p{6.2cm}}
+    \toprule
+    Scope & Who / where & Use for \\
+    \midrule
+    \texttt{local} & default: you, this project & experiments, servers with personal credentials \\
+    \texttt{project} & everyone, \texttt{.mcp.json} at the repo root (committed) & servers the repo
+      needs; each user approves on first use \\
+    \texttt{user} & you, every project & personal tools (docs search, notes) \\
+    per run & \texttt{-{}-mcp-config} file or JSON string & headless/CI runs, one small toolset
+      per agent \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item A session's tool surface is the union of the servers its scopes load;
+      \texttt{-{}-strict-mcp-config} restricts it to the per-run file only.
+    \item Secrets go in environment variables, never in \texttt{.mcp.json}.
+  \end{itemize}
+  {\footnotesize Scopes and flags as printed by \texttt{claude mcp add -{}-help} and
+  \texttt{claude -{}-help} (Claude Code 2.1.346); re-check on your version.}
+\end{frame}
+
+\begin{frame}{Notation used in this deck}
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Symbol & Meaning & Where \\
+    \midrule
+    $T=(n,d,S,\mathrm{Eff},R)$, $h$ & a tool and its implementation & Def.~1 \\
+    $V(S)$, $A_T(\sigma)$ & valid inputs; acceptable inputs in state $\sigma$ & Def.~2 \\
+    $D$ & tokens of all tool definitions sent with a request & Prop.~3 \\
+    $N$ & model calls (turns) in a session & Prop.~3 \\
+    $q$ & probability that a call's reply is lost (timeout) & Prop.~4 \\
+    $R_{\max}$ & maximum attempts per logical call & Prop.~4 \\
+    $\hat p=k/n$ & success rate on a task set & Empirical side \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Prices in this deck are the \emph{hypothetical} ones of list L04 (USD per
+  million tokens, MTok); real prices: check the pricing page.}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{3.9cm}p{4.2cm}p{4.4cm}}
+    \toprule
+    Assumption & What it buys & What breaks if dropped \\
+    \midrule
+    Host executes, model only requests & one place for permissions, logs & a model with direct
+      access has no gate \\
+    Definitions re-sent every request & predictable standing cost $N D$ & tool search / deferred
+      loading change $D$ \\
+    Tool text is untrusted & injection is designed for & ``trusted'' servers become an attack path \\
+    Stateless model (Class 01) & a result is seen one call later (Class 03) & --- \\
+    Replies can be lost & retries are planned & duplicate side effects \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Each row is a property of the hosts and APIs used in this course, stated so you
+  can check it on yours.}
+\end{frame}
+
+% =====================================================================
+% 4. CORE THEORY --- LAYER 1: THE CONTRACT
+% =====================================================================
+\section{Layer 1: the tool contract}
+
+\begin{frame}{The tool-call lifecycle inside the host}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        align=center, minimum width=2.6cm, minimum height=0.85cm},
+      arr/.style={-{Stealth}, thick},
+      fail/.style={-{Stealth}, warn, dashed}]
+    \node[b, fill=ok!10, draw=ok] (m) at (0,0) {model emits\\\texttt{tool\_use}(id, name, input)};
+    \node[b] (v) at (4.2,0) {1. validate input\\against $S$};
+    \node[b] (p) at (8.4,0) {2. permission\\(Class 03)};
+    \node[b] (x) at (8.4,-2.3) {3. execute $h$\\local fn or \texttt{tools/call}};
+    \node[b] (s) at (4.2,-2.3) {4. shape result\\truncate, page, error text};
+    \node[b, fill=ok!10, draw=ok] (r) at (0,-2.3) {5. \texttt{tool\_result}\\in next user message};
+    \draw[arr] (m) -- (v); \draw[arr] (v) -- (p); \draw[arr] (p) -- (x);
+    \draw[arr] (x) -- (s); \draw[arr] (s) -- (r); \draw[arr] (r) -- (m);
+    \draw[fail] (v.south) -- node[left, font=\tiny, text=warn] {invalid: error result} (s.north);
+    \draw[fail] (p.south west) -- node[pos=0.3, left=2pt, font=\tiny, text=warn] {denied: error result} (s.north east);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Every path ends in exactly one \texttt{tool\_result} per \texttt{tool\_use} id
+      (Class 03's contract); failures are results with \texttt{is\_error: true}.
+    \item Steps 1 and 4 are today's subject; step 2 was Class 03; step 3 is where MCP sits.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1: a schema guarantees shape, not semantics}
+  \begin{proposition}[Shape, not semantics]
+    Let $S$ be a JSON Schema and $A_T(\sigma)$ the acceptable inputs of tool $T$ in state
+    $\sigma$. Validation decides membership in $V(S)$ only. Hence (i) $x\notin V(S)\Rightarrow$
+    the call can be rejected before $h$ runs, but (ii) $x\in V(S)$ does not imply
+    $x\in A_T(\sigma)$ unless $V(S)\subseteq A_T(\sigma)$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item A validator is a function of $x$ and $S$ only; $\sigma$ is not an argument. So it can
+      decide only properties expressible in $S$.
+    \item (i) is the definition of validation.
+    \item (ii): exhibit $x\in V(S)\setminus A_T(\sigma)$. With
+      \texttt{query: string} and \texttt{state: enum}, the input
+      \texttt{\{"query": "", "state": "open"\}} validates (scratch \texttt{strict\_schema\_check.py})
+      yet an empty search is meaningless; \texttt{get\_issue(number=99999)} validates and the
+      issue does not exist in $\sigma$. $\square$
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Proposition 1: consequences you can act on}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \begin{itemize}\small
+      \item \textbf{Push what you can into $S$:} enums, required keys,
+        \texttt{additionalProperties: false}, bounds. This shrinks $V(S)\setminus A_T$.
+      \item \textbf{What $S$ cannot say:} existence (``issue \#7 exists''), authorization
+        (``you may close it''), relations between fields, anything that depends on $\sigma$.
+      \item \textbf{So $h$ validates again}, against $\sigma$, and returns an actionable error
+        (next layer).
+    \end{itemize}
+    \column{0.48\textwidth}
+    \footnotesize
+    \begin{tabular}{lc}
+      \toprule
+      Input (strict schema of Code 1) & valid? \\
+      \midrule
+      \texttt{query "login", state "open"} & yes \\
+      \texttt{query} only & no \\
+      extra key \texttt{limit} & no \\
+      \texttt{state "Open"} & no \\
+      \texttt{query ""} & \textbf{yes} \\
+      \texttt{query "zzzz-no-such-issue"} & \textbf{yes} \\
+      \bottomrule
+    \end{tabular}\\[3pt]
+    {\scriptsize Run with \texttt{jsonschema} (Draft 2020-12), scratch
+    \texttt{strict\_schema\_check.py}.}
+  \end{columns}
+  \keyidea{Schema checks are the cheap first gate. The tool's own checks against the world are
+  the second, and they must speak to the model.}
+\end{frame}
+
+\begin{frame}{Proposition 2: what strict tools buy}
+  \begin{proposition}[Strict input]
+    Assume (H1) the tool is declared with \texttt{"strict": true}, (H2) its schema sets
+    \texttt{additionalProperties: false} and lists \texttt{required}, and (H3) the provider's
+    guarantee holds: under strict mode every emitted \texttt{input} validates against $S$. Then
+    every \texttt{tool\_use} input the host receives is in $V(S)$; by Proposition~1, it may still
+    lie outside $A_T(\sigma)$.
+  \end{proposition}
+  \textbf{Argument.} (H1)--(H2) are what strict mode requires; (H3) is the documented guarantee;
+  the first conclusion is (H3) restated for this tool. The second is Proposition~1 (ii) applied to
+  $x\in V(S)$. $\square$
+  \begin{itemize}\small
+    \item Keep host-side validation anyway: it is cheap, and it catches the non-strict tools and
+      the MCP servers whose schemas you did not write.
+    \item On current Claude models a forced \texttt{tool\_choice} (\texttt{any} or a named tool)
+      is rejected (400): use \texttt{auto} + \texttt{strict} + an instruction in the prompt.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% LAYER 2: DESIGN
+% =====================================================================
+\section{Layer 2: tool design}
 
 \begin{frame}{Tool design for agents}
   \begin{itemize}\small
@@ -83,10 +497,11 @@
       units, formats, limits and when \emph{not} to use the tool.
     \item \textbf{Evaluate tools} with realistic multi-step tasks and read the transcripts.
   \end{itemize}
-  {\footnotesize Source: Anthropic, \emph{Writing effective tools for agents} (2025).}
+  {\footnotesize Source: Anthropic, \emph{Writing effective tools for agents} (2025); rule file
+  \texttt{rules/04\_tool-use-mcp.md}.}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: an API wrapper vs an agent tool}
+\begin{frame}[fragile]{An API wrapper vs an agent tool}
   \begin{columns}[T]
     \column{0.48\textwidth}
     {\small\textcolor{warn}{\textbf{Mirrors the REST API}}}
@@ -117,6 +532,160 @@ issues_search(query: str,
   \keyidea{``APIs don't make good MCP tools'' (Reilly Wood): APIs are built for programs that
   already know what they want; tools are for a reader that pays per token and must decide.}
 \end{frame}
+
+\begin{frame}{Errors that tell the model what to do next}
+  \begin{itemize}\small
+    \item \textbf{Rule (list L04, Q4):} an error names the field, what was received, what is valid
+      (with an example), and the next action. Never a stack trace or an HTTP status alone.
+    \item \texttt{"invalid input"} $\to$ \texttt{Error: unknown label 'bugg'. Valid labels: bug,
+      perf, docs. Did you mean 'bug'?}
+  \end{itemize}
+  \textbf{How the error reaches the model depends on the SDK} (observed, \texttt{mcp} 2.3.0):
+  \begin{center}\footnotesize
+    \begin{tabular}{p{3.6cm}cp{7.1cm}}
+      \toprule
+      Tool code & \texttt{isError} & Text the model sees \\
+      \midrule
+      \texttt{raise ValueError(msg)} & true & \texttt{Error executing tool issues\_search}
+        (message hidden) \\
+      \texttt{raise ToolError(msg)} & true & \texttt{Error executing tool issues\_search:
+        limit must be 1-50; got 500. ...} \\
+      \texttt{return "Error: ..."} & false & the string itself \\
+      schema violation (\texttt{state="Open"}) & true & the validation message \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  {\footnotesize The SDK hides unexpected exceptions on purpose (no internals leak); raise
+  \texttt{ToolError} for failures the model should read.}
+\end{frame}
+
+\begin{frame}{Pagination and truncation: shape the result}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Default to a small page (\texttt{limit=10}); cap it in the schema and in code
+        (\texttt{1--50}).
+      \item End every page with a footer: total, range shown, and the exact next call
+        (\texttt{cursor="10"}).
+      \item Offer \texttt{response\_format}: \texttt{concise} (one line per item) vs
+        \texttt{detailed}.
+      \item When truncating, \emph{say so} and say how to get the rest: silent truncation looks
+        like ``there is nothing more''.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \footnotesize
+    \textbf{Observed (list L04, Q9, checked solution):}
+    \begin{itemize}\footnotesize
+      \item \texttt{issues\_search("login")} ends with \texttt{Showing 1-10 of 12. More results:
+        call again with cursor="10".}
+      \item Next page: 2 lines and \texttt{Showing 11-12 of 12.}
+      \item Five \texttt{export} hits: 376 characters concise, 1601 detailed ($4.26\times$,
+        scratch \texttt{slide\_numbers.py}).
+    \end{itemize}
+  \end{columns}
+  \keyidea{The output is the next prompt. Every line the task does not need is paid for and
+  competes for attention (Class 01).}
+\end{frame}
+
+\begin{frame}{Proposition 3: the standing cost of a toolset}
+  \begin{proposition}[Standing cost]
+    Let a session make $N$ model calls with a fixed toolset whose definitions take $D$ tokens.
+    Assume (H1) the definitions are sent with every request and (H2) nothing else about the
+    toolset changes. Then the definitions cost $N\cdot D$ input tokens, whether or not any tool is
+    ever called. With prefix caching and an unchanged prefix, they are billed as one cache write
+    and $N-1$ cache reads.
+  \end{proposition}
+  \begin{itemize}\small
+    \item $D$ grows with every connected server: list L04, Q5 connects 106 tools,
+      $D=33{,}700$ tokens, $16.85\%$ of a 200,000-token window before the first message.
+    \item ``Tool search'' or ``deferred loading'' violates (H1) on purpose: it changes $D$, which
+      is why it helps.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 3: proof and corollaries}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item The model is stateless (Class 01): request $t$ must carry everything it uses, including
+      the tool definitions. By (H1), each of the $N$ requests contains the same $D$ tokens.
+    \item Input tokens add across requests, so the definitions contribute
+      $\sum_{t=1}^{N}D=N D$. No term depends on whether a call happened.
+    \item With caching, the rendered prefix starts with the tools (order: tools, system,
+      messages). By (H2) it is byte-identical on every request: the first is a write, the other
+      $N-1$ are reads. $\square$
+  \end{enumerate}
+  \textbf{Corollary (changing the toolset mid-session).} Adding a server at turn $k$ changes the
+  first bytes of the prefix: everything after it is a new cache write. List L04, Q5(d): USD
+  0.621765 becomes USD 0.73803 with one change at turn 26 (hypothetical prices).
+  \pitfall{Decide the toolset at session start; do not add or remove servers mid-conversation.}
+\end{frame}
+
+\begin{frame}{The context cost of tools: how to reduce it}
+  \begin{itemize}
+    \item Tool \emph{outputs} are often the biggest item in a long session (Class 05).
+    \item Measure: \texttt{count\_tokens} with and without the \texttt{tools} array (Code 7); log
+      the token size of each tool result.
+    \item Reduce:
+      \begin{itemize}\small
+        \item fewer, consolidated tools; shorter but precise descriptions;
+        \item concise default responses, pagination, server-side filtering;
+        \item load tools on demand (tool search / deferred loading in the Claude API; enable
+          only the servers a project needs);
+        \item \textbf{code execution with MCP}: present tools as a code API the agent discovers on
+          a filesystem and calls from a sandbox, so definitions load when needed and intermediate
+          data is filtered in code instead of passing through the context.
+      \end{itemize}
+  \end{itemize}
+  {\footnotesize Source: Anthropic, \emph{Code execution with MCP}; rule file, ``Token
+  economics''.}
+\end{frame}
+
+\begin{frame}{Proposition 4: idempotent tools make retries safe}
+  \begin{proposition}[Safe retries]
+    Let call $x$ of tool $T$ be idempotent: $h_x(h_x(\sigma))=h_x(\sigma)$ for all $\sigma$.
+    Suppose the host cannot tell whether an attempt executed (the reply was lost) and retries,
+    so $h_x$ runs $k\ge1$ times with no other writer in between. Then the final state is
+    $h_x(\sigma)$, the same as one execution.
+  \end{proposition}
+  \textbf{Proof (induction on $k$).}
+  \begin{enumerate}\small
+    \item $k=1$: the state is $h_x(\sigma)$ by definition.
+    \item Step: if after $k$ runs the state is $h_x(\sigma)$, run $k+1$ gives
+      $h_x(h_x(\sigma))=h_x(\sigma)$ by idempotency. $\square$
+  \end{enumerate}
+  \begin{itemize}\small
+    \item Read-only tools are idempotent ($h_x=\mathrm{id}$). \texttt{create\_issue} is not: $k$
+      runs create $k$ issues.
+    \item ``No other writer in between'' matters: idempotency is about repeating \emph{this} call,
+      not about concurrency.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4 in numbers, and how to make a call idempotent}
+  \begin{itemize}\small
+    \item \emph{Hypothetical} rates: each reply is lost with probability $q=0.1$, independently;
+      the host makes up to $R_{\max}=3$ attempts. Attempt $j+1$ happens iff $j$ replies were lost,
+      so expected executions per logical call are
+      \[
+        \textstyle\sum_{j=0}^{R_{\max}-1}q^j=1+0.1+0.01=1.11 .
+      \]
+    \item Non-idempotent \texttt{create\_issue}: about $110$ duplicate issues per 1,000 calls
+      (simulation with $10^5$ calls: $109.8$; scratch \texttt{slide\_numbers.py}).
+    \item Idempotent version: $0$ duplicates, by Proposition~4.
+  \end{itemize}
+  \textbf{Making it idempotent:}
+  \begin{itemize}\small
+    \item an \textbf{idempotency key} argument (\texttt{request\_id}); the server stores it and
+      returns the first result on a repeat;
+    \item set-style operations (\texttt{set\_labels}) instead of deltas (\texttt{add\_label});
+    \item mark it with \texttt{idempotentHint} so the host knows a retry is safe.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% LAYER 3: MCP
+% =====================================================================
+\section{Layer 3: MCP}
 
 \begin{frame}{MCP architecture}
   \centering
@@ -149,170 +718,58 @@ issues_search(query: str,
   \end{itemize}
 \end{frame}
 
-\begin{frame}{MCP primitives and who controls them}
-  \footnotesize
-  \begin{tabular}{p{1.9cm}p{1.6cm}p{3.1cm}p{5.8cm}}
+\begin{frame}{An MCP session over stdio, message by message}
+  \centering
+  \begin{tikzpicture}[x=1cm, y=0.43cm,
+      msg/.style={-{Stealth}, thick},
+      lab/.style={font=\scriptsize, above, inner sep=1pt}]
+    \node[draw=accent, fill=accent!8, rounded corners, font=\footnotesize] at (0,0.2) {host / MCP client};
+    \node[draw=ok, fill=ok!10, rounded corners, font=\footnotesize] at (9,0.2) {server process};
+    \draw[gray, dashed] (0,-0.5) -- (0,-11.6);
+    \draw[gray, dashed] (9,-0.5) -- (9,-11.6);
+    \draw[msg, gray] (0,-1.2) -- node[lab] {spawn \texttt{python server.py}; pipes on stdin/stdout} (9,-1.2);
+    \draw[msg] (0,-2.6) -- node[lab] {\texttt{initialize} (id 1): protocolVersion, capabilities, clientInfo} (9,-2.6);
+    \draw[msg, ok] (9,-3.9) -- node[lab] {result (id 1): protocolVersion, capabilities, serverInfo} (0,-3.9);
+    \draw[msg] (0,-5.2) -- node[lab] {\texttt{notifications/initialized} (no id, no reply)} (9,-5.2);
+    \draw[msg] (0,-6.6) -- node[lab] {\texttt{tools/list} (id 2)} (9,-6.6);
+    \draw[msg, ok] (9,-7.9) -- node[lab] {result: name, description, inputSchema, annotations} (0,-7.9);
+    \draw[msg] (0,-9.3) -- node[lab] {\texttt{tools/call} (id 3): name, arguments} (9,-9.3);
+    \draw[msg, ok] (9,-10.6) -- node[lab] {result: content[ ], isError} (0,-10.6);
+    \draw[msg, warn] (0,-11.6) -- node[lab, text=warn] {close stdin, wait, then kill} (9,-11.6);
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (-0.3,-2.3) -- (-0.3,-5.4)
+      node[midway, left=5pt, font=\scriptsize, align=right] {lifecycle};
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (-0.3,-6.3) -- (-0.3,-8.1)
+      node[midway, left=5pt, font=\scriptsize] {discovery};
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (-0.3,-9.0) -- (-0.3,-10.8)
+      node[midway, left=5pt, font=\scriptsize] {operation};
+  \end{tikzpicture}\\[2pt]
+  {\footnotesize Every request has an id and exactly one reply; notifications have no id. One JSON
+  object per line on stdout --- which is why a stray \texttt{print} breaks the session (Worked
+  example 5). The literal messages: Worked example 3.}
+\end{frame}
+
+\begin{frame}{Tool errors vs protocol errors}
+  \small
+  \begin{tabular}{p{2.6cm}p{4.6cm}p{5.2cm}}
     \toprule
-    Primitive & Offered by & Controlled by & Example \\
+    & Tool error & Protocol error \\
     \midrule
-    Tools & server & the model & \texttt{issues\_search}, \texttt{run\_query} \\
-    Resources & server & the application & file contents, a schema, \texttt{issues://412} \\
-    Prompts & server & the user & a ``triage this issue'' template / slash command \\
-    \midrule
-    Sampling & client & server asks host's LLM & server needs a summary without its own API key \\
-    Roots & client & user / host & which directories the server may touch \\
-    Elicitation & client & server asks the user & ``which environment: staging or prod?'' \\
+    Shape & \texttt{result} with \texttt{isError: true} and content & JSON-RPC \texttt{error}
+      object: \texttt{code}, \texttt{message} \\
+    Who reads it & the \textbf{model} (host forwards it as \texttt{tool\_result}) & the
+      \textbf{client} code \\
+    Examples & bad limit, unknown label, issue not found, upstream 404 & unknown method, malformed
+      JSON, bad request shape \\
+    Codes & --- & $-32700$ parse, $-32600$ invalid request, $-32601$ method not found,
+      $-32602$ invalid params, $-32603$ internal \\
     \bottomrule
   \end{tabular}
   \vspace{0.3cm}
   \begin{itemize}\small
-    \item Discovery is dynamic: \texttt{tools/list}, \texttt{resources/list},
-      \texttt{prompts/list}; servers can notify \texttt{list\_changed}.
-    \item Only \emph{tools} are invoked by the model on its own; resources and prompts are
-      surfaced by the host or user.
+    \item Error codes as defined in \texttt{mcp.types} (SDK 2.3.0), the standard JSON-RPC 2.0 set.
+    \item Rule: anything the model could fix by calling differently is a \emph{tool} error with
+      text that says how.
   \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile]{The wire: lifecycle and a tool call}
-\begin{lstlisting}
---> {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"...",
-     "capabilities":{"elicitation":{}},"clientInfo":{"name":"my-agent","version":"0.1"}}}
-<-- {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"...",
-     "capabilities":{"tools":{"listChanged":true}},"serverInfo":{"name":"issues"}}}
---> {"jsonrpc":"2.0","method":"notifications/initialized"}
---> {"jsonrpc":"2.0","id":2,"method":"tools/list"}
-<-- {"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"issues_search",
-     "description":"Search issues by text...","inputSchema":{"type":"object",...}}]}}
---> {"jsonrpc":"2.0","id":3,"method":"tools/call",
-     "params":{"name":"issues_search","arguments":{"query":"timeout","limit":5}}}
-<-- {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text",
-     "text":"#412 | Client timeout on retry | bug"}],"isError":false}}
-\end{lstlisting}
-  {\small Tool failures are \emph{results} with \texttt{isError: true} (the model sees them);
-  protocol failures are JSON-RPC \texttt{error} objects (the client sees them).}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: an MCP server in Python}
-\begin{lstlisting}[language=Python]
-from typing import Literal
-from mcp.server.mcpserver import MCPServer   # mcp>=2 (was FastMCP in mcp 1.x)
-
-mcp = MCPServer("issues")
-
-@mcp.tool()
-def issues_search(query: str, state: Literal["open", "closed"] = "open",
-                  limit: int = 10) -> str:
-    """Search issues by words in title or body. Returns one line per issue:
-    '#id | title | label | updated'. Use issues_get(id) for the full text."""
-    hits = store.search(query, state)
-    lines = [f"#{i.id} | {i.title} | {i.label} | updated {i.updated:%Y-%m-%d}"
-             for i in hits[:limit]]
-    more = f"\n({len(lines)} of {len(hits)} shown; refine query or raise limit)"
-    return "\n".join(lines) + (more if len(hits) > limit else "")
-
-if __name__ == "__main__":
-    mcp.run()          # stdio; mcp.run(transport="streamable-http") to serve over HTTP
-\end{lstlisting}
-  {\small Official Python SDK (\texttt{mcp} package). The schema is generated from the type hints;
-  the docstring becomes the description the model reads.}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: the same server in C\#}
-\begin{lstlisting}[language={[Sharp]C}]
-using System.ComponentModel;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using ModelContextProtocol.Server;
-var builder = Host.CreateApplicationBuilder(args);
-builder.Services.AddSingleton<IssueStore>();
-builder.Services.AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly();
-await builder.Build().RunAsync();
-
-[McpServerToolType]
-public static class IssueTools
-{
-    [McpServerTool, Description("Search issues by words in title or body. One line per issue.")]
-    public static string IssuesSearch(IssueStore store,
-        [Description("words to match")] string query, int limit = 10)
-        => store.SearchAsLines(query, limit);
-}
-\end{lstlisting}
-  {\footnotesize Official C\# SDK (\texttt{ModelContextProtocol} NuGet). Over stdio, log to stderr:
-  stdout carries only protocol messages.}
-\end{frame}
-
-\begin{frame}[fragile]{Running servers in Claude Code (1/3): add and scope}
-\begin{lstlisting}[language=bash]
-# local server over stdio: Claude Code starts the process, speaks JSON-RPC on stdin/stdout
-claude mcp add issues -e ISSUES_TOKEN=$ISSUES_TOKEN -- python server.py
-# remote server over Streamable HTTP (static header, or run OAuth later with /mcp)
-claude mcp add --transport http tracker https://tracker.example.com/mcp \
-    --header "Authorization: Bearer $TRACKER_TOKEN"
-# share with the team: --scope project writes .mcp.json at the repo root
-claude mcp add --scope project issues -- python tools/issues_server.py
-\end{lstlisting}
-  \footnotesize
-  \begin{tabular}{p{1.6cm}p{4.2cm}p{6.6cm}}
-    \toprule
-    Scope (\texttt{-s}) & Who / where & Use for \\
-    \midrule
-    \texttt{local} & default: you, this project & experiments, servers with personal credentials \\
-    \texttt{project} & everyone, \texttt{.mcp.json} (committed) & servers the repo needs; each user approves on first use \\
-    \texttt{user} & you, every project & personal tools (docs search, notes) \\
-    \bottomrule
-  \end{tabular}\\[3pt]
-  Secrets go in environment variables, never in \texttt{.mcp.json}. Flags as printed by
-  \texttt{claude mcp add -{}-help} (Dec 2026); re-check on your version.
-\end{frame}
-
-\begin{frame}[fragile]{Running servers in Claude Code (2/3): inspect and debug}
-\begin{lstlisting}[language=bash]
-claude mcp list                 # all configured servers, with a health check
-claude mcp get issues           # one server: command/URL, scope, status
-claude mcp remove issues        # -s <scope> to remove from a specific scope
-claude mcp reset-project-choices    # re-ask approval for .mcp.json servers
-# inside a session:  /mcp   -> status, tools, OAuth login for HTTP servers
-
-# develop the server without any model in the loop
-npx @modelcontextprotocol/inspector python server.py
-mcp dev server.py               # same, via the Python SDK CLI (pip install "mcp[cli]")
-\end{lstlisting}
-  \begin{itemize}\small
-    \item Debug order: Inspector first (does \texttt{tools/list} show the tool? does a hand call
-      return what you expect?), then the agent.
-    \item Works in the Inspector, hangs in the agent? Look for \texttt{print} to stdout in a
-      stdio server.
-  \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile]{Running servers in Claude Code (3/3): per-run configs}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-\begin{lstlisting}
-// ci-mcp.json
-{ "mcpServers": {
-    "db": { "command": "python",
-            "args": ["tools/db_server.py"],
-            "env": { "DB_URL": "${DB_URL}" } }
-} }
-\end{lstlisting}
-\begin{lstlisting}[language=bash]
-claude -p "Add the missing index; run tests" \
-  --mcp-config ci-mcp.json \
-  --strict-mcp-config \
-  --allowedTools "Read,Edit,mcp__db"
-\end{lstlisting}
-    \column{0.5\textwidth}
-    \begin{itemize}\small
-      \item \texttt{-{}-mcp-config} loads servers from JSON files or strings for this run.
-      \item \texttt{-{}-strict-mcp-config} ignores every other MCP configuration (user, project,
-        local).
-      \item Use it for headless and CI runs, and to give each parallel agent or worktree its own
-        small toolset (Class 06).
-      \item \textbf{Pick few:} each connected server's tool definitions are standing context on
-        every turn. Connect what the task needs; disable the rest per project.
-    \end{itemize}
-  \end{columns}
 \end{frame}
 
 \begin{frame}{Transports and authorization}
@@ -343,43 +800,57 @@ claude -p "Add the missing index; run tests" \
   \end{columns}
 \end{frame}
 
-\begin{frame}{The context cost of tools}
-  \begin{itemize}
-    \item Every tool definition (name, description, schema) is sent on \emph{every} request.
-      Ten servers $\times$ fifteen tools is a large, fixed tax before the task starts.
-    \item Tool \emph{outputs} are often the biggest item in a long session (Class 05).
-    \item Measure: \texttt{count\_tokens} with and without the \texttt{tools} array; log the
-      token size of each tool result.
-    \item Reduce:
-      \begin{itemize}\small
-        \item fewer, consolidated tools; shorter but precise descriptions;
-        \item concise default responses, pagination, server-side filtering;
-        \item load tools on demand (tool search / deferred loading in the Claude API; enable
-          only the servers a project needs);
-        \item \textbf{code execution with MCP}: present tools as a code API the agent calls from a
-          sandbox, so intermediate data is filtered in code instead of passing through the
-          context (Anthropic engineering post).
-      \end{itemize}
+\begin{frame}{Trust boundaries}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        align=center, minimum height=0.8cm, minimum width=2.2cm},
+      u/.style={draw=warn, thick, rounded corners, fill=warn!8, font=\scriptsize, align=center,
+        minimum height=0.8cm, minimum width=2.4cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[b, fill=ok!10, draw=ok] (user) at (0,0) {user};
+    \node[b] (model) at (3.2,0.8) {model\\(context window)};
+    \node[b] (gate) at (3.2,-0.8) {harness:\\permission gate};
+    \node[b] (srv) at (7.3,0) {MCP server\\(your privileges)};
+    \node[u] (ext) at (11.2,0) {upstream API,\\web pages, issues,\\repo files};
+    \draw[dashed, accent, thick] (1.7,-1.55) rectangle (4.7,1.55);
+    \node[font=\scriptsize, text=accent] at (3.2,1.8) {host};
+    \draw[arr] (user) -- (model);
+    \draw[arr] (model) -- node[right, font=\tiny] {calls} (gate);
+    \draw[arr] (gate) -- node[pos=0.5, above, sloped, font=\tiny] {\texttt{tools/call}} (srv.south west);
+    \draw[arr] (srv) -- (ext);
+    \draw[arr, warn] (ext.north) to[bend right=25] node[above, font=\tiny, text=warn]
+      {text an attacker may control} (srv.north);
+    \draw[arr, warn] (srv.north west) -- (model.east);
+    \node[font=\tiny, text=warn, align=center] at (5.9,1.35) {definitions\\+ results};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Red arrows carry \textbf{text into the model}: tool descriptions (from the server
+      author) and tool results (from whatever the server read).
+    \item Black arrows carry \textbf{actions out}: every one passes the host's gate. That gate is
+      the only control the model cannot talk its way past.
   \end{itemize}
 \end{frame}
 
-\begin{frame}{MCP server, CLI or skill?}
-  \footnotesize
-  \begin{tabular}{p{2.0cm}p{5.3cm}p{5.3cm}}
-    \toprule
-    Option & Choose when & Cost / risk \\
-    \midrule
-    CLI via bash & a good CLI exists (\texttt{git}, \texttt{gh}, \texttt{dotnet}); the model
-      knows it from training & zero integration; output may be verbose; needs a shell \\
-    MCP server & auth, remote services, structured results, several hosts must share it &
-      definitions in every request; a server to run and secure \\
-    Skill & the gap is \emph{know-how} (a procedure, conventions, scripts), not access &
-      only name and description loaded up front; body on demand (Class 05) \\
-    \bottomrule
-  \end{tabular}
-  \vspace{0.3cm}
-  {\small CS146S Fall 2026 weeks 3--4 debate this directly (``I Still Prefer MCP Over Skills'').
-  Rule of thumb: access $\Rightarrow$ MCP or CLI; procedure $\Rightarrow$ skill.}
+\begin{frame}{Proposition 5: tool output is untrusted input}
+  \begin{proposition}[Injection surface]
+    Assume (H1) a tool result $o_t$ contains text that a third party can choose, (H2) $o_t$ is
+    appended to the context (Class 03: $C_{t+1}=C_t\Vert a_t\Vert o_t$), and (H3) the model's
+    next action is drawn from $\pi(\cdot\mid C_{t+1})$ with no channel that marks tokens as
+    ``data, not instructions''. Then the third party can influence $a_{t+1}$, and only controls
+    outside $\pi$ (permissions, least privilege, approval) bound what $a_{t+1}$ can do.
+  \end{proposition}
+  \textbf{Argument.}
+  \begin{enumerate}\small
+    \item By (H2) the chosen text is part of $C_{t+1}$; by (H3) $a_{t+1}$ is a function of all of
+      $C_{t+1}$, including that text.
+    \item (H3) gives no mechanism that separates the chosen text from instructions, so no
+      property of $\pi$ alone excludes its influence.
+    \item The host's gate acts on $a_{t+1}$ \emph{after} it is emitted and does not depend on
+      $C_{t+1}$, so it holds whatever the text said. $\square$
+  \end{enumerate}
+  {\footnotesize Tool \emph{descriptions} too (``tool poisoning''). Defences: Class 10.}
 \end{frame}
 
 \begin{frame}{Design patterns: tools are adapters}
@@ -397,29 +868,799 @@ claude -p "Add the missing index; run tests" \
   inherit its known trade-offs.}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+\begin{frame}{MCP server, CLI or skill?}
+  \footnotesize
+  \begin{tabular}{p{2.0cm}p{5.3cm}p{5.3cm}}
+    \toprule
+    Option & Choose when & Cost / risk \\
+    \midrule
+    CLI via bash & a good CLI exists (\texttt{git}, \texttt{gh}, \texttt{dotnet}); the model
+      knows it from training & zero standing context; output may be verbose; needs a shell \\
+    MCP server & auth, remote services, structured results, several hosts must share it,
+      credentials the agent must not see & definitions in every request; a server to run and
+      secure \\
+    Skill & the gap is \emph{know-how} (a procedure, conventions, scripts), not access &
+      only name and description loaded up front; body on demand (Class 05) \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  {\small CS146S Fall 2026 weeks 3--4 debate this directly (``I Still Prefer MCP Over Skills'').
+  Rule of thumb: access $\Rightarrow$ MCP or CLI; procedure $\Rightarrow$ skill.}
+\end{frame}
+
+% =====================================================================
+% RUNNING SERVERS
+% =====================================================================
+\section{Running servers in Claude Code}
+
+\begin{frame}[fragile]{Running servers in Claude Code (1/3): add and scope}
+\begin{lstlisting}[language=bash]
+# local server over stdio: Claude Code starts the process, speaks JSON-RPC on stdin/stdout
+claude mcp add issues -e ISSUES_TOKEN=$ISSUES_TOKEN -- python server.py
+# remote server over Streamable HTTP (static header, or run OAuth later with /mcp)
+claude mcp add --transport http tracker https://tracker.example.com/mcp \
+    --header "Authorization: Bearer $TRACKER_TOKEN"
+# share with the team: --scope project writes .mcp.json at the repo root
+claude mcp add --scope project issues -- python tools/issues_server.py
+# the C# server (Code 6): run the built assembly
+claude mcp add issues-cs -- dotnet tools/IssuesServer/bin/Release/net10.0/IssuesServer.dll
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Everything after \texttt{-{}-} is the server's own command line; options before it
+      belong to \texttt{claude mcp add}.
+    \item \texttt{-e KEY=value} sets the server's environment: the host does not pass your shell's
+      variables on its own.
+    \item Secrets go in environment variables, never in \texttt{.mcp.json}; check the file after
+      a \texttt{project}-scope add.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Running servers in Claude Code (2/3): inspect and debug}
+\begin{lstlisting}[language=bash]
+claude mcp list                 # all configured servers, with a health check
+claude mcp get issues           # one server: command/URL, scope, status
+claude mcp remove issues        # -s <scope> to remove from a specific scope
+claude mcp reset-project-choices    # re-ask approval for .mcp.json servers
+# inside a session:  /mcp   -> status, tools, OAuth login for HTTP servers
+
+# develop the server without any model in the loop
+npx @modelcontextprotocol/inspector python server.py
+mcp dev server.py               # same, via the Python SDK CLI (pip install "mcp[cli]")
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Debug order: a client test (Code 5) or the Inspector first (does \texttt{tools/list}
+      show the tool? does a hand call return what you expect?), then the agent.
+    \item Works in the Inspector, hangs in the agent? Look for \texttt{print} to stdout, a
+      relative path that depends on the working directory, a missing \texttt{-e} variable.
+    \item Unapproved \texttt{.mcp.json} servers show as pending approval and are not connected.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Running servers in Claude Code (3/3): per-run configs}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}
+// ci-mcp.json
+{ "mcpServers": {
+    "db": { "command": "python",
+            "args": ["tools/db_server.py"],
+            "env": { "DB_URL": "${DB_URL}" } }
+} }
+\end{lstlisting}
+\begin{lstlisting}[language=bash]
+claude -p "Add the missing index; run tests" \
+  --mcp-config ci-mcp.json \
+  --strict-mcp-config \
+  --allowedTools "Read,Edit,mcp__db"
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \begin{itemize}\small
+      \item \texttt{-{}-mcp-config} loads servers from JSON files or strings for this run.
+      \item \texttt{-{}-strict-mcp-config} ignores every other MCP configuration (user, project,
+        local).
+      \item Use it for headless and CI runs, and to give each parallel agent or worktree its own
+        small toolset (Class 06).
+      \item \textbf{Pick few:} by Proposition~3, each connected server's definitions are paid on
+        every turn. Connect what the task needs; disable the rest per project.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% 5. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L04 Q3): REST API to toolset --- problem}
+  \textbf{Source:} list L04, Question 3 (original exercise on toolset design).
+  \vspace{0.1cm}
+
+  {\small An issue tracker's REST API was wrapped one tool per endpoint: \texttt{GET /users},
+  \texttt{GET /users/\{id\}}, \texttt{GET /projects}, \texttt{GET /issues}, \texttt{GET
+  /issues/\{id\}}, \texttt{POST /issues}, \texttt{PATCH /issues/\{id\}}, \texttt{POST
+  /issues/\{id\}/comments}, \texttt{GET /labels}. The agent's tasks are: find issues on a topic,
+  file a bug (avoiding duplicates), and update or comment on an issue.}
+  \begin{enumerate}[(a)]\small
+    \item Why is this toolset poor?
+    \item Propose a toolset of at most four tools.
+    \item Write the JSON Schema of the search tool.
+  \end{enumerate}
+  \textbf{Method:} list the tasks; for each, count the calls the endpoint toolset needs; design
+  one tool per task with names, people and numbers instead of ids; then fix the search contract
+  (Def.~1) and push its constraints into the schema (Prop.~1).
+\end{frame}
+
+\begin{frame}{Worked example 1: steps (a) and (b)}
+  \textbf{(a) Why it is poor.}
+  \begin{itemize}\small
+    \item Nine definitions on every turn (Prop.~3).
+    \item One task needs a chain: \texttt{GET /users} to turn ``alice'' into an id, then
+      \texttt{GET /issues} with that id; each link is a chance to fail and a full model call
+      (Class 03, Prop.~1).
+    \item Outputs are raw payloads full of opaque ids; names do not match the tasks.
+  \end{itemize}
+  \textbf{(b) Four task-shaped tools.}
+  \begin{itemize}\small
+    \item \texttt{tracker\_search\_issues(query, state, limit, cursor, response\_format)}
+    \item \texttt{tracker\_get\_issue(number, include\_comments)}
+    \item \texttt{tracker\_create\_issue(title, body, labels, assignee)} --- resolves names to ids
+      itself and reports likely duplicates
+    \item \texttt{tracker\_update\_issue(number, state?, labels?, assignee?, comment?)}
+  \end{itemize}
+  {\small Namespaced; take people's names and issue numbers, not UUIDs; return readable text.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 1: (c) the schema, and interpretation}
+\begin{lstlisting}
+{"name": "tracker_search_issues",
+ "description": "Search issues whose title contains `query`. Use before filing a new issue
+   (to avoid duplicates) or to list work on a topic. Returns one line per issue and a footer
+   with the total and a cursor for the next page.",
+ "input_schema": {"type": "object",
+  "properties": {
+   "query": {"type": "string", "description": "Words from the title, e.g. \"login timeout\""},
+   "state": {"type": "string", "enum": ["open", "closed", "all"], "default": "open"},
+   "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10},
+   "cursor": {"type": "string", "description": "Value printed at the end of the previous page"},
+   "response_format": {"type": "string", "enum": ["concise", "detailed"], "default": "concise"}},
+  "required": ["query"]}}
+\end{lstlisting}
+  \begin{itemize}\small
+    \item \textbf{Interpretation.} The description says \emph{when} to use the tool (before
+      filing) and what comes back; the enums and bounds move checks into $V(S)$.
+    \item What the schema cannot say --- ``the cursor came from a previous page'' --- the
+      implementation checks and explains (list L04, Q9).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 2 (L04 Q5): the standing cost --- problem}
+  \textbf{Source:} list L04, Question 5 (original exercise; numbers reproduced by
+  \texttt{Listas/check/L04-check.py}).
+  \vspace{0.1cm}
+
+  {\small Five MCP servers are connected: GitHub (40 tools, about 350 tokens per definition), a
+  database (8, 250), browser automation (25, 300), docs search (3, 200), an issue tracker (30,
+  320). Hypothetical prices in USD per million tokens: input 3, cache write 3.75, cache read
+  0.30. A session has 50 turns and a 200,000-token window.}
+  \begin{enumerate}[(a)]\small
+    \item Tokens of tool definitions per turn, share of the window, and token-turns per session.
+    \item Cost of the definitions over the session without caching and with prefix caching.
+    \item The task needs only the tracker (as 6 task-shaped tools of about 400 tokens) and docs
+      search: cost without caching and saving in tokens.
+    \item A server is added at turn 26: what happens to the cache and the cost?
+    \item How does presenting tools as code APIs change the picture?
+  \end{enumerate}
+  \textbf{Method:} Proposition~3 and its corollary.
+\end{frame}
+
+\begin{frame}{Worked example 2: steps (a) and (b)}
+  \textbf{(a)} Definitions per turn:
+  \begin{align*}
+    D&=40\cdot350+8\cdot250+25\cdot300+3\cdot200+30\cdot320\\
+     &=14{,}000+2{,}000+7{,}500+600+9{,}600=33{,}700 .
+  \end{align*}
+  Share of the window: $33{,}700/200{,}000=16.85\%$ before any message. Token-turns:
+  $N D=50\cdot33{,}700=1{,}685{,}000$.
+  \vspace{0.2cm}
+
+  \textbf{(b)} Without caching: $1{,}685{,}000\cdot3/10^6=$ USD 5.055.\\
+  With caching: one write and 49 reads,
+  \[
+    33{,}700\cdot\tfrac{3.75}{10^6}+49\cdot33{,}700\cdot\tfrac{0.30}{10^6}
+    =0.126375+0.49539=\text{USD }0.621765 .
+  \]
+  {\small Caching cuts the price of the standing cost by about 88\%, but not its presence in the
+  window: the 16.85\% is still occupied on every turn.}
+\end{frame}
+
+\begin{frame}{Worked example 2: (c)--(e), answer and interpretation}
+  \begin{itemize}\small
+    \item \textbf{(c)} $6\cdot400+600=3{,}000$ tokens per turn; $3{,}000\cdot50\cdot3/10^6=$ USD
+      0.45 even without caching; $91.1\%$ fewer definition tokens, and less confusion between
+      near-duplicate tools.
+    \item \textbf{(d)} Definitions sit at the start of the prefix, so the change invalidates the
+      cache from that point: a second write. $2\cdot0.126375+48\cdot33{,}700\cdot0.30/10^6=$ USD
+      0.73803 (plus the new server's own tokens).
+    \item \textbf{(e)} With code execution the agent sees a file tree of tool modules, reads a
+      definition only when needed and calls tools from code; large intermediate results stay in
+      the execution environment. Standing cost drops to roughly the size of the listing.
+  \end{itemize}
+  \textbf{Interpretation.} The cheapest token is the definition you did not load. Choosing the
+  servers per task (c) beats caching (b) on both price and window share, and a mid-session change
+  (d) throws part of the caching gain away.
+\end{frame}
+
+\begin{frame}{Worked example 3 (L04 Q6): MCP on the wire --- problem}
+  \textbf{Source:} list L04, Question 6 (original exercise; messages run by
+  \texttt{Listas/check/L04/stdio\_probe.py} with \texttt{mcp} 2.3.0).
+  \vspace{0.1cm}
+  \begin{enumerate}[(a)]\small
+    \item Write the JSON-RPC messages a client sends to start a session with a stdio server and
+      call its tool \texttt{issues\_search} with \texttt{\{"query": "login", "limit": 500\}}.
+    \item Which of the three server primitives is controlled by the model, which by the
+      application, which by the user?
+    \item Compare the two standard transports on deployment and security.
+  \end{enumerate}
+  \textbf{Method:} follow the lifecycle of Definition~7 (initialize, initialized, operation);
+  the primitives table of Definition~6; the transports of Definition~7 and the trust boundaries.
+  Then send the messages to a real server and compare.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3: (a) messages and what came back}
+\begin{lstlisting}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+  "capabilities":{},"clientInfo":{"name":"probe","version":"0.1"}}}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issues_search",
+  "arguments":{"query":"login","limit":500}}}
+\end{lstlisting}
+  \textbf{Observed} (list L04, Q6, checked solution):
+  \begin{itemize}\small
+    \item \texttt{initialize} returned version \texttt{2025-06-18}, server name \texttt{issues},
+      capabilities \texttt{prompts}, \texttt{resources}, \texttt{tools};
+    \item \texttt{tools/list} returned \texttt{["issues\_search"]};
+    \item the call returned a normal result with text \texttt{Error: limit must be 1-50; got 500.
+      Use cursor to page instead of a larger limit.}
+    \item The notification had no \texttt{id} and got no reply.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 3: (b), (c), answer and interpretation}
+  \begin{itemize}\small
+    \item \textbf{(b)} Tools: model-controlled (the model decides to call them). Resources:
+      application-controlled (the host decides what data, addressed by URI, to attach).
+      Prompts: user-controlled (templates the user invokes, e.g.\ as slash commands).
+    \item \textbf{(c)} \emph{stdio}: the host starts the server as a local subprocess; no network
+      exposure, but the server runs with the user's privileges and sees whatever environment it is
+      given. \emph{Streamable HTTP}: a remote service shared by many clients; it needs
+      authorization (OAuth 2.1 in the spec), TLS, least-privilege tokens and rate limits.
+  \end{itemize}
+  \textbf{Interpretation.}
+  \begin{itemize}\small
+    \item A bad argument is the \emph{tool's} business: it came back as a result the model can
+      read, not as a JSON-RPC error that only the client would see.
+    \item ``Local'' does not mean ``safe'': stdio trades a network surface for full local
+      privileges.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 4 (Biswas ch.~5, Q4; L04 Q2): tool selection}
+  \textbf{Source:} Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~5
+  ``Enabling Tool Use and Planning in Agents'', Questions, Question 4, printed p.~135 [PDF
+  p.~160]; the book prints an answer. Reproduced as list L04, Question 2.
+  \vspace{0.1cm}
+
+  {\small ``What role does reasoning play in tool selection for LLM agents, and what are its
+  limitations?''}
+  \vspace{0.1cm}
+
+  \textbf{Book's answer (p.~135):} {\small ``Reasoning in LLM agents is largely handled by the
+  model's built-in capabilities to understand context and make decisions. While this makes tool
+  selection more natural, not all models are equally capable. Limitations include potential
+  inconsistencies in tool selection, difficulties with complex tool combinations, and challenges
+  in error recovery when tools fail.''}
+  \vspace{0.1cm}
+
+  \textbf{Method:} split selection into its two decisions (which tool, which arguments), then
+  ask what each depends on in Definition~1.
+\end{frame}
+
+\begin{frame}{Worked example 4: steps, answer and interpretation}
+  \begin{enumerate}\small
+    \item \textbf{Role.} Selection is two decisions made from text: \emph{which tool} (match the
+      sub-goal to names and descriptions) and \emph{which arguments} (fill $S$ from the context).
+      Reasoning between calls updates both from observations (ReAct, Class 03).
+    \item \textbf{Limits} (list L04, Q2): only as good as the descriptions (\texttt{get\_data}
+      vs \texttt{fetch\_info}); accuracy drops as the toolset grows; arguments can be invented
+      (an id never seen); multi-tool compositions compound errors; recovery depends on the error
+      text.
+    \item \textbf{Mitigations, all on the tool side:} few task-shaped namespaced tools, examples in
+      descriptions, validation with actionable errors, and \emph{measuring} selection on a task
+      set.
+  \end{enumerate}
+  \textbf{Answer.} Agrees with the book and adds the mitigations.
+  \textbf{Interpretation:} every limitation maps to a part of $T=(n,d,S,\mathrm{Eff},R)$ you
+  control: $n,d$ (confusion), the number of tools ($D$), $S$ (invented arguments), $R$
+  (recovery).
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 5 (L04 Q8): a stdio server that hangs --- problem}
+  \textbf{Source:} list L04, Question 8 (original exercise; behaviour observed by
+  \texttt{Listas/check/L04/stdio\_probe.py}). The server works when its function is called from a
+  test, and the Inspector lists its tool, but in Claude Code the session reports the server as
+  failed or the first call never returns.
+\begin{lstlisting}[language=Python]
+from mcp.server.mcpserver import MCPServer
+from issues_tool import issues_search
+print("issues server starting, store has", 120, "issues")
+mcp = MCPServer("issues")
+@mcp.tool()
+def search(query: str) -> str:
+    print(f"debug: search({query!r})")
+    return issues_search(query)
+mcp.run()
+\end{lstlisting}
+  {\small (a) Find the bug and explain the mechanism. (b) Fix it. (c) Name two other checks
+  before blaming the host. \textbf{Method:} what is stdout on the stdio transport?}
+\end{frame}
+
+\begin{frame}{Worked example 5: mechanism, fix, interpretation}
+  \begin{itemize}\small
+    \item \textbf{(a)} With stdio, stdout \emph{is} the JSON-RPC channel: every line must be a
+      message. Both \texttt{print} calls write plain text there; the client fails the parse or
+      waits for a reply now out of step. Observed (\texttt{mcp} 2.3.0, Windows): a print before
+      \texttt{run()} put \texttt{debug: starting} on the wire; a print inside a tool put
+      \texttt{debug: in tool} on the wire.
+    \item \textbf{(b)} Log to stderr: \texttt{logging.basicConfig(stream=sys.stderr)} or
+      \texttt{print(..., file=sys.stderr)}.
+    \item \textbf{(c)} The command and working directory the host uses (relative imports such as
+      \texttt{issues\_tool} fail elsewhere); the environment (\texttt{-e KEY=...}); \texttt{claude
+      mcp list} and \texttt{/mcp}; the SDK major version (\texttt{FastMCP} in 1.x is
+      \texttt{MCPServer} in 2.x).
+  \end{itemize}
+  \textbf{Same bug in C\#} (scratch \texttt{cs\_stdout\_probe.py}, \texttt{ModelContextProtocol}
+  2.4.1): with the host's default console logger, 10 non-JSON log lines reached stdout before the
+  \texttt{initialize} reply. Routing logs to stderr (Code 6) removed them.
+  \keyidea{On stdio, stdout belongs to the protocol. Everything else goes to stderr.}
+\end{frame}
+
+% =====================================================================
+% 6. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: a strict tool with the Anthropic SDK (Python)}
+\begin{lstlisting}[language=Python]
+import os, anthropic
+client = anthropic.Anthropic()
+MODEL = os.environ["MODEL"]                       # never hard-code the model id
+
+SEARCH = {"name": "tracker_search_issues", "strict": True,
+  "description": "Search issues whose title contains `query`. Use before filing "
+                 "a new issue. Returns one line per issue and a footer.",
+  "input_schema": {"type": "object", "additionalProperties": False,
+    "properties": {"query": {"type": "string", "description": "title words"},
+                   "state": {"type": "string", "enum": ["open", "closed", "all"]}},
+    "required": ["query", "state"]}}
+
+r = client.messages.create(model=MODEL, max_tokens=1024, tools=[SEARCH],
+    tool_choice={"type": "auto"},                 # forced any/tool: 400 on current models
+    messages=[{"role": "user", "content": "Find open login bugs. Use the search tool."}])
+\end{lstlisting}
+  {\small \textbf{Verify:} \texttt{r.stop\_reason == "tool\_use"} and the block's \texttt{input}
+  validates against \texttt{input\_schema}. Here the schema itself was checked with
+  \texttt{jsonschema} on six inputs (Prop.~1 table); the API call needs a key and was not run.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2: the host bridge between Claude and an MCP server}
+\begin{lstlisting}[language=Python]
+async def mcp_tools(s):                        # MCP tools/list -> Claude `tools` array
+    return [{"name": t.name, "description": t.description or "",
+             "input_schema": t.input_schema} for t in (await s.list_tools()).tools]
+
+async def run_calls(s, content):               # tool_use blocks -> ONE user message
+    results = []
+    for b in content:
+        if b.type != "tool_use":
+            continue
+        r = await s.call_tool(b.name, b.input)
+        text = "\n".join(c.text for c in r.content if c.type == "text")
+        results.append({"type": "tool_result", "tool_use_id": b.id,
+                        "content": text, "is_error": bool(r.is_error)})
+    return {"role": "user", "content": results}
+\end{lstlisting}
+  {\small \texttt{s} is a \texttt{ClientSession} (Code 5). \textbf{Verified} (scratch
+  \texttt{bridge\_test.py}, \texttt{mcp} 2.3.0): two fake \texttt{tool\_use} blocks against the
+  Code 3 server gave two results with ids in order, \texttt{is\_error} false for
+  \texttt{limit=1} and true for \texttt{limit=99}. Insert the permission check of Class 03 before
+  \texttt{call\_tool}.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 3: an MCP server in Python (\texttt{mcp} 2.x)}
+\begin{lstlisting}[language=Python]
+from typing import Literal
+from mcp.server.mcpserver import MCPServer          # mcp>=2 (was FastMCP in mcp 1.x)
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+from store import STORE               # in-memory fake tracker (scratch file)
+
+mcp = MCPServer("issues")
+
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True))
+def issues_search(query: str, state: Literal["open", "closed"] = "open",
+                  limit: int = 10) -> str:
+    """Search issues by words in the title. Returns one line per issue,
+    '#number [state] title', then a footer. Use issues_get for the full text."""
+    if not 1 <= limit <= 50:
+        raise ToolError(f"limit must be 1-50; got {limit}. Narrow the query instead.")
+    hits = STORE.search(query, state)
+    lines = [f"#{i.number} [{i.state}] {i.title}" for i in hits[:limit]]
+    return "\n".join(lines + [f"({len(lines)} of {len(hits)} shown)"])
+\end{lstlisting}
+  {\small The schema comes from the type hints (\texttt{Literal} $\to$ \texttt{enum}), the
+  description from the docstring. Observed: \texttt{required: ["query"]}, \texttt{state} enum
+  \texttt{open, closed}, \texttt{limit} default 10.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4: resources and prompts on the same server}
+\begin{lstlisting}[language=Python]
+@mcp.resource("issues://{number}")
+def issue_text(number: int) -> str:
+    """Full text of one issue, attached by the host as context."""
+    i = STORE.get(int(number))
+    return f"#{i.number} {i.title}\n{i.body}" if i else f"No issue #{number}."
+
+@mcp.prompt()
+def triage(number: int) -> str:
+    """Slash-command template: triage one issue."""
+    return f"Read issues://{number}. Classify it (bug/perf/docs), find duplicates "\
+           f"with issues_search, and propose a label and an owner."
+
+if __name__ == "__main__":
+    mcp.run()          # stdio by default; transport="streamable-http" serves over HTTP
+\end{lstlisting}
+  {\small \textbf{Observed} (scratch \texttt{client\_test.py}): \texttt{resources/templates/list}
+  $\to$ \texttt{issues://\{number\}}; reading \texttt{issues://7} $\to$ \texttt{\#7 Login fails on
+  build 7 ...}; \texttt{prompts/get triage} with \texttt{number=7} $\to$ the filled template. The
+  host decides when to attach the resource; the user invokes the prompt.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5: a client test over stdio}
+\begin{lstlisting}[language=Python]
+import asyncio, sys
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main(cmd: list[str]) -> None:
+    params = StdioServerParameters(command=cmd[0], args=cmd[1:])
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as s:
+            await s.initialize()                            # capability negotiation
+            names = [t.name for t in (await s.list_tools()).tools]
+            assert names == ["issues_search"], names
+            ok = await s.call_tool("issues_search", {"query": "login", "limit": 2})
+            assert not ok.is_error and ok.content[0].text.startswith("#7")
+            bad = await s.call_tool("issues_search", {"query": "login", "limit": 500})
+            assert "limit must be 1-50" in bad.content[0].text
+            print("client: all assertions passed")
+
+asyncio.run(main(sys.argv[1:]))   # e.g. python server.py, or IssuesServer.exe
+\end{lstlisting}
+  {\small \textbf{Ran} with \texttt{python -I} against the Code 3--4 server and the Code 6 C\#
+  executable: both printed \texttt{client: all assertions passed}.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 6: the same server in C\# (1/2): the host}
+\begin{lstlisting}[language={[Sharp]C}]
+using System.ComponentModel;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Server;
+
+var builder = Host.CreateApplicationBuilder(args);
+// stdout carries the protocol: send every log line to stderr
+builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
+builder.Services.AddSingleton<IssueStore>();
+builder.Services.AddMcpServer().WithStdioServerTransport().WithToolsFromAssembly();
+await builder.Build().RunAsync();
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Official C\# SDK (\texttt{ModelContextProtocol} NuGet, 2.4.1 here) on the .NET generic
+      host; \texttt{WithToolsFromAssembly} finds classes marked \texttt{[McpServerToolType]}.
+    \item Without the \texttt{AddConsole} line, the default logger wrote 10 lines to stdout
+      before the first reply (Worked example 5).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 6: the same server in C\# (2/2): the tool}
+\begin{lstlisting}[language={[Sharp]C}]
+[McpServerToolType]
+public static class IssueTools
+{
+    [McpServerTool(Name = "issues_search", ReadOnly = true, Idempotent = true),
+     Description("Search issues by words in the title. One line per issue.")]
+    public static string IssuesSearch(IssueStore store,
+        [Description("words to match, e.g. \"login\"")] string query, int limit = 10)
+        => limit is < 1 or > 50
+            ? $"Error: limit must be 1-50; got {limit}. Use a narrower query instead."
+            : store.SearchAsLines(query, limit);
+}
+\end{lstlisting}
+  \begin{itemize}\small
+    \item \texttt{IssueStore} is injected by the host (not part of the schema); the generated
+      schema had \texttt{query} (with its description) and \texttt{limit} (default 10), required
+      \texttt{["query"]}, annotations \texttt{readOnlyHint}, \texttt{idempotentHint}.
+    \item Built with \texttt{dotnet build} (.NET 10) and run under the Code 5 client. The returned
+      error string arrives with \texttt{isError: false}: readable, but not flagged.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 7: measure the standing cost $D$ and the output size}
+\begin{lstlisting}[language=Python]
+MSG = [{"role": "user", "content": "hi"}]
+
+def definition_tokens(tools: list[dict]) -> int:
+    """D for a toolset: count with the tools minus count without them."""
+    with_t = client.messages.count_tokens(model=MODEL, tools=tools, messages=MSG)
+    without = client.messages.count_tokens(model=MODEL, messages=MSG)
+    return with_t.input_tokens - without.input_tokens
+
+async def server_definition_tokens(session) -> int:   # D of one connected MCP server
+    return definition_tokens(await mcp_tools(session))    # mcp_tools from Code 2
+
+def output_tokens(text: str) -> int:                 # size of one tool result
+    return client.messages.count_tokens(model=MODEL,
+        messages=[{"role": "user", "content": text}]).input_tokens
+\end{lstlisting}
+  {\small Pattern from the rule file (``Code patterns''); not run here (needs an API key).
+  \textbf{Verify:} the same toolset counted twice gives the same $D$; adding one tool raises it;
+  never estimate with another vendor's tokenizer. Lab 04 tasks 4 and 6 use exactly this.}
+\end{frame}
+
+% =====================================================================
+% 7. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
+
+\begin{frame}{What to measure about a toolset}
+  \small
+  \begin{tabular}{p{3.3cm}p{5.0cm}p{4.2cm}}
+    \toprule
+    Quantity & Definition (per task set) & Instrument \\
+    \midrule
+    Selection accuracy & tasks whose calls name the expected tool / tasks & transcript + expected
+      tool per task \\
+    Argument validity & calls with $x\in V(S)$ / calls; and $x\in A_T$ & schema validator; tool
+      errors \\
+    Task success $\hat p$ & tasks whose pass check holds / tasks & a check without judgment
+      (value, file, count) \\
+    Error and recovery rate & \texttt{is\_error} results / calls; next call fixes it & transcript \\
+    Definition tokens $D$ & count with minus without \texttt{tools} & \texttt{count\_tokens} (Code 7) \\
+    Output tokens & tokens of every tool result & \texttt{count\_tokens}, logged per call \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item ``Works when I call it'' measures none of these: the model must also \emph{select} and
+      \emph{use} the tool (rule file, common pitfalls).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{A tool evaluation, designed like an experiment}
+  \begin{itemize}\small
+    \item \textbf{Task set:} fixed, realistic, multi-step (Lab 04: 10 tasks in \texttt{tasks.md}),
+      each with a pass check you can apply without judgment.
+    \item \textbf{Treatment:} the toolset (baseline vs redesign). Hold fixed: tasks, model id,
+      host version, prompt, other servers (\texttt{-{}-strict-mcp-config}).
+    \item \textbf{Units:} fresh sessions per task, so one task's context does not help the next.
+    \item \textbf{Outcome:} the joint target --- tokens down \emph{and} success not lower. A
+      token cut that loses tasks moved cost into failures.
+    \item \textbf{Paired reading:} on the same tasks, look at the tasks that flipped (pass
+      $\to$ fail, fail $\to$ pass), not only at the two totals.
+    \item \textbf{Record:} transcripts, model id, date, server versions with every number.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{How sure is a success rate? Intervals on small task sets}
+  \begin{itemize}\small
+    \item Wilson 95\% interval for $k$ successes in $n$ tasks (Class 01's formula), computed by
+      scratch \texttt{slide\_numbers.py} on \emph{hypothetical} counts:
+  \end{itemize}
+  \begin{center}\small
+    \begin{tabular}{lcc}
+      \toprule
+      Toolset & $k/n$ & 95\% interval \\
+      \midrule
+      baseline & $14/20$ & $[0.481,\ 0.855]$ \\
+      redesign & $18/20$ & $[0.699,\ 0.972]$ \\
+      baseline & $42/60$ & $[0.575,\ 0.801]$ \\
+      redesign & $54/60$ & $[0.799,\ 0.953]$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}\small
+    \item At $n=20$ the intervals overlap widely; even at $n=60$ they still touch. A 10-task lab
+      shows direction, not proof: say so in \texttt{RESULTS.md}.
+    \item Definition tokens $D$ are fixed for a given toolset and model; output tokens and success
+      vary run to run, so they need the repeats and intervals.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Threats to validity}
+  \begin{itemize}\small
+    \item \textbf{Tuning to the task set:} descriptions rewritten until these 10 tasks pass. Keep
+      a few held-out tasks and run them once at the end.
+    \item \textbf{Changing two things:} a new toolset \emph{and} a new model id or host version
+      in the same comparison.
+    \item \textbf{Other servers connected:} their definitions change $D$ and add distractors;
+      isolate with \texttt{-{}-strict-mcp-config}.
+    \item \textbf{Run-to-run variance:} one run per task per arm is one sample (Class 01).
+    \item \textbf{Easy pass checks:} a check that the agent can satisfy without the tool measures
+      nothing about the tool.
+    \item \textbf{Counting tokens with the wrong tokenizer} (\texttt{tiktoken} for Claude):
+      wrong $D$.
+  \end{itemize}
+  \keyidea{Measure tools like code: a fixed test set, one change at a time, the numbers recorded
+  with the versions that produced them.}
+\end{frame}
+
+% =====================================================================
+% 8. PITFALLS
+% =====================================================================
+\section{Pitfalls}
+
+\begin{frame}{Failure modes, mapped to layers}
+  \small
+  \begin{tabular}{p{3.5cm}p{2.7cm}p{6.3cm}}
+    \toprule
+    Failure & Layer & Engineering response \\
+    \midrule
+    Wrong tool chosen & contract, design & fewer task-shaped namespaced tools; ``when to use'' in $d$ \\
+    Invented argument & contract & enums, \texttt{strict}; validate against $\sigma$ in $h$ \\
+    Loops on the same error & design & actionable error text; \texttt{ToolError} not bare exceptions \\
+    Context fills with output & design & pages, concise default, truncation notice \\
+    Duplicate side effects & design & idempotency keys; set-style operations \\
+    Server ``fails'' in the host & transport & stdout clean; absolute paths; \texttt{-e} variables \\
+    Injected instructions & trust & least privilege; approvals; Class 10 \\
+    Cost creeps up & config & fewer servers; \texttt{-{}-strict-mcp-config}; no mid-session changes \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Pitfalls (1/2)}
   \pitfall{Printing to stdout in a stdio server: the client reads it as a protocol message and
-  the connection breaks. Log to stderr.}
+  the connection breaks. Log to stderr --- in Python and in C\#.}
   \pitfall{Trusting servers you did not write. Tool descriptions and tool outputs are model input:
   a malicious server can inject instructions (``tool poisoning''). Pin versions, review, least
   privilege (Class 10).}
-  \pitfall{Returning raw API JSON. Shape the result for the reader that pays per token.}
-  \pitfall{Exposing destructive tools (\texttt{delete\_*}, \texttt{deploy}) without an approval
-  step in the host.}
+  \pitfall{Raising a plain exception in an \texttt{mcp} 2.x tool: the model sees only
+  ``Error executing tool \dots'' and cannot recover. Raise \texttt{ToolError} with the fix.}
 \end{frame}
+
+\begin{frame}{Pitfalls (2/2), and three misconceptions}
+  \pitfall{Returning raw API JSON; exposing destructive tools (\texttt{delete\_*},
+  \texttt{deploy}) without an approval step in the host; changing the tool list mid-conversation
+  (cache invalidated, Prop.~3).}
+  \begin{itemize}\small
+    \item \textbf{``The schema makes the call correct.''} It makes it well-formed (Prop.~1).
+    \item \textbf{``A read-only annotation makes the server safe.''} It is the author's hint
+      (Def.~4); the host's permissions decide.
+    \item \textbf{``More tools, more capable agent.''} More definitions on every turn, more
+      near-duplicates to confuse (Prop.~3; L04 Q2).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 9. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1 (L04 Q4): errors an agent can recover from}
+  A tool \texttt{create\_issue(title, labels)} answers every bad call with \texttt{"invalid
+  input"}. Rewrite the error for: (a) \texttt{title} is empty; (b) \texttt{labels=["bugg"]}
+  where the labels are \texttt{bug}, \texttt{perf}, \texttt{docs}; (c) \texttt{labels="bug"};
+  (d) the rate limit is hit; (e) an issue with the same title exists.
+  \pause
+  \vspace{0.1cm}
+
+  \textbf{Answer} (list's checked solution). Rule: name the field, what was received, what is
+  valid, the next action.
+  \begin{enumerate}[(a)]\scriptsize
+    \item \texttt{Error: title is empty. Pass a one-line summary, e.g. title="Login fails on Safari 18".}
+    \item \texttt{Error: unknown label 'bugg'. Valid labels: bug, perf, docs. Did you mean 'bug'?}
+    \item \texttt{Error: labels must be a list of strings, e.g. labels=["bug"]; got the string "bug".}
+    \item \texttt{Error: rate limit reached (60 requests/min). Retry after 20 s; do not loop on this call.}
+    \item \texttt{Not created: issue \#214 "Login fails on Safari 18" (open) has the same title. Add a
+      comment to \#214 with tracker\_update\_issue, or pass a more specific title.}
+  \end{enumerate}
+  {\footnotesize (e) is a redirection to the right tool, not an error. (c) could also be caught
+  by the schema (Prop.~1).}
+\end{frame}
+
+\begin{frame}{In-class exercise 2 (L04 Q7): name the GoF pattern}
+  Which GoF pattern does each component illustrate?
+  \begin{enumerate}[(a)]\small
+    \item An MCP server that puts OAuth, per-user rate limits and audit logging in front of an
+      existing internal API, exposing the same operations.
+    \item A tool \texttt{deploy\_preview(branch)} that runs build, container push, DNS update and
+      health check.
+    \item A tool that wraps a SOAP service so the agent can call it with JSON arguments.
+    \item The tool call itself, when the host logs it, asks the user to approve it, and can replay
+      it in a test.
+  \end{enumerate}
+  \pause
+  \textbf{Answer.} (a) \textbf{Proxy}: same interface, controls access. (b) \textbf{Facade}: one
+  higher-level entry point over a subsystem. (c) \textbf{Adapter}: converts an incompatible
+  interface. (d) \textbf{Command}: the request reified as data, so it can be logged, queued,
+  approved, replayed and (if reversible) undone.
+  {\footnotesize Intents quoted in list L04, Q7 from \emph{Design Patterns}: e.g.\ Proxy
+  ``Provide a surrogate or placeholder for another object to control access to it.''}
+\end{frame}
+
+\begin{frame}{In-class exercise 3 (L04 Q10): MCP server, CLI or skill?}
+  Choose, with a reason: (a) create pull requests from a laptop where \texttt{gh} is installed and
+  authenticated; (b) query the production read replica, whose credentials the agent must never
+  see; (c) the team's 12-step release procedure, with scripts; (d) a company-wide documentation
+  search used from three AI tools. (e) For (b), team-wide in this repository: which scope, where
+  is the config, where is the token?
+  \pause
+  \vspace{0.1cm}
+
+  \textbf{Answer.}
+  \begin{enumerate}[(a)]\small
+    \item CLI: known to the model, composable, zero standing context.
+    \item MCP server: holds the credentials server-side, exposes read-only task-shaped queries.
+    \item Skill: procedural know-how; body and scripts load only when needed.
+    \item Remote MCP server (Streamable HTTP): one implementation for every host, auth in one place.
+    \item \texttt{claude mcp add -s project ...}: \texttt{.mcp.json} at the repo root, committed,
+      each user approves on first use; the token in an environment variable, never in the file.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{In-class exercise 4 (Biswas ch.~5, Q1; L04 Q1): docstrings}
+  Biswas \& Talukdar, ch.~5, Questions, Question 1, printed p.~135 [PDF p.~160] (answer in the
+  book): ``What is the purpose of tools in AI agents, and how do docstrings help in tool
+  definition?''
+  \pause
+  \vspace{0.1cm}
+
+  \textbf{Answer.}
+  \begin{itemize}\small
+    \item Tools let a model that can only produce text \emph{act and observe}; the host runs them
+      and is the security boundary.
+    \item In most SDKs the docstring becomes the description $d$ and the signature becomes the
+      schema $S$ (Code 3: observed with \texttt{mcp} 2.3.0). They are all the model knows: it
+      decides \emph{whether} to call from $d$ and \emph{how} from $S$.
+    \item Book's answer: docstrings provide ``the tool's purpose, expected parameters, and return
+      values, helping the LLM understand when and how to use each tool effectively.''
+    \item What the book omits: $d$ and $S$ are paid on every turn (Prop.~3) --- complete, not
+      padded.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 10. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
 
 \begin{frame}{Lab brief}
   \labbox{\textbf{\texttt{Labs/lab-04-tool-use-mcp/}} --- CS146S \emph{Build a Custom MCP
   Server} (\texttt{week3/assignment.md}).
   \begin{enumerate}\small
-    \item Wrap a real API (e.g.\ a public issue tracker or weather service) as an MCP server in
-      Python or C\#, with authentication (environment credentials for stdio, OAuth for HTTP).
-    \item Write 10 realistic tasks; run them through a coding agent with your server attached.
-    \item Measure the tokens used by your tool definitions and by tool outputs per task.
-    \item Redesign the tools to cut that by 50\% without losing task success.
+    \item Wrap a real API (weather, GitHub issues, a package registry) as an MCP server with at
+      least 3 tools, with authentication; debug it in the Inspector or with a client test.
+    \item Write 10 realistic tasks with pass checks; run them in fresh sessions with your server
+      attached (baseline).
+    \item Measure the tokens of your tool definitions and of every tool output.
+    \item Redesign (fewer task-shaped tools, pages, concise mode, actionable errors); rerun.
+    \item Register it at \texttt{local} and \texttt{project} scope; run one task headless with
+      \texttt{-{}-mcp-config} \texttt{-{}-strict-mcp-config}.
   \end{enumerate}
-  \textbf{Measurable output:} tokens (definitions + outputs) before vs after, and task success
-  out of 10 before vs after. Commit transcripts and a 300-word reflection written without AI.}
+  \textbf{Measurable output:} definition + output tokens after/before (target $\le0.5$), tasks
+  passed out of 10 before vs after (no lower). Commit transcripts and a 300-word reflection
+  written without AI.}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -437,35 +1678,56 @@ claude -p "Add the missing index; run tests" \
       \url{https://www.anthropic.com/engineering/code-execution-with-mcp}}{essay}
     \reading{Wood, \emph{APIs don't make good MCP tools},
       \url{https://www.reillywood.com/blog/apis-dont-make-good-mcp-tools/}}{essay}
+    \reading{Cloudflare, MCP server authentication,
+      \url{https://developers.cloudflare.com/agents/guides/remote-mcp-server/\#add-authentication}}{auth}
     \reading{Claude Code docs, \emph{MCP}, \url{https://code.claude.com/docs/en/mcp}}{docs}
   \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
-  \begin{enumerate}
+  \begin{enumerate}\small
+    \item State Proposition 1. Give an input that validates but cannot be carried out.
+    \item What do \texttt{strict} tools guarantee, and what remains the tool's job?
     \item Why do one consolidated tool and three fine-grained tools differ in reliability and
       cost?
     \item Who controls tools, resources and prompts in MCP? Why does that matter for safety?
-    \item What happens if a stdio server writes a debug line to stdout?
-    \item Explain ``no token passthrough'' and the attack it prevents.
-    \item How would you measure the context cost of an MCP server before adopting it?
-    \item Give one capability you would ship as a CLI, one as an MCP server, one as a skill.
-    \item Which Gang-of-Four pattern describes an MCP server that adds auth and audit logging?
+    \item Write the first four messages of an MCP session. Which one gets no reply?
+    \item What happens if a stdio server writes a debug line to stdout? In C\#, where does that
+      line come from by default?
+    \item Explain ``no token passthrough'' and why tool output is untrusted input.
+    \item Why is \texttt{create\_issue} unsafe to retry, and how do you make it safe?
     \item Which scope do you use for a server the whole team needs, where does its config live,
       and where does its token go?
   \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
+  \begin{itemize}\small
+    \item A tool is a contract $T=(n,d,S,\mathrm{Eff},R)$: the model reads $n,d,S$; the host runs
+      $h$ and returns $R$.
+    \item Schemas guarantee shape, not semantics (Prop.~1); strict tools make every input valid,
+      not acceptable (Prop.~2).
+    \item Design for the reader: few task-shaped tools, pages with a footer, errors that say what
+      to do next; definitions cost $N D$ (Prop.~3); idempotent calls make retries safe (Prop.~4).
+    \item MCP: host $\to$ clients $\to$ servers over JSON-RPC 2.0; tools, resources, prompts;
+      stdio or Streamable HTTP; initialize, initialized, list, call.
+    \item Every text a tool returns is untrusted input (Prop.~5); remote servers use OAuth 2.1 and
+      never pass tokens through.
+    \item Measure toolsets on a fixed task set: selection, success, tokens.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Next class}
   \begin{itemize}
-    \item Design tools for the reader: few, consolidated, namespaced, concise, with errors that
-      teach.
-    \item MCP standardizes the connection: host $\to$ clients $\to$ servers over JSON-RPC;
-      stdio or Streamable HTTP.
-    \item Servers offer tools, resources and prompts; clients offer sampling, roots and
-      elicitation.
-    \item Remote servers use OAuth 2.1 as resource servers; never pass tokens through.
-    \item Every tool costs context on every request: measure it and load on demand.
+    \item \textbf{Class 05 --- Context engineering and agent-ready repositories.}
+    \item Today's standing cost $N D$ is one line item of a bigger budget:
+      \begin{itemize}
+        \item memory files (\texttt{CLAUDE.md}, \texttt{AGENTS.md}) and what belongs in them;
+        \item skills: progressive disclosure for know-how, as code execution is for tools;
+        \item hooks, compaction and subagents to keep long sessions within budget.
+      \end{itemize}
+    \item Before then: finish the Lab 04 baseline (task 4) so you have your own $D$ and output
+      token numbers.
   \end{itemize}
   \keyidea{Next class: the context window as an engineering resource --- memory files, skills,
   hooks, compaction and subagents.}

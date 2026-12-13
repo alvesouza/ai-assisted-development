@@ -101,6 +101,7 @@ Open the project root as a vault; `Map/` holds the wiki-linked cross references.
 
 ## Missing books
 
-Six books would improve the course (two are free: *Software Engineering at Google* and
-Jurafsky & Martin's SLP3 draft). Table with what each fills: `rules/99_course_program.md`,
+Five of the six missing books arrived on 2026-12-12 (Berryman & Ziegler, Jurafsky & Martin's SLP3 draft,
+*Software Engineering at Google*, Fowler's *Refactoring* 2nd ed., Ousterhout 2nd ed.). Still missing: Huyen,
+*AI Engineering*, and a current SLP3 build with the LLM chapters. Table: `rules/99_course_program.md`,
 section "Missing books that would improve the course".

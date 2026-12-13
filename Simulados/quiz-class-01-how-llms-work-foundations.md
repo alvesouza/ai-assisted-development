@@ -27,7 +27,7 @@ Q: Generation is a loop: compute logits for the next position, sample one token,
 - The current request plus any file the prompt names by path, since the context window is defined to include files referenced in it
 <!-- YW5zOjE= -->
 > Two definitions combine here. The model is stateless: each request carries everything it will see, and "memory" is whatever the harness resends. The causal mask ($M_{ij}=-\infty$ for $j>i$) means position $t$ attends only to earlier positions. A path in the prompt is just a few tokens; the file's content arrives only if a tool reads it into the window.
-> Ref: rules/01_how-llms-work.md, Key concepts (Context window; Transformer block); Aula/class-01 deck, "The context window" and "Self-attention"
+> Ref: rules/01_how-llms-work.md, Key concepts (Context window; Transformer block); Aula/class-01 deck, "The context window" and "Self-attention"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("One Token at a Time")
 
 ## formal-setup
 
@@ -38,7 +38,7 @@ Q: Logits $z_i$ over the vocabulary $V$ become probabilities $p_i(T)=\exp(z_i/T)
 - $T\to 0$ puts all the mass on the token $\arg\max_i z_i$; a large $T$ puts all the mass on the least likely token $\arg\min_i z_i$
 <!-- YW5zOjA= -->
 > Dividing logits by a small $T$ magnifies their gaps, so the largest one takes all the mass: greedy decoding. Dividing by a large $T$ shrinks the gaps toward zero, so $\exp(z_i/T)\to 1$ for all $i$ and the distribution flattens to uniform; it never inverts the ranking. Top-$k$ is a separate truncation rule, not a temperature limit.
-> Ref: rules/01_how-llms-work.md, Key concepts (Sampling); Aula/class-01 deck, "From logits to a token: sampling"
+> Ref: rules/01_how-llms-work.md, Key concepts (Sampling); Aula/class-01 deck, "From logits to a token: sampling"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("Temperature and Probabilities")
 
 Q: Scaled dot-product attention is $\mathrm{softmax}(QK^\top/\sqrt{d_k}+M)V$ in a decoder language model. Which definition of $M$ is correct, and what does it buy?
 - $M_{ij}=-\infty$ for $j<i$ and $0$ otherwise, so position $i$ attends only to later positions and can plan the rest of the reply
@@ -47,7 +47,7 @@ Q: Scaled dot-product attention is $\mathrm{softmax}(QK^\top/\sqrt{d_k}+M)V$ in 
 - $M_{ij}=1/\sqrt{d_k}$ for every $i,j$, so the dot products are rescaled once more and the softmax does not saturate on long inputs
 <!-- YW5zOjI= -->
 > $M$ is the causal mask: entries above the diagonal are $-\infty$, so after the softmax they get zero weight. This is what makes next-token training honest (position $i$ cannot see $x_{i+1}$) and what makes generation one token at a time. The $1/\sqrt{d_k}$ scaling is already inside the fraction; a sliding window is a different architecture, not the definition of the causal mask.
-> Ref: rules/01_how-llms-work.md, Key concepts (Transformer block); Aula/class-01 deck, "Self-attention (Vaswani et al., 2017)"
+> Ref: rules/01_how-llms-work.md, Key concepts (Transformer block); Aula/class-01 deck, "Self-attention (Vaswani et al., 2017)"; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020), Ch. 9 §9.4 Self-Attention Networks: Transformers
 
 ## conditions
 
@@ -87,7 +87,7 @@ Q: A cost estimate for a Claude-based tool counts tokens with `tiktoken`, OpenAI
 - That counts are stable across model generations; they are, so a count made once can be cached and reused for any later model
 <!-- YW5zOjI= -->
 > Tokenizers are learned and model-specific, and even a new generation from the same vendor can change counts for the same text. Since limits, prices and latency are all in tokens, a count from the wrong tokenizer mis-estimates all three. The fix is the provider's own count endpoint. Output tokens are usually priced higher than input tokens, and code and non-English text split into more tokens per word.
-> Ref: rules/01_how-llms-work.md, Key concepts (Tokenization) and Common pitfalls; Aula/class-01 deck, "Tokens: the unit of everything"
+> Ref: rules/01_how-llms-work.md, Key concepts (Tokenization) and Common pitfalls; Aula/class-01 deck, "Tokens: the unit of everything"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("Counting Tokens")
 
 ## formal-results
 

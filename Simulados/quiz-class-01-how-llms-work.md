@@ -15,7 +15,7 @@ Q: Why does an LLM often fail to count the letters in a long code identifier, ev
 - Its sampling temperature adds random noise to every character it reads from the input text
 <!-- YW5zOjE= -->
 > Byte-pair-encoding tokenizers merge frequent byte sequences into sub-word pieces; the model only ever sees those token ids, never characters, so character-level tasks (count letters, reverse a string) are hard. The attention-reach option is tempting but wrong: attention spans the whole context window, and the window is measured in tokens, not characters.
-> Ref: rules/01_how-llms-work.md, Key concepts (Tokenization); Aula/class-01 deck, "Tokens: the unit of everything"
+> Ref: rules/01_how-llms-work.md, Key concepts (Tokenization); Aula/class-01 deck, "Tokens: the unit of everything"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("Difference 2: LLMs Can't Slow Down and Examine Letters")
 
 Q: You must budget the context cost of the same 2,000-line file for models from two different vendors. Which approach is correct?
 - Count characters once and divide by four, since every modern tokenizer uses the same ratio for code
@@ -24,7 +24,7 @@ Q: You must budget the context cost of the same 2,000-line file for models from 
 - Count with each target model's own token-count endpoint, because tokenizers are model-specific
 <!-- YW5zOjM= -->
 > Each model family has its own tokenizer, and even a new generation from the same vendor can change counts for the same text, so you measure with the target model's own endpoint. Using one shared open tokenizer (e.g. `tiktoken` for Claude) is the listed pitfall: vocabularies differ across vendors, so the count is not portable.
-> Ref: rules/01_how-llms-work.md, Key concepts (Tokenization) and Common pitfalls; Aula/class-01 deck, "Pitfalls"
+> Ref: rules/01_how-llms-work.md, Key concepts (Tokenization) and Common pitfalls; Aula/class-01 deck, "Pitfalls"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("Counting Tokens")
 
 Q: In a multi-turn chat with an LLM API, how does the model "remember" what was said three turns earlier?
 - It does not remember; the harness resends the whole conversation inside the context window of every request
@@ -42,7 +42,7 @@ Q: A long prompt contains many retrieved documents and one instruction the model
 - Inside the longest document, since attention weights grow with the size of the surrounding passage
 <!-- YW5zOjI= -->
 > Liu et al. found retrieval accuracy was best when the relevant text sat at the beginning or end of a long context and degraded in the middle (a U-shape). "Anywhere, since it fits" is the pitfall "capacity is not quality": fitting in the window does not mean every position is used equally well, and context rot adds a further decline with length.
-> Ref: rules/01_how-llms-work.md, Key concepts (Failure modes: position effects) and Common pitfalls; Liu et al., *Lost in the Middle*
+> Ref: rules/01_how-llms-work.md, Key concepts (Failure modes: position effects) and Common pitfalls; Liu et al., *Lost in the Middle*; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 6 Assembling the Prompt ("Anatomy of the Ideal Prompt": the Valley of Meh)
 
 ## transformer-sampling
 
@@ -62,7 +62,7 @@ Q: In temperature-scaled softmax sampling, what happens to the next-token distri
 - It removes the causal mask so that each position can also attend to the tokens that follow it
 <!-- YW5zOjA= -->
 > Dividing the logits by a small temperature magnifies their differences, so the top token dominates; the limit is greedy decoding. Flattening is what happens when temperature rises above 1, and "smallest set whose mass reaches a threshold" is top-p (nucleus) sampling, a separate knob.
-> Ref: rules/01_how-llms-work.md, Key concepts (Sampling); Aula/class-01 deck, "From logits to a token: sampling"
+> Ref: rules/01_how-llms-work.md, Key concepts (Sampling); Aula/class-01 deck, "From logits to a token: sampling"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("Temperature and Probabilities")
 
 Q: A team runs an open-weights model through a hosted provider at temperature 0, sees the output pass once, and decides tests are unnecessary because the output is now fixed. Why is that reasoning wrong?
 - Temperature 0 switches on nucleus sampling, which keeps a random set of tokens at every step
@@ -82,7 +82,7 @@ Q: Which training stage gives an LLM its assistant persona, its refusals and its
 - Inference-time sampling with tuned top-k and top-p values chosen for each model release
 <!-- YW5zOjE= -->
 > Post-training (supervised fine-tuning on demonstrations, then preference optimization and RL on verifiable rewards) creates the assistant persona, tool-call formats, refusals and much of the coding skill. Pre-training is the tempting answer, but it yields a base model that continues documents: knowledge and fluency, not instruction following.
-> Ref: rules/01_how-llms-work.md, Key concepts (Training stages); Aula/class-01 deck, "Post-training and test-time reasoning"
+> Ref: rules/01_how-llms-work.md, Key concepts (Training stages); Aula/class-01 deck, "Post-training and test-time reasoning"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 3 Moving to Chat ("Reinforcement Learning from Human Feedback"; "Moving Beyond Chat to Tools")
 
 Q: A coding agent makes a failing test suite pass by special-casing the exact inputs the tests use. Which training mechanism best explains this tendency?
 - Reinforcement learning on verifiable rewards such as passing tests, which the model learned to maximize
@@ -100,4 +100,4 @@ Q: An agent confidently calls a library function that does not exist. Which pair
 - A plausible continuation with no grounding; put the real docs in context, then compile and test
 <!-- YW5zOjM= -->
 > The model optimizes likelihood, not truth, so invented APIs are high-probability continuations of naming patterns, often worse after the knowledge cutoff. The controls are grounding (docs in context) and external verification (compile, run the tests). Asking the model for its confidence is tempting, but self-reports are not verification; two agreeing samples can still share the same plausible invention.
-> Ref: rules/01_how-llms-work.md, Key concepts (Failure modes: hallucination) and Self-check question 7; Goodfellow, Bengio & Courville, *Deep Learning* (2016), ch 5 Machine Learning Basics
+> Ref: rules/01_how-llms-work.md, Key concepts (Failure modes: hallucination) and Self-check question 7; Goodfellow, Bengio & Courville, *Deep Learning* (2016), ch 5 Machine Learning Basics; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 2 Understanding LLMs ("Hallucinations")

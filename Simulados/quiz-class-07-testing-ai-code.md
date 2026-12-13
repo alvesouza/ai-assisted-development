@@ -100,4 +100,4 @@ Q: An agent "fixes" an intermittently failing test by adding a two-second sleep 
 - It breaks the hash check in CI, which is the only reason the agent should leave a test untouched
 <!-- YW5zOjA= -->
 > Agents "fix" flakiness with retries, sleeps or wider timeouts, hiding real races. Find the cause (order dependence, time, unseeded randomness, concurrency, network) and inject clocks and seeds or fake the network at the boundary; fix or delete within a week, never retry into green. Speed is a cost, but the real harm is a noisy reward that lets broken changes through.
-> Ref: rules/07_testing-ai-code.md, Key concepts (Flaky tests); Aula/class-07 deck, flaky-tests frame
+> Ref: rules/07_testing-ai-code.md, Key concepts (Flaky tests); Aula/class-07 deck, flaky-tests frame; Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 11 Testing Overview ("Case Study: Flaky Tests Are Expensive")

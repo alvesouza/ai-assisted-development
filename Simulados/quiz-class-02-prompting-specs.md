@@ -15,7 +15,7 @@ Q: Which part of a prompt is the strongest signal for the format of the output, 
 - The delimiting tags, which fix the format through their names but stop the model quoting the context
 <!-- YW5zOjI= -->
 > Few-shot input-to-output pairs are the strongest format signal and also a strong content bias: if all examples share an irrelevant feature (same length, same names), the model copies it, so vary them. A role prompt sets vocabulary and priorities, but the deck's caution about it is that it adds no knowledge, not that it controls format.
-> Ref: rules/02_prompting-specs.md, Key concepts (Anatomy of a strong prompt) and Common pitfalls; Aula/class-02 deck, techniques table
+> Ref: rules/02_prompting-specs.md, Key concepts (Anatomy of a strong prompt) and Common pitfalls; Aula/class-02 deck, techniques table; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 5 Prompt Content ("Few-Shot Prompting": drawbacks 2 and 3, bias toward the examples and spurious patterns)
 
 Q: Why does stating the reason behind a constraint ("money is Decimal because a wrong charge costs a refund") improve how a model follows it?
 - The model generalizes from the stated intent to cases that the listed rules never covered

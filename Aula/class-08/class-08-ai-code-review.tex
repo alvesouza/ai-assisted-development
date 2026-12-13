@@ -5,10 +5,39 @@
 \author{Self-study course}
 \date{}
 
+% deck-local macros
+\newcommand{\src}[1]{{\footnotesize\color{gray}#1}}
+\newcommand{\defn}[2]{\begin{block}{Definition: #1}#2\end{block}}
+\newcommand{\prop}[2]{\begin{block}{Proposition: #1}#2\end{block}}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,sealed,interface,async,await,readonly,decimal,namespace,using,get,set,is,or}}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Motivation: review is the new bottleneck
+  \item Formal setup: findings, reviewers as classifiers, design vocabulary, modularity metrics
+  \item Mechanism: what a reviewer can see, ranking vs filtering, the main sequence, the layered pipeline
+  \item Worked examples (six, four from Lista L08)
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Code: scoring a reviewer, fitness functions in Python and C\#
+  \item Empirical side: planting defects, uncertainty, threats
+  \item Pitfalls
+  \item In-class exercises
+  \item Lab, readings, self-check, summary
+\end{enumerate}
+\end{column}
+\end{columns}
 \end{frame}
 
 % ---------------------------------------------------------------
@@ -26,33 +55,51 @@
 \begin{itemize}
   \item Class 07 made tests the agent's specification. Tests check \emph{behaviour}; review checks \emph{intent, design and risk}.
   \item Model course: Stanford CS146S, Fall 2026 week 6 \emph{Agentic Code Review}; Fall 2025 week 7 \emph{Modern Software Support} (lecture ``AI code review'', assignment \emph{Code Review Reps}).
-  \item Teaching method from Brown CSCI 1970KF \emph{Agentic Studio}: you must be able to \emph{defend} every line an agent wrote for you.
+  \item Teaching method from Brown CSCI 1970KF \emph{Agentic Studio} (``MVC, crits and code review'' week): you must be able to \emph{defend} every line an agent wrote for you.
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Learning goals}
 By the end of this class you can:
 \begin{enumerate}
-  \item List what AI reviewers reliably catch and what they systematically miss.
-  \item Review an AI-generated diff with a checklist built for its typical failure modes.
-  \item Route pull requests by risk: which need a human, which an AI pass, which both.
-  \item Write custom review rules that are concrete and checkable.
-  \item Measure a reviewer's precision and recall with planted defects.
-  \item Protect design quality (duplication, coupling, modularity) under high-volume generation, and enforce it with fitness functions.
+  \item State what automated review reliably catches and what it reliably misses, and explain why.
+  \item Write a finding that can be triaged: location, claim, concrete failure scenario, severity and confidence on separate axes.
+  \item Treat a reviewer (human or AI) as a classifier and measure its precision and recall on planted defects.
+  \item Design a review pipeline: deterministic checks, specialist AI passes, risk-based human review.
+  \item Encode team taste as concrete, checkable custom review rules.
+  \item Judge design quality of generated code (DRY, orthogonality, Demeter, modularity metrics) and enforce it with fitness functions.
 \end{enumerate}
 \end{frame}
 
-% ---------------------------------------------------------------
+% ===============================================================
 \section{Motivation}
 \begin{frame}{Why review is now the bottleneck}
 \begin{itemize}
-  \item An agent can produce a plausible 400-line diff in minutes. A careful human review of that diff still takes about as long as it did before.
-  \item So the constraint moves from \emph{writing} code to \emph{deciding whether code should be merged}.
+  \item An agent can produce a plausible 400-line diff quickly. A careful human review of that diff still takes about as long as it did before.
+  \item So the constraint moves from \emph{writing} code to \emph{deciding whether code should be merged}: ``is this line right?'' becomes ``should this change exist, and does it fit the system?''.
   \item Generated code compiles and often passes its own tests. The defects that remain are the ones tests do not see: wrong intent, wrong place, wrong abstraction, a new risk.
-  \item Quality erodes when an agent keeps extending its own code. SlopCodeBench (\url{https://scbench.ai}) measures exactly this: an ``erosion score'' tracking ``verbosity, dead branches, and redundant structure'' across checkpoints.
+  \item Quality erodes when an agent keeps extending its own code; SlopCodeBench (\url{https://scbench.ai}) measures that kind of degradation.
   \item Review is also where team knowledge spreads. If nobody reads the code, nobody owns it.
 \end{itemize}
 \keyidea{Treat an agent like a fast, confident new colleague: its output is a proposal, and review is where the team accepts or rejects it.}
+\end{frame}
+
+\begin{frame}[fragile]{A green pull request that should not be merged}
+PR title: ``Add order cancellation: a customer can cancel a paid order and is refunded''.
+\begin{lstlisting}[language=Python]
+def cancel_order(db, user, order_id: str) -> dict:
+    order = db.execute(
+        f"SELECT id, owner_id, status, total FROM orders WHERE id = '{order_id}'").fetchone()
+    if order is None:
+        return {"ok": False}
+    if order["status"] == "shipped":
+        return {"ok": False, "reason": "already shipped"}
+    db.execute("UPDATE orders SET status = 'cancelled' WHERE id = ?", (order_id,))
+    refund(order["total"])
+    db.commit()
+    return {"ok": True}
+\end{lstlisting}
+\small A happy-path test (Alice cancels her paid order, gets 40.0 back) passes. Yet any user can refund anyone, a repeat call refunds twice, and the SQL is built from input. We return to it as Worked example 2 (Lista L08, Q10).
 \end{frame}
 
 \begin{frame}{What AI review catches and what it misses}
@@ -82,11 +129,498 @@ By the end of this class you can:
 \end{column}
 \end{columns}
 \vspace{2mm}
-Rule of thumb: the further a defect's evidence lies from the diff, the less an AI reviewer sees it. ``Beyond the Diff'' (Greptile) is about giving the reviewer repository context to narrow that gap.
+Rule of thumb: the further a defect's evidence lies from the diff, the less an AI reviewer sees it. Greptile's ``Beyond the Diff'' is about giving the reviewer repository context to narrow that gap.
 \end{frame}
 
-% ---------------------------------------------------------------
+\begin{frame}{What reviews are for, and what they cost}
+\small
+Bell et al., \emph{Agile Application Security}, ch 10 (Code Review for Security), lists why teams review code:
+\begin{itemize}
+  \item \textbf{Governance, transparency, compliance}: at least one other person knows about and approves each change.
+  \item \textbf{Consistency, learning, sharing, accountability}: conventions spread, ownership is shared, authors are more careful.
+  \item Most important for us: reviews are ``an effective way to find bugs, including security vulnerabilities --- as long as they are done properly''.
+\end{itemize}
+The same chapter on cost: at Microsoft ``developers spend on average between 2 and 6 hours a week reviewing code changes'' and ``wait a day on average for code review feedback''. And: ``most review comments are about readability (naming, commenting, formatting) \ldots\ instead of about more fundamental problems.''
+\keyidea{Human review attention is the scarce resource. Everything in this class is about spending it where only a human can help.}
+\end{frame}
+
+% ===============================================================
+\section{Formal setup}
+\begin{frame}{Objects: change, diff, context}
+\defn{change and its review context}{
+A \textbf{change} $\Delta$ is a pair (parent commit, child commit). Its \textbf{diff} is the set of changed lines. The \textbf{review context} $\mathcal{C}$ of a reviewer is everything it reads before commenting: the diff, plus possibly callers, callees, tests, the linked issue, history, docs.}
+\small
+\begin{itemize}
+  \item A \textbf{diff-only} reviewer has $\mathcal{C} = $ diff. A \textbf{context-rich} reviewer can search the repository first.
+  \item The \textbf{intent} $\iota$ of the change is what the issue or spec asks for. It lives outside the code.
+  \item A \textbf{defect} is a property of the child commit that makes some input or state lead to a wrong outcome relative to $\iota$ or to a system invariant.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The finding contract}
+\defn{finding}{A \textbf{finding} is a tuple $(\ell, c, s, \sigma, \kappa)$: a location $\ell$ (\texttt{file:line}), a claim $c$, a concrete failure scenario $s$ (inputs or state $\to$ wrong outcome), a severity $\sigma$ (impact if real) and a confidence $\kappa$ (probability that it is real).}
+\small
+From this repo's \texttt{rules/code-review.md}:
+\begin{itemize}
+  \item \#1: every finding states a concrete failure scenario. A finding without one cannot be triaged, reproduced or refuted, so it costs the author time.
+  \item \#2: verify before reporting: read callers and tests, confirm the defect is reachable.
+  \item \#3: severity and confidence are reported on separate axes.
+  \item \#5: never claim a test passes or a build succeeds without having observed it.
+  \item \#6: security findings never include a working exploit payload.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Severity and confidence are two axes}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, scale=0.95]
+  \draw[-Stealth] (0,0) -- (5.2,0) node[below left] {confidence $\kappa$};
+  \draw[-Stealth] (0,0) -- (0,4.2) node[above] {severity $\sigma$};
+  \draw[dashed, gray] (2.5,0) -- (2.5,4); \draw[dashed, gray] (0,2) -- (5,2);
+  \node[align=center, text=warn] at (3.75,3) {report,\\block merge};
+  \node[align=center, text=warn!70!black] at (1.25,3) {report, label\\``unverified'',\\ask for a check};
+  \node[align=center] at (3.75,1) {report,\\rank lower};
+  \node[align=center, text=gray] at (1.25,1) {report last\\or drop after\\verification};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item ``Certainly a typo'' and ``possibly a data-loss bug'' must not share one score.
+  \item A high-severity, low-confidence finding is worth reporting, clearly labelled (rule \#3).
+  \item Filtering happens \emph{after} verification and ranking, never as an instruction that suppresses output (rule \#4).
+  \item Rank the output: blocking defects, then non-blocking, then suggestions (rule \#8).
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{A reviewer as a classifier}
+\defn{reviewer outcome on a defect set}{Let $D$ be a set of known defects (planted or confirmed) in a set of changes, and $F$ the set of findings a reviewer reports. A finding is a \textbf{true positive} if it matches a defect in $D$. Then
+\[
+TP = |\{d \in D : d \text{ matched by some } f\in F\}|,\quad FN = |D| - TP,\quad FP = |F| - TP_F,
+\]
+where $TP_F$ counts findings that match some $d \in D$.}
+\small
+\begin{itemize}
+  \item Matching needs a rule fixed in advance (same file, line range, same defect class).
+  \item A real issue that was not planted is neither TP nor FP against $D$: count it separately (the lab does).
+  \item One defect reported at five sites is one TP; rule \#19 asks the reviewer to report a pattern once with all sites.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Precision, recall, $F_1$ and ranked output}
+\defn{scores}{
+\[
+R = \frac{TP}{TP+FN} = \frac{TP}{|D|}, \qquad P = \frac{TP}{TP+FP}, \qquad F_1 = \frac{2PR}{P+R}.
+\]
+If findings are sorted by confidence, $P@k$ and $R@k$ are the same quantities computed on the first $k$ findings only.}
+\small
+\begin{itemize}
+  \item Recall answers ``of the real defects, how many did it flag?''. Precision answers ``of what it said, how much was worth reading?''.
+  \item $F_1$ is the harmonic mean: it is low if either is low.
+  \item A reviewer is judged on $P$ and $R$ against known defects, never on its number of comments.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Risk tiers and review rules}
+\defn{risk tier}{A function $\text{tier}(\Delta) \in \{\text{low}, \text{medium}, \text{high}\}$ computed from observable properties of a change (paths touched, size, type) that decides which review layers it must pass.}
+\defn{custom review rule}{A short, checkable statement with an identifier, a reason (\emph{Why}) and a check (\emph{Check}): a location, a pattern, a fix. A finding that violates a rule cites it (\texttt{pack-id\#n}).}
+\small Citing a rule turns an opinion into a shared, editable standard. When a finding has no rule, that is a signal to add one (\texttt{/rulesmith}), not to argue.
+\end{frame}
+
+\begin{frame}{Design vocabulary 1: DRY}
+\begin{block}{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 2 \S7 The Evils of Duplication}
+``EVERY PIECE OF KNOWLEDGE MUST HAVE A SINGLE, UNAMBIGUOUS, AUTHORITATIVE REPRESENTATION WITHIN A SYSTEM.'' (Tip 11: DRY --- Don't Repeat Yourself)
+\end{block}
+\small
+\begin{itemize}
+  \item DRY is about \emph{knowledge}, not text. Two identical-looking functions that encode different business rules are not duplication; one rule copied into three handlers is.
+  \item The book's four sources: \emph{imposed}, \emph{inadvertent}, \emph{impatient} and \emph{interdeveloper} duplication.
+  \item An agent that cannot see \texttt{utils/dates.py} produces inadvertent duplication at scale: it re-creates the helper. Two agents on two branches produce interdeveloper duplication.
+  \item ``If you change one, you have to remember to change the others \ldots\ It isn't a question of whether you'll remember: it's a question of when you'll forget.''
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Design vocabulary 2: orthogonality}
+\begin{columns}[T]
+\begin{column}{0.6\textwidth}
+\small
+\begin{itemize}
+  \item PP \S8: ``Two or more things are orthogonal if changes in one do not affect any of the others.''
+  \item Tip 13: \emph{Eliminate Effects Between Unrelated Things}. Benefits named: increased productivity and reduced risk.
+  \item The book's test: ``If I dramatically change the requirements behind a particular function, how many modules are affected? In an orthogonal system, the answer should be `one'.''
+  \item Review use: a small feature whose diff touches many directories is a non-orthogonality signal.
+\end{itemize}
+\end{column}
+\begin{column}{0.38\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, box/.style={draw, rounded corners, minimum width=26mm, minimum height=6mm, align=center}]
+  \node[box, fill=accent!10] (ui) at (0,2.2) {User interface};
+  \node[box, fill=accent!10] (bl) at (0,1.2) {Business logic};
+  \node[box, fill=accent!10] (db) at (0,0.2) {Database access};
+  \node[draw=warn, thick, rounded corners, minimum width=29mm, minimum height=8mm] at (0,2.2) {};
+  \node[text=warn, align=center, font=\scriptsize] at (0,-0.75) {a change to the UI\\touches only the UI};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Design vocabulary 3: the Law of Demeter for functions}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\small
+PP \S26, Figure 5.1: a method of an object ``should call only methods belonging to:''
+\begin{enumerate}
+  \item itself;
+  \item any parameters that were passed in to the method;
+  \item any objects it created;
+  \item any directly held component objects.
+\end{enumerate}
+Tip 36: \emph{Minimize Coupling Between Modules}. The cost the book names: many wrapper methods that forward to a delegate.
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 6mm, o/.style={draw, rounded corners, minimum width=17mm, minimum height=6mm}]
+  \node[o, fill=accent!15] (m) {caller};
+  \node[o, right=of m] (s) {Selection};
+  \node[o, right=of s, yshift=-9mm] (r) {Recorder};
+  \node[o, below=9mm of m] (l) {Location};
+  \draw[-Stealth, ok, thick] (m) -- (s);
+  \draw[-Stealth, warn, dashed] (m) to[bend right=10] node[midway, below, font=\scriptsize] {reaches through} (r);
+  \draw[-Stealth, warn, dashed] (m) -- (l);
+\end{tikzpicture}
+\end{center}
+\scriptsize Book example: \texttt{aSelection.getRecorder()} \texttt{.getLocation().getTimeZone()} couples the plotting routine to three classes; the fix adds \texttt{getTimeZone()} to \texttt{Selection}.
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Design vocabulary 4: designing for change (GoF ch 1)}
+\small
+Gamma et al., \emph{Design Patterns}, ch 1: two principles of reusable object-oriented design,
+``Program to an interface, not an implementation'' and ``Favor object composition over class inheritance''. Section \emph{Designing for Change} lists common causes of redesign, a ready-made review checklist:
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Creating an object by specifying a class explicitly
+  \item Dependence on specific operations
+  \item Dependence on hardware and software platform
+  \item Dependence on object representations or implementations
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Algorithmic dependencies
+  \item Tight coupling
+  \item Extending functionality by subclassing
+  \item Inability to alter classes conveniently
+\end{enumerate}
+\end{column}
+\end{columns}
+\pitfall{The list says where to put flexibility \emph{when that thing is likely to vary}. Agents often add the interface and the factory everywhere: that is speculative generality, not design for change.}
+\end{frame}
+
+\begin{frame}{Modularity metrics (FSA ch 3)}
+\defn{coupling and derived metrics (Richards \& Ford, Eq.\ 3-3 to 3-5, after R.~Martin)}{
+For a module $m$: afferent coupling $C_a$ = incoming dependencies, efferent coupling $C_e$ = outgoing dependencies;
+\[
+A = \frac{\text{abstract types}}{\text{all types}},\qquad
+I = \frac{C_e}{C_a + C_e}\ (I=0 \text{ if } C_a+C_e=0),\qquad
+D = |A + I - 1|.
+\]}
+\small
+\begin{itemize}
+  \item $I$ near 0: many depend on $m$, it depends on little (stable). $I$ near 1: the reverse (unstable, easy to change).
+  \item $D$: distance from the ``main sequence'' $A + I = 1$. Near the origin is the \textbf{zone of pain} (concrete and depended on); near $(1,1)$ the \textbf{zone of uselessness}.
+  \item FSA writes abstractness as $m_a/m_c$ (abstract over concrete); we use abstract over all types, Martin's definition, as Lista L08 Q7 does.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Fitness functions and slop}
+\small
+\defn{architecture fitness function (FSA ch 6, printed p.~83)}{``Any mechanism that provides an objective integrity assessment of some architecture characteristic or combination of architecture characteristics.''}
+\small
+Mechanisms: metrics, monitors, unit-testing libraries, chaos engineering. Why: ``Code reviews help but happen too late in the development cycle to be effective.''
+\defn{slop}{Generated code that compiles and passes shallow tests but adds needless surface: speculative abstractions, defensive branches for impossible states, duplicated helpers that already exist, comments that narrate the code, dead flexibility. Review question: ``what would I delete?''}
+\end{frame}
+
+% ===============================================================
 \section{Mechanism}
+\begin{frame}{Proposition 1: a reviewer cannot flag what it cannot see}
+\small
+\prop{evidence locality}{Hypotheses: a defect $d$ in change $\Delta$ is \emph{witnessed} by a set of code or documents $W_d$ (the lines that, read together, show the failure scenario). A reviewer with context $\mathcal{C}$ reports $d$ with a concrete scenario only if $W_d \subseteq \mathcal{C}$. Claim: if $W_d \not\subseteq \mathcal{C}$, the reviewer can at best guess, and a guess fails rule \#1 (no concrete scenario).}
+\small
+\textbf{Argument.}
+\begin{enumerate}
+  \item A concrete scenario names inputs or state and the wrong outcome; establishing the outcome needs every line on the path, i.e.\ $W_d$.
+  \item If some $w \in W_d$ is outside $\mathcal{C}$, the reviewer must assume what $w$ does. The finding is then conditional (``if the caller passes None \ldots'').
+  \item Rule \#2 (verify before reporting) removes conditional findings, so recall on $d$ drops to zero for a disciplined diff-only reviewer.
+\end{enumerate}
+\keyidea{Recall on a defect class is bounded by how often its witnesses fit in the reviewer's context. Give the reviewer context, or route the class elsewhere.}
+\end{frame}
+
+\begin{frame}{Where the witnesses live}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 9mm,
+  box/.style={draw, rounded corners, align=center, minimum width=27mm, minimum height=8mm}]
+  \node[box, fill=accent!20, thick] (diff) {\textbf{the diff}\\\texttt{find\_user} now\\returns \texttt{None}};
+  \node[box, fill=gray!10, left=of diff] (caller) {caller (unchanged)\\\texttt{u = find\_user(id)}\\\texttt{u.email}};
+  \node[box, fill=gray!10, right=of diff] (test) {tests (unchanged)\\only the happy path};
+  \node[box, fill=gray!10, above=of diff] (issue) {linked issue\\intent $\iota$};
+  \node[box, fill=gray!10, below=of diff] (schema) {schema, migrations,\\other services};
+  \draw[-Stealth, warn, thick] (caller) -- node[above, font=\scriptsize] {breaks} (diff);
+  \draw[-Stealth] (test) -- (diff);
+  \draw[-Stealth] (issue) -- (diff);
+  \draw[-Stealth] (schema) -- (diff);
+  \node[draw=accent, dashed, thick, rounded corners, fit=(diff), inner sep=5pt] {};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Dashed box: a diff-only context $\mathcal{C}$. The changed return type is in the diff; the dereference that now fails is in an unchanged caller. A diff-only reviewer has half of $W_d$.
+  \item Rule \#10 (\texttt{rules/code-review.md}): ``A diff-only review cannot see the caller that now passes null, the invariant established two functions up, or the lock the new code should have taken.''
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Giving the reviewer context, and saying what it did not check}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Context worth retrieving before commenting}
+\begin{itemize}
+  \item callers and callees of every changed symbol
+  \item the tests that exercise the changed code
+  \item the linked issue / spec (intent)
+  \item existing helpers with similar names (DRY)
+  \item the project's rules file and module layering
+  \item recent history of the touched files
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Honest gaps}
+\begin{itemize}
+  \item Rule \#11: ``Say plainly when a check could not be performed --- no test coverage available, the dependency is opaque, the migration cannot be evaluated statically. A silent gap reads as a pass.''
+  \item Rule \#18: a 3,000-line diff is split, or reviewed in coherent slices with the slices named.
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2mm}
+This repo's \texttt{/pr-review} skill (\texttt{.claude/skills/pr-review/SKILL.md}) gives the read-only \texttt{reviewer} and \texttt{security-reviewer} subagents the same diff range, intent and output contract.
+\end{frame}
+
+\begin{frame}{Proposition 2: ranked output, recall and precision at $k$}
+\prop{monotonicity}{Let findings $f_1,\dots,f_n$ be sorted by confidence and let $t_k = 1$ if $f_k$ is a true positive, else 0 (each defect matched at most once). Then $R@k = \frac{1}{|D|}\sum_{j\le k} t_j$ is non-decreasing in $k$; $P@k = \frac{1}{k}\sum_{j\le k} t_j$ need not be monotone.}
+\small
+\textbf{Proof.}
+\begin{enumerate}
+  \item $R@(k+1) - R@k = t_{k+1}/|D| \ge 0$ because $t_{k+1}\in\{0,1\}$.
+  \item $P@(k+1) - P@k = \dfrac{k\,t_{k+1} - \sum_{j\le k} t_j}{k(k+1)}$, which is positive when $t_{k+1}=1$ and $P@k<1$, and negative when $t_{k+1}=0$ and $P@k>0$.
+  \item So reading further down a ranked list never loses recall; precision moves up and down with each label. \hfill$\square$
+\end{enumerate}
+Consequence: the reader chooses $k$ (their attention budget) after the fact. Nothing is lost by the reviewer reporting everything.
+\end{frame}
+
+\begin{frame}{The precision and recall curve of run A (Lista L08, Q8)}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{tikzpicture}[font=\scriptsize, x=4mm, y=36mm]
+  \draw[->] (0,0) -- (15,0) node[right] {$k$};
+  \draw[->] (0,0) -- (0,1.12);
+  \foreach \y in {0,0.5,1} \draw (0,\y) -- (-0.2,\y) node[left] {\y};
+  \foreach \x in {2,4,...,14} \draw (\x,0) -- (\x,-0.03) node[below] {\x};
+  \draw[accent, thick] plot coordinates {(1,1) (2,1) (3,1) (4,0.75) (5,0.8) (6,0.833) (7,0.714) (8,0.75) (9,0.667) (10,0.6) (11,0.636) (12,0.583) (13,0.538) (14,0.5)};
+  \draw[ok, thick, dashed] plot coordinates {(1,0.125) (2,0.25) (3,0.375) (4,0.375) (5,0.5) (6,0.625) (7,0.625) (8,0.75) (9,0.75) (10,0.75) (11,0.875) (12,0.875) (13,0.875) (14,0.875)};
+  \fill[warn] (4,0.75) circle (2pt);
+  \node[warn, right, font=\tiny] at (4.3,0.2) {dots: run B, $P{=}0.75$, $R{=}0.375$};
+  \fill[warn] (4,0.375) circle (2pt);
+  \node[accent] at (12,1.04) {$P@k$};
+  \node[ok] at (12,0.95) {$R@k$};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.42\textwidth}
+\small
+\begin{itemize}
+  \item 8 planted defects; run A reports 14 findings, labels by confidence \texttt{T T T F T T F T F F T F F F}.
+  \item $R@k$ (dashed) only rises; $P@k$ (solid) zig-zags.
+  \item At $k=6$: $P=5/6=0.833$, $R=5/8=0.625$, both better than run B.
+  \item Values computed by \texttt{numbers.py} (scratch) and \texttt{Listas/check/L08-check.py}.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 3: a severity filter caps recall}
+\prop{filtering bound}{Hypotheses: the instruction ``only report issues of severity $\ge \tau$'' is obeyed, and $D_\tau \subseteq D$ is the set of defects with severity $\ge \tau$. Then $R \le |D_\tau|/|D|$, whatever the model's skill.}
+\small
+\textbf{Proof.} Every reported finding has severity $\ge\tau$, so every true positive is in $D_\tau$: $TP \le |D_\tau|$. Divide by $|D|$. \hfill$\square$
+\begin{itemize}
+  \item Lista L08 Q8: $|D|=8$, three high-severity defects. Run B (``only high severity'') gets $R=3/8=0.375$, exactly the cap: recall $3/3$ on high, $0/5$ on medium.
+  \item The model did not get better; the threshold moved, and the medium defects vanished without trace.
+  \item Rule \#4 (\texttt{rules/code-review.md}): ``instructions to report only high-severity issues measurably \emph{reduce} recall on current models --- they obey, and real defects go unreported. Coverage first, ranking second.''
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4: $D$ is a normalised distance}
+\prop{range and geometry of $D$}{If $A, I \in [0,1]$, then $D = |A+I-1| \in [0,1]$, and $D = \sqrt{2}\,\cdot$ (Euclidean distance from $(I,A)$ to the line $A+I=1$).}
+\small
+\textbf{Step 1: ranges.} $A$ is a count of abstract types over all types, so $0\le A\le1$. For $I$: $C_a, C_e \ge 0$; if $C_a+C_e>0$ then $0 \le C_e \le C_a + C_e$ gives $0\le I\le1$; otherwise $I=0$ by convention.
+\vspace{1mm}
+
+\textbf{Step 2: range of $D$.} $A+I \in [0,2]$, so $A+I-1 \in [-1,1]$ and $|A+I-1| \in [0,1]$. $D=0$ exactly on the main sequence; $D=1$ only at $(0,0)$ and $(1,1)$.
+\vspace{1mm}
+
+\textbf{Step 3: geometry.} The distance from a point $(x,y)$ to the line $ax+by+c=0$ is $|ax+by+c|/\sqrt{a^2+b^2}$. With $a=b=1$, $c=-1$: distance $=|I+A-1|/\sqrt{2} = D/\sqrt2$. \hfill$\square$
+\vspace{1mm}
+
+Check (\texttt{numbers.py}): at $(I,A)=(0.5,0.125)$, $D=0.375$, Euclidean $0.2652$, ratio $1.4142$.
+\end{frame}
+
+\begin{frame}{The main sequence, with the five modules of Lista L08 Q7}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, scale=4.2]
+  \fill[warn!15] (0,0) -- (0.35,0) arc (0:90:0.35) -- cycle;
+  \fill[gray!20] (1,1) -- (0.65,1) arc (180:270:0.35) -- cycle;
+  \draw[->] (0,0) -- (1.08,0) node[below] {$I$};
+  \draw[->] (0,0) -- (0,1.08) node[left] {$A$};
+  \draw (1,0) -- (1,-0.02) node[below] {1}; \draw (0,1) -- (-0.02,1) node[left] {1};
+  \draw[accent, thick] (0,1) -- (1,0) node[pos=0.45, above, sloped] {main sequence};
+  \node[warn] at (0.16,0.16) {pain};
+  \node[gray] at (0.86,0.9) {uselessness};
+  \foreach \i/\a/\n/\p in {1/0/Api/above left, 0.5/0.125/Orders/below, 0.75/0.1667/Billing/above, 0/0.8/Contracts/right, 0/0/Shared/below right}
+     {\fill (\i,\a) circle (0.012); \node[\p] at (\i,\a) {\n};}
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \texttt{Shared}: $I=0$, $A=0$, $D=1$. Concrete code that others depend on: every change ripples, nothing can be substituted.
+  \item Agents tend to add ``helpers'' to such a shared module; the review question is whether the knowledge belongs to one owning module.
+  \item \texttt{Contracts}: $I=0$, $A=0.8$, $D=0.2$: stable and abstract, as it should be.
+  \item FSA ch 3: ``Classes that fall too far into the upper-righthand corner enter into what architects call the zone of uselessness'' \ldots\ ``the lower-lefthand corner enter the zone of pain''.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{The layered review pipeline}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 4mm,
+  box/.style={draw, rounded corners, align=center, minimum width=20mm, minimum height=13mm},
+  arr/.style={-Stealth, thick}]
+  \node[box, fill=gray!10] (pr) {PR from\\an agent};
+  \node[box, fill=ok!15, right=of pr] (l1) {\textbf{Layer 1}\\deterministic:\\build, lint, types,\\tests, SAST, fitness};
+  \node[box, fill=accent!15, right=of l1] (l2) {\textbf{Layer 2}\\AI specialists\\with rules and\\repo context};
+  \node[box, fill=yellow!25, right=of l2] (l3) {\textbf{Layer 3}\\human review,\\scaled by risk};
+  \node[box, fill=gray!10, right=of l3] (m) {merge};
+  \draw[arr] (pr) -- (l1); \draw[arr] (l1) -- (l2); \draw[arr] (l2) -- (l3); \draw[arr] (l3) -- (m);
+  \draw[arr, warn] (l1.south) -- ++(0,-6mm) -| node[pos=0.25, below, font=\scriptsize] {fail: back to the author / agent} (pr.south);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Order by cost: each layer is more expensive per finding than the one before, so cheap layers filter first.
+  \item ``Never spend model tokens on what a linter decides'' (\texttt{rules/08\_ai-code-review.md}); never spend human attention on what a model reliably catches.
+  \item CS146S F26 week 6 reading: ``Layered Code Review and Risk-Based Human Oversight''.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Layer 1: the deterministic gate}
+\small
+Anything a tool can decide with certainty belongs here: formatting, compile errors, type errors, failing tests, known insecure patterns, forbidden dependencies.
+\begin{lstlisting}[language=bash]
+# C# (rules/08_ai-code-review.md, "Code patterns")
+dotnet format --verify-no-changes && dotnet build -warnaserror && dotnet test
+\end{lstlisting}
+\begin{itemize}
+  \item \texttt{-warnaserror} turns compiler warnings into errors; for example CS0472 (``always false'') on a \texttt{null} check of a \texttt{decimal}, which Worked example 5 relies on.
+  \item SAST: Semgrep rules or Bandit (check B608, SQL built from strings) flag f-string SQL on every PR (Lista L08 Q10b).
+  \item Fitness functions (code section): a forbidden import or a dependency cycle fails the build before any human reads the PR.
+\end{itemize}
+\keyidea{A rule enforced by a failing build beats a rule in a prompt. Rule \#14: no style comments where a formatter or linter exists.}
+\end{frame}
+
+\begin{frame}{Layer 2: review architectures}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm,
+  box/.style={draw, rounded corners, align=center, minimum width=19mm, minimum height=7mm}]
+  \node[box, fill=gray!10] (d) {Diff + repo context};
+  \node[box, fill=accent!10, below left=6mm and -2mm of d] (s1) {Security};
+  \node[box, fill=accent!10, below=6mm of d] (s2) {Correctness};
+  \node[box, fill=accent!10, below right=6mm and -2mm of d] (s3) {Design};
+  \node[box, fill=ok!15, below=6mm of s2] (c) {Coordinator:\\dedupe, rank, cap};
+  \node[box, fill=gray!10, below=4mm of c] (o) {PR comments};
+  \foreach \s in {s1,s2,s3} {\draw[-Stealth] (d) -- (\s); \draw[-Stealth] (\s) -- (c);}
+  \draw[-Stealth] (c) -- (o);
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item \textbf{Single pass}: one prompt over the diff. Cheap; shallow; noisy.
+  \item \textbf{Specialists + coordinator}: narrow prompts per concern, one agent merges and ranks (Cloudflare, ``Coordinating Specialist Review Agents at Scale'').
+  \item \textbf{Context-rich}: the reviewer can search the repository, history and docs before commenting (Greptile, ``Beyond the Diff'').
+  \item The coordinator's job is \emph{precision}: dedupe, rank, drop style nits a linter owns.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Review in passes, one question each}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=3mm,
+  p/.style={draw, rounded corners, fill=accent!10, minimum width=20mm, minimum height=9mm, align=center}]
+  \node[p] (a) {correctness};
+  \node[p, right=of a] (b) {security};
+  \node[p, right=of b] (c) {data /\\concurrency};
+  \node[p, right=of c] (d) {performance};
+  \node[p, right=of d] (e) {tests};
+  \node[p, right=of e] (f) {maintain-\\ability};
+  \foreach \x/\y in {a/b,b/c,c/d,d/e,e/f} \draw[-Stealth] (\x) -- (\y);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Rule \#7: ``Review in passes with distinct objectives rather than one pass looking for everything \ldots\ A single pass reliably degrades into style comments.''
+  \item Each pass gets the same diff range, intent and output contract; the merge step dedupes and ranks (rule \#8: blocking, non-blocking, suggestions).
+  \item Same observation for humans in \emph{Agile Application Security} ch 10: understanding the code takes most of a reviewer's time, ``which is why most review comments are about readability''.
+  \item Performance pass: rule \#17, ``This might be slow'' is not a finding without a measurement.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Layer 3: risk-based human oversight}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 9mm, font=\small,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=26mm},
+  arr/.style={-Stealth, thick}]
+  \node[box, fill=gray!10] (pr) {Pull request};
+  \node[box, fill=accent!15, right=of pr] (cls) {Classify risk\\(paths, size, type)};
+  \node[box, fill=ok!15, right=12mm of cls, yshift=12mm] (low) {Low: CI + AI review\\auto-merge allowed};
+  \node[box, fill=yellow!20, right=12mm of cls] (mid) {Medium: CI + AI review\\+ one human};
+  \node[box, fill=warn!15, right=12mm of cls, yshift=-12mm] (high) {High: specialist human\\+ threat model};
+  \draw[arr] (pr) -- (cls);
+  \draw[arr] (cls.east) -- (low.west);
+  \draw[arr] (cls.east) -- (mid.west);
+  \draw[arr] (cls.east) -- (high.west);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item High-risk signals: auth, payments, migrations, concurrency, crypto, infrastructure, public API changes, large diffs.
+  \item Low-risk: docs, tests-only, dependency patch bumps with green CI, generated clients.
+  \item Encode the routing in CODEOWNERS and branch protection, not in memory. \emph{Agile Application Security} ch 10 likewise focuses manual security review on high-risk code (authentication, input handling, crypto).
+\end{itemize}
+\end{frame}
+
 \begin{frame}{Typical smells of AI-generated diffs}
 \begin{columns}[T]
 \begin{column}{0.5\textwidth}
@@ -121,178 +655,7 @@ Rule of thumb: the further a defect's evidence lies from the diff, the less an A
   \item \textbf{Design.} New coupling across layers, Law of Demeter violations, abstractions with one user?
   \item \textbf{Ownership.} Can you explain every line, and would you accept it from a human?
 \end{enumerate}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example 1 (Python): read this agent diff}
-\begin{lstlisting}[language=Python]
-# utils/dates.py already has: parse_iso(s: str) -> date
-from datetime import datetime
-
-def days_overdue(invoice: dict) -> int:
-    try:
-        due = datetime.strptime(invoice["due"], "%Y-%m-%d").date()  # new parser
-        today = datetime.now().date()                                # hidden clock
-        if due is None:                                              # impossible
-            return 0
-        return max((today - due).days, 0)
-    except Exception:                                                # swallows all
-        return 0
-
-def test_days_overdue():
-    assert days_overdue({"due": "2020-01-01"}) > 0                   # weak oracle
-\end{lstlisting}
-\small Before reading the next slide, list every problem you see.
-\end{frame}
-
-\begin{frame}{Worked example 1: the review comments}
-\small
-\begin{enumerate}
-  \item \textbf{Reuse}: \texttt{utils/dates.parse\_iso} already exists; two parsers will drift apart.
-  \item \textbf{Hidden dependency}: \texttt{datetime.now()} makes the function untestable at a fixed date. Pass \texttt{today} in.
-  \item \textbf{Impossible branch}: \texttt{strptime} never returns \texttt{None}. Dead code that suggests the author did not know.
-  \item \textbf{Swallowed errors}: a malformed date (a data bug) silently becomes ``not overdue''. Let it raise, or handle the specific \texttt{ValueError} and log it.
-  \item \textbf{Weak oracle}: \texttt{> 0} passes for almost any implementation. Assert exact values at boundaries: due today, due yesterday, due tomorrow.
-\end{enumerate}
-\vspace{1mm}
-None of these fail a test. Items 1, 4 and 5 are the kind an AI reviewer can miss, because the evidence (another file, the data contract, the test's strength) is outside the changed lines.
-\end{frame}
-
-\begin{frame}[fragile]{Worked example 2 (C\#): passes tests, still a blocker}
-\begin{lstlisting}[language={[Sharp]C}]
-// Agent version: green tests, string-built SQL (injection)
-public Task<Order?> FindAsync(string customer) =>
-    _db.QuerySingleOrDefaultAsync<Order>(
-        $"SELECT * FROM Orders WHERE Customer = '{customer}'");
-
-// Reviewed version: parameterized, explicit columns
-public Task<Order?> FindAsync(string customer) =>
-    _db.QuerySingleOrDefaultAsync<Order>(
-        "SELECT Id, Customer, Total FROM Orders WHERE Customer = @customer",
-        new { customer });
-\end{lstlisting}
-\small
-\begin{itemize}
-  \item Tests with friendly inputs pass for both versions; only an input such as \texttt{x' OR '1'='1} separates them.
-  \item This is the class of defect AI reviewers and SAST tools \emph{do} catch well. Automate it, and spend human attention elsewhere.
-\end{itemize}
-\end{frame}
-
-% ---------------------------------------------------------------
-\begin{frame}{Risk-based human oversight}
-\begin{center}
-\begin{tikzpicture}[node distance=5mm and 9mm, font=\small,
-  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=26mm},
-  arr/.style={-Stealth, thick}]
-  \node[box, fill=gray!10] (pr) {Pull request};
-  \node[box, fill=accent!15, right=of pr] (cls) {Classify risk\\(paths, size, type)};
-  \node[box, fill=ok!15, right=12mm of cls, yshift=12mm] (low) {Low: CI + AI review\\auto-merge allowed};
-  \node[box, fill=yellow!20, right=12mm of cls] (mid) {Medium: CI + AI review\\+ one human};
-  \node[box, fill=warn!15, right=12mm of cls, yshift=-12mm] (high) {High: specialist human\\+ threat model};
-  \draw[arr] (pr) -- (cls);
-  \draw[arr] (cls.east) -- (low.west);
-  \draw[arr] (cls.east) -- (mid.west);
-  \draw[arr] (cls.east) -- (high.west);
-\end{tikzpicture}
-\end{center}
-\small
-\begin{itemize}
-  \item High-risk signals: auth, payments, migrations, concurrency, crypto, infrastructure, public API changes, large diffs.
-  \item Low-risk: docs, tests-only, dependency patch bumps with green CI, generated clients.
-  \item Encode the routing in CODEOWNERS and branch protection, not in memory. (CS146S F26 W6 reading: ``Layered Code Review and Risk-Based Human Oversight''.)
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Review architectures}
-\begin{columns}[T]
-\begin{column}{0.5\textwidth}
-\begin{center}
-\begin{tikzpicture}[font=\footnotesize, node distance=4mm,
-  box/.style={draw, rounded corners, align=center, minimum width=19mm, minimum height=7mm}]
-  \node[box, fill=gray!10] (d) {Diff + repo context};
-  \node[box, fill=accent!10, below left=6mm and -2mm of d] (s1) {Security};
-  \node[box, fill=accent!10, below=6mm of d] (s2) {Correctness};
-  \node[box, fill=accent!10, below right=6mm and -2mm of d] (s3) {Design};
-  \node[box, fill=ok!15, below=6mm of s2] (c) {Coordinator:\\dedupe, rank, cap};
-  \node[box, fill=gray!10, below=4mm of c] (o) {PR comments};
-  \foreach \s in {s1,s2,s3} {\draw[-Stealth] (d) -- (\s); \draw[-Stealth] (\s) -- (c);}
-  \draw[-Stealth] (c) -- (o);
-\end{tikzpicture}
-\end{center}
-\end{column}
-\begin{column}{0.48\textwidth}
-\small
-\begin{itemize}
-  \item \textbf{Single pass}: one prompt over the diff. Cheap; shallow; noisy.
-  \item \textbf{Specialists + coordinator}: narrow prompts per concern, one agent merges and ranks (Cloudflare, ``Coordinating Specialist Review Agents at Scale'').
-  \item \textbf{Context-rich}: the reviewer can search the repository, history and docs before commenting (Greptile, ``Beyond the Diff'').
-  \item The coordinator's job is \emph{precision}: cap the number of comments; drop style nits a linter owns.
-\end{itemize}
-\end{column}
-\end{columns}
-\end{frame}
-
-\begin{frame}[fragile]{Custom review rules: concrete and checkable}
-\begin{lstlisting}
-## Review rules (read by the AI reviewer on every PR)
-R1  SQL is parameterized. Flag any string interpolation or
-    concatenation passed to Execute/Query/execute().
-R2  No new date/time parsing outside utils/dates.py.
-R3  Domain code (src/Shop.Domain) must not reference
-    Shop.Infrastructure. Flag new using/import lines.
-R4  Every new public function has a test that fails without it.
-R5  No `except Exception` / `catch (Exception)` without rethrow or
-    a log line that includes the exception.
-Format: one comment per finding: rule id, file:line, why, fix.
-Do not comment on formatting; the linter owns it.
-\end{lstlisting}
-\small Good rules name a \emph{location}, a \emph{pattern} and a \emph{fix}. ``Write clean code'' is not a rule; it generates noise.
-\end{frame}
-
-\begin{frame}{Measuring a reviewer: precision and recall}
-Plant $D$ known defects across PRs; run the reviewer; classify its comments.
-\[
-\text{recall} = \frac{TP}{TP + FN} = \frac{\text{planted defects flagged}}{D},
-\qquad
-\text{precision} = \frac{TP}{TP + FP} = \frac{\text{useful}}{\text{all comments}}
-\]
-\small
-\begin{itemize}
-  \item Example: 10 planted defects, 7 flagged; 25 comments, of which 9 are useful (the 7 hits plus 2 real unplanted issues): recall $=0.7$, precision $=9/25=0.36$.
-  \item Low precision is not harmless: people stop reading the bot, and recall in practice collapses.
-  \item Report recall \emph{by defect type} (logic, security, design). One reviewer can look strong on security and blind on design.
-  \item With $D=10$ the uncertainty is large (Class 11 covers error bars). Treat one run as a smoke test.
-\end{itemize}
-\end{frame}
-
-% ---------------------------------------------------------------
-\section{Design quality}
-\begin{frame}{Design quality under high-volume generation}
-\small
-\begin{itemize}
-  \item \textbf{DRY} (\emph{The Pragmatic Programmer}, \S7 The Evils of Duplication): duplication of \emph{knowledge}, not just text. Agents that cannot see a helper will re-create it.
-  \item \textbf{Orthogonality} (\S8): changing one thing should not ripple through unrelated modules. Watch diffs that touch many directories for a small feature.
-  \item \textbf{Decoupling and the Law of Demeter} (\S26): \texttt{order.Customer.Address.City.Name} chains couple you to four types.
-  \item \textbf{Designing for change} (Gamma et al., ch 1): ``program to an interface, not an implementation''; ``favor object composition over class inheritance''.
-  \item \textbf{Modularity} (\emph{Fundamentals of Software Architecture}, ch 3): cohesion and coupling are measurable; track them over time.
-\end{itemize}
-\keyidea{Agents optimise for the task in front of them. Design quality is a property of the whole codebase over time, so it has to be defended by people and by automated checks.}
-\end{frame}
-
-\begin{frame}[fragile]{Fitness functions: let CI defend the architecture}
-\emph{Fundamentals of Software Architecture}, ch 6 (Measuring and Governing Architecture Characteristics): an automated check that an architectural property still holds.
-\begin{lstlisting}[language={[Sharp]C}]
-// xUnit + NetArchTest: domain must not depend on infrastructure
-[Fact]
-public void Domain_does_not_depend_on_infrastructure()
-{
-    var result = Types.InAssembly(typeof(Order).Assembly)
-        .That().ResideInNamespace("Shop.Domain")
-        .ShouldNot().HaveDependencyOn("Shop.Infrastructure")
-        .GetResult();
-    Assert.True(result.IsSuccessful);
-}
-\end{lstlisting}
-\small Python equivalent: an \texttt{import-linter} ``layers'' contract run in CI. A rule enforced by a failing build beats a rule in a prompt.
+\src{\emph{Agile Application Security} ch 10: checklists ``should be short and focused'' and remind reviewers of ``things that tools won't find for you''; build them ``from issues that you find in production or in pen testing''.}
 \end{frame}
 
 \begin{frame}{Review the agent's tests before its code}
@@ -311,6 +674,39 @@ public void Domain_does_not_depend_on_infrastructure()
 \end{itemize}
 \end{frame}
 
+\begin{frame}[fragile]{Custom review rules: concrete and checkable}
+\begin{lstlisting}
+## Review rules (read by the AI reviewer on every PR)
+R1  SQL is parameterized. Flag any string interpolation or
+    concatenation passed to Execute/Query/execute().
+R2  No new date/time parsing outside utils/dates.py.
+R3  Domain code (src/Shop.Domain) must not reference
+    Shop.Infrastructure. Flag new using/import lines.
+R4  Every new public function has a test that fails without it.
+R5  No `except Exception` / `catch (Exception)` without rethrow or
+    a log line that includes the exception.
+Format: one comment per finding: rule id, file:line, why, fix.
+Do not comment on formatting; the linter owns it.
+\end{lstlisting}
+\small Good rules name a \emph{location}, a \emph{pattern} and a \emph{fix}. ``Write clean code'' is not a rule; it generates noise. R1 and R3 can also be Layer 1 checks: move them there when you can.
+\end{frame}
+
+\begin{frame}[fragile]{A rule in this repo's format: Why and Check}
+\begin{lstlisting}
+7. Every public endpoint checks object ownership in the data-access layer.
+   *Why:* missing object-level authorization is invisible in a controller diff.
+   *Check:* grep handlers for `[Authorize]` without a repository-level owner filter.
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item \emph{Why} lets a reviewer (or a later maintainer) judge edge cases instead of applying the rule blindly.
+  \item \emph{Check} makes the rule falsifiable: a reviewer can show it fired, or did not.
+  \item A finding cites it as \texttt{pack-id\#7}; disagreement then becomes a proposed edit to the rule, not an argument in a PR thread.
+  \item This rule targets exactly the F2 finding of Worked example 2 (no ownership check).
+\end{itemize}
+\src{Source: \texttt{rules/08\_ai-code-review.md}, ``Code patterns''.}
+\end{frame}
+
 \begin{frame}{A review workflow that scales}
 \begin{enumerate}
   \item \textbf{Small PRs}: one intent per PR; ask the agent to split large changes.
@@ -319,32 +715,692 @@ public void Domain_does_not_depend_on_infrastructure()
   \item \textbf{Automated gates}: linters, tests, SAST, fitness functions, AI reviewer.
   \item \textbf{Human review by risk tier}: read tests first, then the diff, then the context around it.
   \item \textbf{Defend it}: the author (you, not the agent) can explain every line in review.
+  \item \textbf{Approve with a reason} when the change is good (rule \#13): a process that only objects trains people to route around it.
 \end{enumerate}
 \end{frame}
 
-\begin{frame}{Pitfalls}
-\begin{itemize}
-  \item \textbf{Automation bias}: a green AI review is read as approval. It is one signal, not a decision.
-  \item \textbf{LGTM on large diffs}: review quality drops with size; split instead of skimming.
-  \item \textbf{Reviewing only the changed lines}: duplication and coupling live outside them.
-  \item \textbf{Noisy bots}: dozens of style nits train the team to ignore every comment.
-  \item \textbf{Prompt rules instead of build rules}: if a property matters, make CI fail on it.
-  \item \textbf{Merging code nobody can explain}: the cost arrives at the first incident.
-\end{itemize}
-\pitfall{An AI reviewer reading untrusted PR text is itself an injection target (Class 10). Do not give it write or merge permissions.}
+% ===============================================================
+\section{Worked examples}
+\begin{frame}[fragile]{Worked example 1 (Python): read this agent diff}
+\begin{lstlisting}[language=Python]
+# utils/dates.py already has: parse_iso(s: str) -> date
+from datetime import datetime
+
+def days_overdue(invoice: dict) -> int:
+    try:
+        due = datetime.strptime(invoice["due"], "%Y-%m-%d").date()  # new parser
+        today = datetime.now().date()                                # hidden clock
+        if due is None:                                              # impossible
+            return 0
+        return max((today - due).days, 0)
+    except Exception:                                                # swallows all
+        return 0
+
+def test_days_overdue():
+    assert days_overdue({"due": "2020-01-01"}) > 0                   # weak oracle
+\end{lstlisting}
+\small \textbf{Problem.} Before reading the next slide, list every problem you see and classify each with the checklist (intent, tests, reuse, errors, design).
 \end{frame}
 
-% ---------------------------------------------------------------
+\begin{frame}{Worked example 1: the review comments}
+\small
+\begin{enumerate}
+  \item \textbf{Reuse}: \texttt{utils/dates.parse\_iso} already exists; two parsers will drift apart (DRY, inadvertent duplication).
+  \item \textbf{Hidden dependency}: \texttt{datetime.now()} makes the function untestable at a fixed date. Pass \texttt{today} in.
+  \item \textbf{Impossible branch}: \texttt{strptime} never returns \texttt{None}. Dead code that suggests the author did not know.
+  \item \textbf{Swallowed errors}: a malformed date (a data bug) silently becomes ``not overdue''. Let it raise, or handle the specific \texttt{ValueError} and log it.
+  \item \textbf{Weak oracle}: \texttt{> 0} passes for almost any implementation. Assert exact values at boundaries: due today, due yesterday, due tomorrow.
+\end{enumerate}
+\vspace{1mm}
+\textbf{Interpretation.} None of these fail a test. Items 1, 4 and 5 are the kind an AI reviewer can miss: by Proposition 1, their witnesses (another file, the data contract, the test's strength) are outside the changed lines.
+\end{frame}
+
+% ---------------- WE2: Lista L08 Q10
+\begin{frame}{Worked example 2: review an agent's diff (Lista L08, Q10)}
+\small
+\textbf{Problem} (Lista L08, Q10, original exercise). The PR ``Add order cancellation'' (code on the motivation slide) adds \texttt{cancel\_order} to \texttt{services/orders.py}. Givens: \texttt{db} is a \texttt{sqlite3} connection with \texttt{row\_factory = sqlite3.Row}; \texttt{user} is the authenticated user's id; \texttt{refund(amount)} sends money back through the payment provider; statuses are \texttt{paid}, \texttt{shipped}, \texttt{cancelled}.
+\begin{enumerate}[(a)]
+  \item Write every finding in the contract format (\texttt{file:line}, claim, scenario, severity, confidence). No exploit payload.
+  \item Which finding should never have reached a human or AI reviewer, and which layer should have caught it?
+  \item Propose a corrected function and show each finding fixed.
+\end{enumerate}
+\textbf{Method.} Run the passes in order: correctness, security, data/concurrency, then tests. For each suspicion, build the scenario before writing it down (rule \#1).
+\end{frame}
+
+\begin{frame}{Worked example 2: findings F1--F3}
+\footnotesize
+\begin{tabular}{@{}p{0.07\textwidth}p{0.11\textwidth}p{0.5\textwidth}p{0.08\textwidth}p{0.09\textwidth}@{}}
+\toprule
+ & Where & Claim and scenario & Sev. & Conf.\\
+\midrule
+F1 & \texttt{:3} & Query built by interpolating \texttt{order\_id}. An id containing a quote changes the SQL text; observed with a trailing quote: \texttt{sqlite3.OperationalError: unrecognized token}. & high & high\\
+F2 & \texttt{:1--8} & \texttt{user} is never used: no object-level authorization. Mallory calls \texttt{cancel\_order(db, "mallory", "A1")} on Alice's order $\to$ cancelled, 40.0 refunded. & high & high\\
+F3 & \texttt{:6--9} & Only \texttt{shipped} is rejected, so a \texttt{cancelled} order can be cancelled again. Double click or client retry on \texttt{A1} $\to$ \texttt{refund(40.0)} twice. & high & high\\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+
+\small Each row is refutable: an author can run the scenario and see it fail or not. That is what rule \#1 buys.
+\end{frame}
+
+\begin{frame}{Worked example 2: findings F4--F5 and the right layer}
+\footnotesize
+\begin{tabular}{@{}p{0.07\textwidth}p{0.11\textwidth}p{0.5\textwidth}p{0.08\textwidth}p{0.09\textwidth}@{}}
+\toprule
+F4 & \texttt{:8--10} & Refund sent before the status change is committed; read-check-write not atomic. \texttt{commit()} fails after \texttt{refund()} $\to$ money returned, order still \texttt{paid}, refundable again; two concurrent calls can both read \texttt{paid}. & high & medium\\
+F5 & \texttt{:5} & ``Not found'' returns no reason; the UI cannot tell the user why. & low & high\\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+\small
+\begin{itemize}
+  \item F4's confidence is medium: it depends on deployment concurrency, which the diff does not show (Proposition 1 again). Reported anyway, labelled.
+  \item F5 is reported and ranked last (rule \#4: report, then rank).
+  \item \textbf{(b)} F1 belongs to Layer 1: Semgrep's Python rules or Bandit (B608) flag f-string SQL on every PR. Human and model attention belong on F2--F4, which need intent (``only the owner may cancel'') and state reasoning no linter has.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2: the fix (c)}
+\begin{lstlisting}[language=Python]
+def cancel_order(db, user, order_id: str) -> dict:
+    with db:                                   # one transaction; rolls back on error
+        cur = db.execute(
+            "UPDATE orders SET status = 'cancelled' "
+            "WHERE id = ? AND owner_id = ? AND status = 'paid'",
+            (order_id, user))
+        if cur.rowcount == 0:
+            return {"ok": False, "reason": "not found or not cancellable"}
+        total = db.execute("SELECT total FROM orders WHERE id = ?",
+                           (order_id,)).fetchone()["total"]
+    refund(total)                              # only after the state change is committed
+    return {"ok": True}
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item One conditional \texttt{UPDATE} carries ownership (F2) and state (F3) inside the database, parameterized (F1), in a transaction, refund after commit (F4).
+  \item Remaining limit: if \texttt{refund} fails after the commit, the order is cancelled but not refunded. A production fix records the refund in an outbox row in the same transaction and lets a worker send it idempotently.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2: evidence, as regression tests}
+\begin{lstlisting}[language=Python]
+from review_fix import cancel_order, make_db, REFUNDS   # Listas/check/L08/
+
+def test_other_users_order_is_refused():               # F2
+    db = make_db(); REFUNDS.clear()
+    assert cancel_order(db, "mallory", "A1")["ok"] is False
+    assert REFUNDS == []
+
+def test_second_cancel_does_not_refund_again():        # F3
+    db = make_db(); REFUNDS.clear()
+    cancel_order(db, "alice", "A1")
+    assert cancel_order(db, "alice", "A1")["ok"] is False
+    assert REFUNDS == [40.0]
+
+def test_quote_in_id_is_data():                        # F1
+    assert cancel_order(make_db(), "alice", "A1'")["ok"] is False
+\end{lstlisting}
+\small \textbf{Verify.} All three pass on the fix (run in scratch). \texttt{Listas/check/L08/review\_fix.py} runs the same scenarios on the agent's version: it refunded Mallory (\texttt{[40.0]}), refunded twice (\texttt{[40.0, 40.0]}) and raised \texttt{OperationalError} on the quote. Fail before, pass after.
+\end{frame}
+
+% ---------------- WE3: Lista L08 Q8
+\begin{frame}{Worked example 3: scoring a reviewer (Lista L08, Q8)}
+\small
+\textbf{Problem} (Lista L08, Q8, original exercise). A team plants 8 defects in three PRs: 3 high severity, 5 medium. The same model reviews twice.
+\begin{itemize}
+  \item Run A, prompt ``report every issue that survives verification, with a confidence'': 14 findings; sorted by confidence, matches are \texttt{T T T F T T F T F F T F F F}.
+  \item Run B adds ``only report high-severity issues'': 4 findings, 3 of them the 3 high-severity planted defects, the fourth a false positive.
+\end{itemize}
+\begin{enumerate}[(a)]
+  \item Recall, precision and $F_1$ for A and B.
+  \item The team reads only the top 6 findings of A. Precision and recall of that cut?
+  \item Which configuration should the team adopt, and what did B lose?
+\end{enumerate}
+\textbf{Method.} Count $TP$, $FP$, $FN$ from the labels; apply the definitions; then use Propositions 2 and 3 to interpret.
+\end{frame}
+
+\begin{frame}{Worked example 3: steps}
+\small
+\textbf{(a) Run A.} $TP = 7$ (count of T), $FP = 14 - 7 = 7$, $FN = 8 - 7 = 1$.
+\[
+R_A = \tfrac{7}{8} = 0.875,\quad P_A = \tfrac{7}{14} = 0.5,\quad F_{1,A} = \tfrac{2(0.5)(0.875)}{1.375} = 0.6364.
+\]
+\textbf{(a) Run B.} $TP = 3$, $FP = 1$, $FN = 5$.
+\[
+R_B = \tfrac{3}{8} = 0.375,\quad P_B = \tfrac{3}{4} = 0.75,\quad F_{1,B} = \tfrac{2(0.75)(0.375)}{1.125} = 0.5.
+\]
+\textbf{(b) Top 6 of A.} Labels \texttt{T T T F T T}: $TP=5$.
+\[
+P@6 = \tfrac{5}{6} = 0.8333,\quad R@6 = \tfrac{5}{8} = 0.625,\quad F_1 = 0.7143.
+\]
+\src{All values reproduced by \texttt{Listas/check/L08-check.py} (prints ``L08: all numbers reproduced'').}
+\end{frame}
+
+\begin{frame}{Worked example 3: answer and interpretation}
+\small
+\textbf{(c) Answer.} Adopt A with ranking. Reading A's top 6 gives \emph{higher} precision than B ($0.833$ vs $0.75$) and much higher recall ($0.625$ vs $0.375$), and the rest of the list is still there.
+\begin{itemize}
+  \item B's recall is $3/3 = 1$ on high-severity defects and $0/5 = 0$ on medium ones: exactly the cap of Proposition 3.
+  \item The instruction did not make the model better; it silently moved a threshold, and medium defects (which often become incidents) disappeared without trace.
+  \item Repo rule (\texttt{code-review\#4}): report everything that survives verification, keep severity and confidence separate, \emph{rank afterwards}.
+\end{itemize}
+\keyidea{Filtering is irreversible and invisible; ranking is reversible and visible. Put the threshold in the reader's hands.}
+\end{frame}
+
+% ---------------- WE4: Lista L08 Q7
+\begin{frame}{Worked example 4: metrics as a CI gate (Lista L08, Q7)}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=8mm and 2mm, m/.style={draw, rounded corners, minimum width=14mm, minimum height=6mm}]
+  \node[m, fill=gray!10] (api) {Api 0/4};
+  \node[m, below left=of api] (ord) {Orders 1/8};
+  \node[m, below right=of api] (bil) {Billing 1/6};
+  \node[m, below=of ord, fill=accent!10] (con) {Contracts 4/5};
+  \node[m, below=of bil] (sha) {Shared 0/6};
+  \draw[-Stealth] (api) -- (ord); \draw[-Stealth] (api) -- (bil);
+  \draw[-Stealth] (api.west) -- ++(-24mm,0) |- (con.west);
+  \draw[-Stealth] (ord) -- (con); \draw[-Stealth] (ord) -- (sha);
+  \draw[-Stealth] (bil) -- (con); \draw[-Stealth] (bil) -- (sha);
+  \draw[-Stealth, warn, very thick] (bil) -- node[above, font=\scriptsize] {new} (ord);
+\end{tikzpicture}
+\end{center}
+\scriptsize Labels: abstract types / all types. Arrow = ``references''.
+\end{column}
+\begin{column}{0.51\textwidth}
+\small
+\textbf{Problem} (Lista L08, Q7, original exercise on FSA ch 3 Eq.\ 3-3 to 3-5 and ch 6 Example 6-3). After an agent's PR, a .NET solution has the graph shown; the red edge is new.
+\begin{enumerate}[(a)]
+  \item $C_a, C_e, I, A, D$ per module.
+  \item A fitness function fails any module with $D > 0.5$. Which fails, and what does its position mean?
+  \item $I$ and $D$ for \texttt{Orders} and \texttt{Billing} before the PR. Worth a comment?
+  \item A follow-up PR adds \texttt{Orders}$\to$\texttt{Billing}. What happens?
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Worked example 4: steps (a) and (b)}
+\small
+Count arrows in ($C_a$) and out ($C_e$), then apply the definitions:
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Module & $C_a$ & $C_e$ & $I$ & $A$ & $D$\\
+\midrule
+\texttt{Api} & 0 & 3 & $3/3=1$ & 0 & $|0+1-1|=0$\\
+\texttt{Orders} & 2 (Api, Billing) & 2 & $2/4=0.5$ & $1/8=0.125$ & $0.375$\\
+\texttt{Billing} & 1 (Api) & 3 & $3/4=0.75$ & $1/6=0.1667$ & $0.0833$\\
+\texttt{Contracts} & 3 & 0 & 0 & $4/5=0.8$ & $0.2$\\
+\texttt{Shared} & 2 & 0 & 0 & 0 & $|0+0-1|=1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{(b)} Only \texttt{Shared} fails ($D=1>0.5$); \texttt{fitness.py} printed \texttt{fails D<=0.5: ['Shared']}. $I=0$, $A=0$ is the zone of pain: concrete code others depend on. Remedy: move each helper to the module that owns the knowledge, or put an abstraction in front.
+\end{frame}
+
+\begin{frame}{Worked example 4: steps (c), (d) and interpretation}
+\small
+\textbf{(c) Before the PR} (no \texttt{Billing}$\to$\texttt{Orders}):
+\begin{itemize}
+  \item \texttt{Orders}: $C_a=1$, $C_e=2$, $I=2/3=0.6667$, $D=|0.125+0.6667-1|=0.2083$.
+  \item \texttt{Billing}: $C_a=1$, $C_e=2$, $I=0.6667$, $D=|0.1667+0.6667-1|=0.1667$.
+\end{itemize}
+After the PR \texttt{Orders} became more stable ($I$: $0.667\to0.5$) and further from the main sequence ($D$: $0.208\to0.375$). No threshold is crossed, but a new edge between two \emph{domain} modules is a design decision: the comment asks why \texttt{Billing} needs \texttt{Orders} (probably a type that belongs in \texttt{Contracts}).
+\vspace{1mm}
+
+\textbf{(d)} \texttt{Orders}$\to$\texttt{Billing} plus \texttt{Billing}$\to$\texttt{Orders} is a cycle; \texttt{TopologicalSorter.prepare()} raises \texttt{CycleError} (observed: \texttt{cycle detected: ['Orders', 'Billing', 'Orders']}). The build fails before any human reads the PR.
+\keyidea{Thresholds catch the extreme; review catches the direction of drift. Use both.}
+\end{frame}
+
+% ---------------- WE5: Lista L08 Q9
+\begin{frame}[fragile]{Worked example 5: spot the slop (Lista L08, Q9)}
+\small Task given to the agent: ``apply the customer's percentage discount at checkout''. The repo already has \texttt{Money.ApplyPercent(amount, pct)} $=$ \texttt{Math.Round(amount * (1 - pct / 100m), 2, MidpointRounding.ToEven)}. The PR adds (compiles, its test passes):
+\begin{lstlisting}[language=CSharp,numbers=left,numberstyle=\tiny,basicstyle=\ttfamily\tiny]
+public interface IDiscountCalculator { decimal Apply(decimal price, decimal pct); }
+public interface IDiscountCalculatorFactory { IDiscountCalculator Create(); }
+public sealed class DiscountCalculatorFactory : IDiscountCalculatorFactory
+{   // Creates a new discount calculator.
+    public IDiscountCalculator Create() => new DiscountCalculator(); }
+public sealed class DiscountCalculator : IDiscountCalculator
+{   // This method applies the discount to the price.
+    public decimal Apply(decimal price, decimal pct)
+    {   if (pct == null) throw new ArgumentNullException(nameof(pct));
+        try {   // Calculate the discounted price
+                var result = price - price * pct / 100m;
+                return Math.Round(result, 2); }       // Round the result
+        catch (Exception ex) { Console.WriteLine(ex.Message); return price; }
+    } }
+\end{lstlisting}
+(a) List the slop. (b) Which part changes behaviour? (c) Write the replacement. \src{Layout compressed from the list's 28 lines; same code.}
+\end{frame}
+
+\begin{frame}{Worked example 5: steps}
+\small
+\textbf{(a) Slop} (each adds surface with no requirement behind it):
+\begin{itemize}
+  \item One-implementation interface and a factory for one product (lines 1--5): speculative generality; nothing varies.
+  \item The whole class duplicates the knowledge in \texttt{Money.ApplyPercent}: a DRY violation in PP \S7's sense (one business rule, two places). The next rounding-policy change will miss one copy.
+  \item \texttt{pct == null} on a \texttt{decimal} (a value type): impossible state; the compiler warns CS0472 (``always false'').
+  \item Comments that narrate the code instead of stating a constraint.
+\end{itemize}
+\textbf{(b) Worse than slop.} The catch-all prints the message and returns the \emph{undiscounted} price. Observed (\texttt{Listas/check/L08/slop/}, \texttt{dotnet run}): \texttt{Apply(decimal.MaxValue, -50m)} printed ``Value was either too large or too small for a Decimal.'' and returned the undiscounted price, while \texttt{Money.ApplyPercent} raised \texttt{OverflowException}. A negative percentage also passes unchecked.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 5: answer}
+\textbf{(c) Replacement.} Delete everything the agent wrote; validate at the boundary and call the existing helper:
+\begin{lstlisting}[language=CSharp]
+if (pct is < 0m or > 100m)
+    throw new ArgumentOutOfRangeException(nameof(pct), pct, "discount must be 0..100%");
+var total = Money.ApplyPercent(subtotal, pct);
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item \textbf{Equivalence check} from the list: on 49 ordinary inputs (7 prices $\times$ 7 percentages) the agent's method and the helper agreed on every case (\texttt{ordinary inputs: 49 cases, 0 differ}), so deleting the duplicate changes no ordinary result.
+  \item Still needed: a test for the range check (0, 100, $-1$, 101).
+  \item \textbf{Interpretation.} ``What would I delete?'' Here: all of it. Slop is not unfamiliar style (naming, \texttt{var}, expression bodies cost nothing to keep); it is surface a maintainer must carry.
+\end{itemize}
+\end{frame}
+
+% ---------------- WE6: PP Ex 27 = Lista L08 Q4
+\begin{frame}[fragile]{Worked example 6: Law of Demeter (PP Ex.\ 27; Lista L08, Q4)}
+\small
+\textbf{Problem.} Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 5 \S26, Exercise 27, printed p.~143 (answer in Appendix B, p.~294). ``Determine if the method calls shown are allowed according to the Law of Demeter.'' This example is in C++.
+\begin{lstlisting}[language=C++]
+void processTransaction(BankAccount acct, int) {
+    Person *who;
+    Money amt;
+
+    amt.setValue(123.45);
+    acct.setBalance(amt);
+    who = acct.getOwner();
+    markWorkflow(who->name(), SET_BALANCE);
+}
+\end{lstlisting}
+\textbf{Method.} For each call, classify the receiver against the four permitted kinds (itself, a parameter, an object it created, a directly held component).
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 6: steps and answer}
+\small
+\begin{center}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Call & Receiver is & Allowed?\\
+\midrule
+\texttt{amt.setValue(123.45)} & an object the function created & yes\\
+\texttt{acct.setBalance(amt)} & a parameter & yes\\
+\texttt{acct.getOwner()} & a parameter & yes\\
+\texttt{who->name()} & an object returned by a parameter & \textbf{no}\\
+\texttt{markWorkflow(\ldots)} & a free function, not a method on an object & yes\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Answer} (agrees with the book, p.~294): replace the last two lines by \texttt{markWorkflow(acct.name(), SET\_BALANCE)}. The C\# version from the rule file:
+\begin{lstlisting}[language=CSharp]
+var city = order.Customer.Address.City;        // smell: navigates the object graph
+public sealed class Order                       // fix: ask the owner of the knowledge
+{ public string ShippingCity() => Customer.ShippingCity(); }
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 7 (C\#): passes tests, still a blocker}
+\begin{lstlisting}[language=CSharp]
+// Agent version: green tests, string-built SQL (injection)
+public Task<Order?> FindAsync(string customer) =>
+    _db.QuerySingleOrDefaultAsync<Order>(
+        $"SELECT * FROM Orders WHERE Customer = '{customer}'");
+
+// Reviewed version: parameterized, explicit columns
+public Task<Order?> FindAsync(string customer) =>
+    _db.QuerySingleOrDefaultAsync<Order>(
+        "SELECT Id, Customer, Total FROM Orders WHERE Customer = @customer",
+        new { customer });
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Tests with friendly inputs pass for both versions; only an input containing a quote separates them (finding states the class and path, no payload: rule \#6).
+  \item This is the class of defect AI reviewers and SAST tools \emph{do} catch well. Automate it in Layer 1 and spend human attention elsewhere.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Code}
+\begin{frame}[fragile]{Code 1 (Python): score a reviewer against planted defects}
+\begin{lstlisting}[language=Python]
+def score(planted: set[str], reported: set[str]) -> dict[str, float]:
+    """planted/reported: defect ids such as 'PR3:Orders.cs:42'."""
+    tp = len(planted & reported)
+    return {"recall": tp / len(planted),
+            "precision": tp / len(reported) if reported else 0.0,
+            "missed": sorted(planted - reported)}
+
+def by_class(planted: dict[str, str], reported: set[str]) -> dict[str, str]:
+    """planted: id -> class ('logic'|'security'|'design'); 'found/total' per class."""
+    out = {}
+    for cls in sorted(set(planted.values())):
+        ids = {i for i, c in planted.items() if c == cls}
+        out[cls] = f"{len(ids & reported)}/{len(ids)}"
+    return out
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item \texttt{score} is the rule file's code pattern; \texttt{by\_class} reports counts, not percentages (the lab: ten defects give a coarse estimate).
+  \item Ids are matched exactly, so the matching rule (which finding counts as which defect) is applied \emph{before} scoring, by a human, with the sealed defect list.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 1: run it, and what to check}
+Ten planted defects (4 logic, 3 security, 3 design); the reviewer reports 12 ids, 7 of which are planted:
+\begin{lstlisting}
+{'recall': 0.7, 'precision': 0.5833333333333334,
+ 'missed': ['P2:b.cs:9', 'P4:d.cs:20', 'P5:e.cs:50']}
+{'design': '1/3', 'logic': '3/4', 'security': '3/3'}
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Output observed from \texttt{score.py} in the scratch folder (made-up ids, real computation).
+  \item The headline $R=0.7$ hides the pattern: security $3/3$, design $1/3$. Exactly what Proposition 1 predicts: design defects have witnesses outside the diff.
+  \item Here the 5 non-matching ids all count as false positives. In the lab, first separate real-but-unplanted issues from noise, then compute precision both ways and report both.
+  \item \textbf{Verify the scorer}: \texttt{score(s, s)} must give recall and precision 1; \texttt{score(s, set())} recall 0, precision 0.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2 (Python): FSA's two fitness functions, stdlib only}
+\begin{lstlisting}[language=Python]
+from graphlib import TopologicalSorter, CycleError
+
+def metrics(deps, abstract, total):
+    """{module: (Ca, Ce, I, A, D)}; deps[m] = modules m depends on."""
+    ca = {m: sum(m in deps[o] for o in deps) for m in deps}
+    out = {}
+    for m in deps:
+        ce = len(deps[m])
+        i = ce / (ca[m] + ce) if ca[m] + ce else 0.0
+        a = abstract[m] / total[m]
+        out[m] = (ca[m], ce, i, a, abs(a + i - 1))
+    return out
+
+def fitness(deps, abstract, total, tol=0.5):
+    TopologicalSorter(deps).prepare()   # raises CycleError on a cycle (FSA Ex. 6-2)
+    return sorted(m for m, (*_, d) in metrics(deps, abstract, total).items() if d > tol)
+\end{lstlisting}
+\small \texttt{Listas/check/L08/fitness.py}. The tolerance 0.5 is FSA Example 6-3's (``project-dependent''). In CI: \texttt{assert fitness(...) == []}. Verified on WE4: \texttt{['Shared']}, and \texttt{CycleError} once the cycle is added.
+\end{frame}
+
+\begin{frame}[fragile]{Code 3 (Python): a layering rule as a failing build}
+\begin{lstlisting}[language=Python,basicstyle=\ttfamily\tiny]
+import ast, pathlib, sys
+FORBIDDEN = {"shop.domain": ["shop.infra"]}      # layer -> layers it may not import
+
+def violations(root: pathlib.Path):
+    for path in sorted(root.rglob("*.py")):
+        mod = ".".join(path.relative_to(root).with_suffix("").parts)
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            else:
+                continue
+            for src, banned in FORBIDDEN.items():
+                if mod.startswith(src):
+                    for n in names:
+                        if any(n == b or n.startswith(b + ".") for b in banned):
+                            yield f"{path.as_posix()}:{node.lineno} {mod} imports {n}"
+\end{lstlisting}
+\footnotesize Main: print the violations, \texttt{sys.exit(1)} if any. Limits: relative imports (\texttt{node.module} with \texttt{level>0}) and dynamic imports are not resolved; \texttt{import-linter}'s ``layers'' contract is the maintained tool for this.
+\end{frame}
+
+\begin{frame}[fragile]{Code 3: how to verify a fitness function}
+\small A fitness function that never fails proves nothing. Plant a violation first, the way Class 07 checks a test by making it fail:
+\begin{lstlisting}
+demo/shop/domain/order.py:  from shop.infra.db import save      <- planted
+demo/shop/infra/db.py:      import sqlite3
+demo/shop/infra/repo.py:    from shop.domain import order      <- allowed direction
+
+$ python layers.py demo
+demo/shop/domain/order.py:1 shop.domain.order imports shop.infra.db
+exit=1
+\end{lstlisting}
+\begin{itemize}
+  \item Observed output (scratch folder). The allowed direction (\texttt{infra} $\to$ \texttt{domain}) is not flagged; the forbidden one is, with \texttt{file:line}, so it reads like a finding.
+  \item Remove the planted line: the script prints \texttt{no violations} and exits 0. Both outcomes are needed before you trust it as a gate.
+  \item Agents add imports to make code compile; FSA ch 6 describes the same reflex with IDE auto-import (``swatting the auto-import dialog away'').
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4 (C\#): the same rule with NetArchTest}
+\begin{lstlisting}[language=CSharp]
+// xUnit test; API as in FSA ch 6, Example 6-5 (NetArchTest)
+[Fact]
+public void Domain_does_not_depend_on_infrastructure()
+{
+    var result = Types.InCurrentDomain()
+        .That()
+        .ResideInNamespace("Shop.Domain")
+        .ShouldNot()
+        .HaveDependencyOn("Shop.Infrastructure")
+        .GetResult();
+    Assert.True(result.IsSuccessful);
+}
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Java equivalent in FSA Example 6-4: ArchUnit's \texttt{layeredArchitecture()} with \texttt{mayOnlyBeAccessedByLayers}.
+  \item Verify it the same way: add a \texttt{using Shop.Infrastructure;} with a real reference in a domain type and watch \texttt{dotnet test} fail. (Not run here; run it in the lab's service.)
+  \item FSA: ``Architects must ensure that developers understand the purpose of the fitness function before imposing it on them.''
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Empirical side}
+\begin{frame}{Measuring a reviewer: the planted-defect protocol}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 5mm,
+  box/.style={draw, rounded corners, align=center, minimum width=22mm, minimum height=11mm}]
+  \node[box, fill=warn!10] (seal) {sealed\\\texttt{DEFECTS.md}};
+  \node[box, right=of seal] (prs) {plant in\\3--5 PRs};
+  \node[box, right=of prs, yshift=7mm, fill=yellow!20] (you) {your review\\(no AI) first};
+  \node[box, right=of prs, yshift=-7mm, fill=accent!15] (ai) {AI reviewer};
+  \node[box, right=of you, yshift=-7mm] (cls) {classify:\\TP / real / FP};
+  \node[box, right=of cls, fill=ok!15] (tab) {results\\by class};
+  \draw[-Stealth] (seal) -- (prs); \draw[-Stealth] (prs) -- (you); \draw[-Stealth] (prs) -- (ai);
+  \draw[-Stealth] (you) -- (cls); \draw[-Stealth] (ai) -- (cls); \draw[-Stealth] (cls) -- (tab);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The defect list is written and sealed \emph{before} any review runs, so the matching cannot drift towards what was found.
+  \item Mix classes deliberately (lab: about 4 logic, 3 security, 3 design) because recall differs by class.
+  \item Record every finding (\texttt{findings.csv}: PR, reviewer, finding, class, verdict) and the reviewer's configuration (model, prompt, rules file).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{How uncertain is ``7 of 10''?}
+\small
+A recall of $x/n$ is a binomial proportion. The Wilson 95\% interval ($z=1.96$, $\hat p = x/n$):
+\[
+\frac{\hat p + \frac{z^2}{2n}}{1+\frac{z^2}{n}} \;\pm\; \frac{z}{1+\frac{z^2}{n}}\sqrt{\frac{\hat p(1-\hat p)}{n} + \frac{z^2}{4n^2}}
+\]
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Observed & $\hat p$ & 95\% Wilson interval\\
+\midrule
+7 of 10 planted defects & 0.70 & $[0.397,\ 0.892]$\\
+7 of 8 (WE3, run A) & 0.875 & $[0.529,\ 0.978]$\\
+70 of 100 & 0.70 & $[0.604,\ 0.781]$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Computed by \texttt{numbers.py} (scratch). With 10 defects, ``70\% recall'' is compatible with anything from about 40\% to 89\%.
+  \item So the lab reports counts, and a comparison of two reviewers on 10 defects is a smoke test, not a verdict (Class 11 covers evals and error bars).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Threats to validity, and what a team measures}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Threats}
+\begin{itemize}
+  \item \textbf{Unrepresentative defects}: planted bugs are easier (or harder) than real ones.
+  \item \textbf{Leakage}: the defect list, branch names or commit messages reach the reviewer's context.
+  \item \textbf{Non-determinism}: one run per PR hides variance; rerun and report the spread.
+  \item \textbf{Grader bias}: the same person plants, reviews and classifies. Fix matching rules in advance.
+  \item \textbf{Order effects}: reviewing yourself after the bot anchors you; do yours first.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{In production (no planted set)}
+\begin{itemize}
+  \item share of bot comments acted on (a precision proxy)
+  \item escaped defects later traced to reviewed PRs (a recall proxy)
+  \item time from PR open to first review, and to merge
+  \item PR size distribution over time
+\end{itemize}
+Values: measure them on your own repo. \emph{Agile Application Security} ch 10 reports, for Microsoft, 2--6 hours a week of reviewing per developer and about a day of waiting for feedback.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ===============================================================
+\section{Pitfalls}
+\begin{frame}{Pitfalls 1: trusting the gate}
+\begin{itemize}
+  \item \textbf{AI reviewer as the only gate.} It is a second opinion, not an owner. A green AI review is read as approval (automation bias).
+  \item \textbf{Approving because the agent's own tests pass.} Audit the tests first (Unit 07); the same agent wrote both.
+  \item \textbf{Merging code nobody can explain.} The cost arrives at the first incident.
+  \item \textbf{Relying only on automated review.} \emph{Agile Application Security} ch 10: automated scanning is ``not a substitute for manual code reviews. This is a case of AND, not OR.''
+\end{itemize}
+\pitfall{An AI reviewer that reads untrusted PR text is itself an injection target (Class 10). Do not give it write or merge permissions.}
+\end{frame}
+
+\begin{frame}{Pitfalls 2: noise and lost recall}
+\begin{itemize}
+  \item \textbf{A flood of low-confidence nits.} Reviewers then skim and miss the one real defect. Rule \#12: one high-value finding well explained beats ten shallow ones.
+  \item \textbf{``Only report high-severity issues''.} Silently caps recall (Proposition 3). Rank instead.
+  \item \textbf{Measuring a reviewer by how many comments it writes} instead of recall and precision against known defects.
+  \item \textbf{Prompt rules instead of build rules.} If a property matters, make CI fail on it.
+  \item \textbf{Findings without scenarios} (``this looks suspicious'', rule \#16): they cannot be refuted, so they cost the author time.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pitfalls 3: design judgements gone wrong}
+\begin{itemize}
+  \item \textbf{Reviewing the diff in isolation.} Missed invariants, duplicates and new coupling live in unchanged code (Proposition 1).
+  \item \textbf{Treating textual similarity as duplication} and ``fixing'' it into a wrong abstraction. DRY is about knowledge: two rules that look alike today may diverge tomorrow.
+  \item \textbf{Demanding interfaces everywhere.} GoF's ``program to an interface'' targets things likely to vary; a one-implementation interface plus factory is slop (WE5).
+  \item \textbf{Blocking on taste} (rule \#20). Distinguish ``this is wrong'' from ``I'd prefer''.
+  \item \textbf{Including a working exploit payload} in a security finding (rule \#6). Describe the class, the path, the fix.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{In-class exercises}
+\begin{frame}[fragile]{Exercise 1: \texttt{Colada} (PP Ex.\ 26; Lista L08, Q3)}
+\small Hunt \& Thomas, PP ch 5 \S26, Exercise 26, printed p.~143. Determine if the method calls shown are allowed according to the Law of Demeter. This example is also in Java.
+\begin{lstlisting}[language=Java]
+public class Colada {
+    private Blender myBlender;
+    private Vector myStuff;
+
+    public Colada() {
+        myBlender = new Blender();
+        myStuff = new Vector();
+    }
+    private void doSomething() {
+        myBlender.addIngredients(myStuff.elements());
+    }
+}
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Exercise 1: answer}
+\begin{itemize}
+  \item \texttt{myBlender} and \texttt{myStuff} are fields of \texttt{Colada}, and the constructor creates both: directly held components (and objects it created).
+  \item \texttt{myStuff.elements()} returns an \texttt{Enumeration} that is only \emph{passed on}, not called. Passing a value along is not a Demeter violation; calling methods on it would be.
+\end{itemize}
+\textbf{Answer.} Both calls, \texttt{addIngredients} and \texttt{elements}, are allowed. Agrees with the book's answer (Appendix B, p.~294).
+\keyidea{An AI reviewer that flags every chained-looking line is noisy. Demeter is about whose methods you \emph{call}, not how many dots appear.}
+\end{frame}
+
+\begin{frame}[fragile]{Exercise 2: physical decoupling (PP Ex.\ 24; Lista L08, Q5)}
+\small PP ch 5 \S26, Exercise 24, printed p.~143. ``Which of the following C++ header files is more tightly coupled to the rest of the system?''
+\begin{lstlisting}[language=C++]
+person1.h:                           person2.h:
+
+#include "date.h"                    class Date;
+
+class Person1 {                      class Person2 {
+private:                             private:
+    Date myBirthdate;                    Date *myBirthdate;
+public:                              public:
+    Person1(Date &birthDate);            Person2(Date &birthDate);
+    // ...                               // ...
+\end{lstlisting}
+\src{Referenced box ``Physical Decoupling'' (p.~142): large projects that ignore physical design ``wind up with build cycles that are measured in days and unit tests that may drag in the entire system as support code''.}
+\end{frame}
+
+\begin{frame}{Exercise 2: answer}
+\begin{itemize}
+  \item \texttt{Person1} holds a \texttt{Date} \emph{by value}: the compiler needs \texttt{sizeof(Date)}, so \texttt{date.h} must be included, and every client of \texttt{Person1} includes it too.
+  \item \texttt{Person2} holds a pointer and takes a reference: both have known size, so the forward declaration \texttt{class Date;} suffices.
+\end{itemize}
+\textbf{Answer.} \texttt{person1.h} is more tightly coupled. Same as the book (Appendix B, p.~293).
+\vspace{2mm}
+
+\textbf{Review angle.} The same holds for C\# project references and Python imports: an import edge is efferent coupling ($C_e$) even when no method is called across it. A rule ``no new project reference without a reason'' catches the agent habit of adding references to make code compile.
+\end{frame}
+
+\begin{frame}[fragile]{Exercise 3: which \texttt{Split} is more orthogonal? (PP Ex.\ 1; Lista L08, Q1)}
+\small PP ch 2 \S8, Exercise 1, printed p.~43. ``You are writing a class called \texttt{Split}, which splits input lines into fields. Which of the following two Java class signatures is the more orthogonal design?''
+\begin{lstlisting}[language=Java,basicstyle=\ttfamily\tiny]
+class Split1 {
+    public Split1(InputStreamReader rdr) { ...
+    public void readNextLine() throws IOException { ...
+    public int numFields() { ...
+    public String getField(int fieldNo) { ...
+}
+
+class Split2 {
+   public Split2(String line) { ...
+   public int numFields()  { ...
+   public String getField(int fieldNo) { ...
+}
+\end{lstlisting}
+\pause
+\textbf{Answer.} \texttt{Split2}: it does one job (split a line) and ignores where lines come from, so a new input source never touches it and its tests need no reader. \texttt{Split1} mixes I/O and splitting. Agrees with the book (Appendix B, p.~279).
+\end{frame}
+
+\begin{frame}{Exercise 4: compute and decide}
+\small
+\begin{enumerate}[(a)]
+  \item A review bot makes 40 comments, 8 of them useful (all matching planted defects), and flags 6 of 10 planted defects. Compute precision, recall and $F_1$. Is it worth keeping?
+  \item A module has $C_a=6$ and $C_e=2$. Compute $I$. Is it stable?
+\end{enumerate}
+\pause
+\textbf{Answers} (\texttt{numbers.py}):
+\begin{enumerate}[(a)]
+  \item $P = 8/40 = 0.2$, $R = 6/10 = 0.6$, $F_1 = 2(0.2)(0.6)/0.8 = 0.3$. Four out of five comments are noise: people will stop reading it, and its practical recall collapses. Keep it only if it can rank (read the top few) or be narrowed to the classes where it is precise; measure again on more than 10 defects before deciding (Wilson 95\% interval for 6/10: $[0.313,\ 0.832]$).
+  \item $I = 2/(6+2) = 0.25$: fairly stable; many modules depend on it, so changes to it ripple and deserve a careful review.
+\end{enumerate}
+\end{frame}
+
+% ===============================================================
+\section{Wrap-up}
 \begin{frame}{Lab brief}
-\labbox{\textbf{Lab 08 --- AI code review} (\texttt{Labs/lab-08-ai-code-review/})
+\labbox{\textbf{Lab 08 --- AI code review: recall on planted defects} (\texttt{Labs/lab-08-ai-code-review/}; C\#, ASP.NET Core minimal API, xUnit)
 \begin{enumerate}
   \item Do CS146S \emph{Code Review Reps} (week 7 of the Fall 2025 assignments repo).
-  \item Set up an AI reviewer on one of your repos with 5 custom rules (like the rules slide).
-  \item Plant 10 known defects (logic, security, design) across several PRs.
-  \item Review the PRs yourself first, then run the AI reviewer.
+  \item Build a small orders API with passing tests (\texttt{dotnet build}, \texttt{dotnet test}).
+  \item Write 5 custom review rules where your reviewer reads them.
+  \item Plant 10 known defects (about 4 logic, 3 security, 3 design) across 3--5 PRs; seal \texttt{DEFECTS.md} first.
+  \item Review each PR yourself first, then run the AI reviewer; classify every finding.
 \end{enumerate}
-\textbf{Measurable output}: recall and precision of the AI reviewer vs your own review, per defect type, on the 10 planted defects.\\
-\textbf{Deliverables}: rules file, defect list, results table, agent transcript, 300-word reflection written without AI help.}
+\textbf{Measurable output}: recall (overall and by class), false positives and real unplanted issues for you and for the AI reviewer; custom rules that fired correctly out of 5. Report counts.\\
+\textbf{Deliverables}: \texttt{service/}, \texttt{DEFECTS.md}, \texttt{RULES.md}, \texttt{findings.csv}, \texttt{RESULTS.md}, \texttt{transcript/}, \texttt{REFLECTION.md} (300 words, without AI).}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -353,7 +1409,8 @@ public void Domain_does_not_depend_on_infrastructure()
 \begin{itemize}
   \reading{Gamma et al., \emph{Design Patterns}, ch 1 (Introduction) and ch 2 (A Case Study)}{designing for change}
   \reading{Hunt \& Thomas, \emph{The Pragmatic Programmer}, ch 2 \S7, \S8; ch 5 \S26}{DRY, orthogonality, Demeter}
-  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 3 (Modularity), ch 6}{fitness functions}
+  \reading{Richards \& Ford, \emph{Fundamentals of Software Architecture}, ch 3 (Modularity), ch 6}{metrics, fitness functions}
+  \reading{Bell et al., \emph{Agile Application Security}, ch 10 (Code Review for Security)}{security review}
 \end{itemize}
 \textbf{Web}
 \begin{itemize}\scriptsize
@@ -361,31 +1418,50 @@ public void Domain_does_not_depend_on_infrastructure()
   \item Cloudflare, AI code review --- \url{https://blog.cloudflare.com/ai-code-review}
   \item Greptile, How to build a code review agent --- \url{https://greptile.com/blog/how-to-build-a-code-review-agent}
   \item Graphite, AI code review implementation best practices --- \url{https://graphite.dev/guides/ai-code-review-implementation-best-practices}
+  \item AI-Assisted Assessment of Coding Practices in Modern Code Review --- \url{https://arxiv.org/pdf/2405.13565}
   \item SlopCodeBench --- \url{https://scbench.ai}
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
+\small
 \begin{enumerate}
-  \item Name three defect types AI reviewers catch well and three they miss. Why the difference?
-  \item An agent's PR passes all tests it wrote. What two things do you check before trusting that?
-  \item Rewrite ``keep the code clean'' as two checkable review rules.
-  \item A bot makes 40 comments, 8 useful, and flags 6 of 10 planted defects. Compute precision and recall. Is it worth keeping?
-  \item Which PRs in your repo would you route to the high-risk tier, and how would you encode that?
-  \item What is a fitness function? Write one for a layering rule in your stack.
-  \item Why can a reviewer bot with merge rights be a security problem?
+  \item Why does a finding without a concrete failure scenario cost more than it returns?
+  \item How do recall and precision of an AI reviewer change when you tell it to report only high-severity issues, and how does this repo's rule respond to that?
+  \item Which defects should never reach the AI layer because a deterministic tool decides them?
+  \item Give an example where two identical code blocks are \emph{not} a DRY violation.
+  \item Compute $I$ for a module with $C_a = 6$ and $C_e = 2$; is it stable?
+  \item What context beyond the diff would a reviewer need to catch a null dereference introduced by a changed return type?
+  \item Name three features that distinguish ``slop'' from merely unfamiliar style.
+  \item Which changes in your repo would you route to a mandatory human reviewer, and how would you encode that?
 \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
 \begin{itemize}
-  \item Generation is cheap; acceptance is the bottleneck. Review is where intent, design and risk are judged.
-  \item AI review is strong on local, pattern-like defects and weak on anything whose evidence lies outside the diff.
-  \item Use a checklist built for AI smells: intent, tests, reuse, dependencies, errors, security, design, ownership.
-  \item Route by risk; measure reviewers by precision and recall; keep the bot quiet and specific.
-  \item Defend design with fitness functions in CI, not with prompts alone.
+  \item Generation is cheap; acceptance is the bottleneck. Review judges intent, design and risk.
+  \item A finding is (location, claim, scenario, severity, confidence); without a scenario it cannot be refuted.
+  \item A reviewer is a classifier: measure $P$ and $R$ on sealed planted defects, by class, with honest error bars.
+  \item Reviewers miss what they cannot see (Prop.\ 1); severity filters cap recall (Prop.\ 3); ranking loses nothing (Prop.\ 2).
+  \item Layer the pipeline: deterministic gates, AI specialists with rules and context, humans by risk.
+  \item Defend design (DRY, orthogonality, Demeter, $D$ from the main sequence) with fitness functions in CI, not with prompts alone. Ask ``what would I delete?''.
 \end{itemize}
-\keyidea{Next class: when the code is old, untested and nobody understands it --- legacy code with agents.}
+\end{frame}
+
+\begin{frame}{Next class}
+\begin{center}
+\begin{tikzpicture}[node distance=8mm, box/.style={draw, rounded corners, align=center, minimum width=40mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (c) {Class 08\\review and design quality};
+  \node[box, fill=accent!15, right=of c] (n) {\textbf{Class 09}\\Debugging, refactoring\\and legacy code with AI};
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Today the code was new and the question was whether to accept it. Next: the code is old, untested and nobody understands it.
+  \item Main book: Feathers, \emph{Working Effectively with Legacy Code} (seams, characterization tests, dependency-breaking techniques).
+  \item Carry over: fitness functions and the review checklist become the safety net for agent-driven refactors.
+\end{itemize}
+\keyidea{Before next class: pick a module in your repo with no tests that you would be afraid to let an agent change.}
 \end{frame}
 
 \end{document}

@@ -2,13 +2,14 @@
 
 > **Class** - 01 (deck: Aula/class-01/class-01-how-llms-work.pdf; lab: Labs/lab-01-how-llms-work/)
 > **Main book** - Goodfellow, Bengio & Courville, *Deep Learning* (2016): ch 5 Machine Learning Basics, ch 6 Deep Feedforward Networks, ch 10 Sequence Modeling: Recurrent and Recursive Nets (pre-transformer background)
-> **Other refs** - Géron, *Hands-On Machine Learning* (1st ed., 2017) ch 1 The Machine Learning Landscape, ch 10 Introduction to Artificial Neural Networks, ch 14 Recurrent Neural Networks; Biswas & Talukdar (2025) ch 1 Fundamentals of Generative AI; Karpathy, *Deep Dive into LLMs* <https://www.youtube.com/watch?v=7xTGNNLPyMI>; Alammar, *The Illustrated Transformer* <https://jalammar.github.io/illustrated-transformer/>; Vaswani et al., *Attention Is All You Need* <https://arxiv.org/abs/1706.03762>; Liu et al., *Lost in the Middle* <https://arxiv.org/abs/2307.03172>; Chroma, *Context Rot* <https://research.trychroma.com/context-rot>
+> **Other refs** - Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020) Ch. 2 §2.4.3 Byte-Pair Encoding for Tokenization, Ch. 3 N-gram Language Models (perplexity), Ch. 7 Neural Networks and Neural Language Models, Ch. 9 §9.4 Self-Attention Networks: Transformers; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024) Ch. 2 Understanding LLMs (tokenizers, temperature, the transformer), Ch. 3 Moving to Chat (RLHF); Géron, *Hands-On Machine Learning* (1st ed., 2017) ch 1 The Machine Learning Landscape, ch 10 Introduction to Artificial Neural Networks, ch 14 Recurrent Neural Networks; Biswas & Talukdar (2025) ch 1 Fundamentals of Generative AI; Karpathy, *Deep Dive into LLMs* <https://www.youtube.com/watch?v=7xTGNNLPyMI>; Alammar, *The Illustrated Transformer* <https://jalammar.github.io/illustrated-transformer/>; Vaswani et al., *Attention Is All You Need* <https://arxiv.org/abs/1706.03762>; Liu et al., *Lost in the Middle* <https://arxiv.org/abs/2307.03172>; Chroma, *Context Rot* <https://research.trychroma.com/context-rot>
 > **Model course** - Stanford CS146S F25 Wk 1 ("Introduction and how an LLM is made"); F26 Wk 1 ("what an LLM is and what the agent loop looks like")
 
 Warning: Goodfellow (2016) and Géron 1st ed. (2017) predate transformers. Use them for the ML
 foundations (loss, generalization, sequence models); use the web readings for the transformer
-and for post-training. The free Jurafsky & Martin SLP3 draft fills this gap (see
-`rules/99_course_program.md`, missing books).
+and for post-training. The on-disk Jurafsky & Martin SLP3 draft (2020 build) covers BPE (§2.4.3),
+perplexity (Ch. 3) and the transformer (§9.4) but has no post-training chapter; Berryman & Ziegler
+Ch. 2–3 cover tokens, temperature and RLHF from the engineer's side.
 
 ---
 ## Learning goals

@@ -5,10 +5,40 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+\newcommand{\Vocab}{\mathcal{V}}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: five symptoms, one machine
+      \item Formal setup: vocabulary, sequences, the language model, the window
+      \item Tokenization: byte-pair encoding
+      \item The transformer forward pass
+      \item Self-attention and the causal mask
+      \item Prefill, decode and the KV cache
+      \item Sampling: temperature, top-$k$, top-$p$
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{7}
+      \item Training: maximum likelihood, post-training, thinking
+      \item Long contexts: position effects and context rot
+      \item Five worked examples (four from list L01)
+      \item Code, measurement and the empirical side
+      \item Pitfalls, in-class exercises
+      \item Lab 01, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
 \end{frame}
 
 \begin{frame}{Where this sits}
@@ -24,7 +54,7 @@
       (\emph{The Internals of Coding Agents}); Cornell CS 6158 ``intro to LLMs''.
   \end{itemize}
   \keyidea{You do not need to train a model to use it well, but you do need a correct mental model
-  of what it computes. Most agent failures you will meet are predictable from five facts in this
+  of what it computes. Most agent failures you will meet are predictable from the facts in this
   deck.}
 \end{frame}
 
@@ -33,16 +63,21 @@
   \begin{enumerate}
     \item Explain what a token is and estimate how code, prose and non-English text tokenize.
     \item Describe the transformer forward pass and self-attention at the level of shapes and
-      data flow.
+      data flow, and compute one attention head by hand.
     \item State what the context window contains and why every token in it costs money and
       attention.
     \item Explain sampling (temperature, top-$k$, top-$p$) and why ``temperature 0'' is not a
       determinism guarantee.
     \item Distinguish pre-training, post-training and test-time ``thinking''.
     \item Predict typical failure modes: hallucinated APIs, position effects, context rot,
-      run-to-run variance.
+      run-to-run variance, sycophancy, tokenization artefacts.
   \end{enumerate}
 \end{frame}
+
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
 
 \begin{frame}{Motivation: why an engineer needs the internals}
   \begin{columns}[T]
@@ -67,6 +102,169 @@
   \end{columns}
 \end{frame}
 
+\begin{frame}{A concrete incident (list L01, Question 11)}
+  \begin{itemize}
+    \item You ask an agent to export a table. It writes
+      \texttt{df.to\_markdown\_table()}. pandas has no such method.
+    \item You paste a 120-page spec. The constraint on page 61 is ignored; those on pages 1 and
+      120 are followed.
+    \item You write ``I think the bug is in the parser, right?''. The model agrees and edits the
+      parser. The bug was in the lexer.
+  \end{itemize}
+  \vspace{0.2cm}
+  \textbf{Question for today:} which part of the machine produced each of these, and which
+  engineering control catches it? By the end of the class each incident maps to one mechanism
+  and one control.
+  \pitfall{``The model was being lazy'' or ``it forgot'' are not diagnoses. They do not tell you
+  what to change.}
+\end{frame}
+
+\begin{frame}{The problem this class solves}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Every later class assumes a working model of the machine:
+        \begin{itemize}
+          \item Class 02 writes specs \emph{into} the context;
+          \item Class 05 curates the context under a token budget;
+          \item Class 07 tests code that was \emph{sampled}.
+        \end{itemize}
+      \item Without that model, prompt changes are superstition and measurements are anecdotes.
+      \item With it you can \textbf{predict} cost, latency and failure modes before you run
+        anything.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=0.45cm,
+        b/.style={draw=accent, rounded corners, fill=accent!8, font=\scriptsize, align=center,
+          minimum width=3.2cm, minimum height=0.6cm}]
+      \node[b] (m) {mental model (Class 01)};
+      \node[b, below=of m] (c) {context / spec (02, 05)};
+      \node[b, below=of c] (t) {tools + loop (03, 04, 06)};
+      \node[b, below=of t] (v) {verification (07, 08, 11)};
+      \draw[-{Stealth}, thick] (m) -- (c);
+      \draw[-{Stealth}, thick] (c) -- (t);
+      \draw[-{Stealth}, thick] (t) -- (v);
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: vocabulary, tokens, tokenizer}
+  \begin{itemize}
+    \item A \textbf{vocabulary} $\Vocab$ is a finite set of token strings, indexed
+      $\{0,1,\dots,|\Vocab|-1\}$. Current vocabularies have tens of thousands to a few hundred
+      thousand entries.
+    \item A \textbf{tokenizer} is a deterministic map
+      \[
+        \tau:\ \text{bytes}^* \to \Vocab^*,\qquad s \mapsto (x_1,\dots,x_n),
+      \]
+      with a decoder $\tau^{-1}$ such that $\tau^{-1}(\tau(s))=s$ (lossless).
+    \item The \textbf{length} $n=|\tau(s)|$ is what every limit and price is measured in.
+    \item $\tau$ is \emph{model-specific}: two models can give different $n$ for the same $s$.
+  \end{itemize}
+  \keyidea{The model never sees characters. It sees the integer sequence $(x_1,\dots,x_n)$.}
+\end{frame}
+
+\begin{frame}{Definition 2: autoregressive language model}
+  \begin{itemize}
+    \item A \textbf{language model} with parameters $\theta$ assigns a probability to every
+      token sequence by the chain rule of probability:
+      \[
+        p_\theta(x_1,\dots,x_T)=\prod_{t=1}^{T} p_\theta(x_t\mid x_{<t}),
+        \qquad x_{<t}=(x_1,\dots,x_{t-1}).
+      \]
+    \item The chain rule is an identity, not an assumption: \emph{any} distribution over
+      sequences factors this way.
+    \item The modelling choice is that one network computes every conditional
+      $p_\theta(\cdot\mid x_{<t})$, a vector in the simplex $\Delta^{|\Vocab|-1}$.
+    \item \textbf{Generation} = draw $x_{n+1}\sim p_\theta(\cdot\mid x_{\le n})$, append, repeat
+      until an end token, a stop sequence or \texttt{max\_tokens}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 3: training objective, cross-entropy, perplexity}
+  \begin{itemize}
+    \item Given a corpus token sequence $x_{1:T}$, the \textbf{average cross-entropy} (negative
+      log-likelihood) is
+      \[
+        \mathcal{L}(\theta)=-\frac{1}{T}\sum_{t=1}^{T}\log p_\theta(x_t\mid x_{<t}).
+      \]
+    \item \textbf{Perplexity} is $\mathrm{PPL}=\exp(\mathcal{L})$. A model with
+      $\mathrm{PPL}=k$ is, on average, as uncertain as a uniform choice among $k$ tokens.
+    \item Pre-training chooses $\hat\theta=\arg\min_\theta \mathcal{L}(\theta)$ by stochastic
+      gradient descent over a very large corpus.
+  \end{itemize}
+  \pitfall{$\mathcal{L}$ measures \emph{likelihood of text}, not \emph{correctness of code}.
+  Nothing in this definition mentions truth, tests or compilers.}
+\end{frame}
+
+\begin{frame}{Definition 4: the context window and statelessness}
+  \begin{itemize}
+    \item The \textbf{context window} $n_{\max}$ is the maximum number of tokens one call can
+      attend to, \emph{input plus output}:
+      \[
+        n_{\text{in}} + n_{\text{out}} \le n_{\max}.
+      \]
+    \item A call is a pure function of its input tokens (plus sampling randomness): the model
+      is \textbf{stateless} between calls.
+    \item ``Conversation'', ``memory'', ``the files the agent has read'': all of it exists only
+      because the \emph{harness} re-sends it as tokens in the next request.
+    \item Read the limit from the Models API (\texttt{max\_input\_tokens}) instead of
+      hard-coding it; current Claude models list 1M tokens.
+  \end{itemize}
+  \keyidea{If it is not in the window, the model does not know it. If it is in the window, the
+  model may still not use it (Section ``Long contexts'').}
+\end{frame}
+
+\begin{frame}{Notation used in this deck}
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Symbol & Meaning & Typical scale \\
+    \midrule
+    $\Vocab$, $|\Vocab|$ & vocabulary, its size & $10^4$--$10^5$ \\
+    $n$ & number of tokens in the context & up to $n_{\max}$ \\
+    $d$ & model (residual) width & hundreds to thousands \\
+    $L$ & number of transformer blocks (layers) & tens \\
+    $h$, $d_k$ & attention heads, width per head ($d=h\,d_k$) & \\
+    $d_{ff}$ & MLP hidden width (often $4d$) & \\
+    $z\in\mathbb{R}^{|\Vocab|}$ & logits for the next token & \\
+    $T$ (or $\tau$) & sampling temperature & $T>0$ \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize Sizes of hosted frontier models are not published; the scales above are for
+  orientation only. Worked numbers in this deck use small, stated, hypothetical shapes.}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{4.0cm}p{4.0cm}p{4.4cm}}
+    \toprule
+    Assumption & What it buys & What breaks if dropped \\
+    \midrule
+    Decoder-only, causal & one model for prompt and output; KV cache & bidirectional models
+      cannot generate left to right \\
+    Fixed tokenizer & counts are deterministic per model & counts across models differ \\
+    Stateless calls & reproducible inputs; cacheable prefixes & ``memory'' must be engineered \\
+    Outputs are samples & measure rates, not single runs & one green run proves little \\
+    Knowledge frozen at cutoff & predicts stale-API errors & newer libraries look ``unknown'' \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize These are properties of the systems you call today, stated so that you can check
+  them. Where a vendor changes one (for example, server-side conversation state), re-check what
+  follows from it.}
+\end{frame}
+
 \begin{frame}{The whole pipeline in one picture}
   \centering
   \begin{tikzpicture}[
@@ -76,8 +274,8 @@
     \node[box] (txt) {text\\\texttt{def add(a, b):}};
     \node[box, right=0.5cm of txt] (tok) {tokenizer\\ids $x_1..x_n$};
     \node[box, right=0.5cm of tok] (emb) {embeddings\\$+$ positions};
-    \node[box, right=0.5cm of emb, minimum width=2.4cm] (blk) {$N\times$ transformer\\block};
-    \node[box, right=0.5cm of blk] (log) {logits\\$z\in\mathbb{R}^{|V|}$};
+    \node[box, right=0.5cm of emb, minimum width=2.4cm] (blk) {$L\times$ transformer\\block};
+    \node[box, right=0.5cm of blk] (log) {logits\\$z\in\mathbb{R}^{|\Vocab|}$};
     \node[box, below=1.1cm of log] (smp) {sample\\$x_{n+1}$};
     \draw[arr] (txt) -- (tok);
     \draw[arr] (tok) -- (emb);
@@ -95,14 +293,62 @@
   \end{itemize}
 \end{frame}
 
-\begin{frame}{Tokens: the unit of everything}
+% =====================================================================
+% 4. CORE THEORY
+% =====================================================================
+\section{Tokenization}
+
+\begin{frame}{Byte-pair encoding: the training algorithm}
+  \textbf{Input:} a corpus as a multiset of words, each split into symbols (bytes or characters)
+  plus an end-of-word marker \texttt{</w>}; a target number of merges $m$.
+  \begin{enumerate}
+    \item Count every adjacent symbol pair, weighted by word frequency.
+    \item Pick the most frequent pair $(a,b)$ (ties: a fixed rule, e.g.\ first seen).
+    \item Add the new symbol $ab$ to the vocabulary and replace every occurrence of $a\,b$.
+    \item Repeat $m$ times. The ordered list of merges \emph{is} the tokenizer.
+  \end{enumerate}
+  \textbf{Encoding new text:} split into symbols, apply the learned merges in order.
+  \keyidea{Frequent strings become single tokens because they won the counting. Rare strings
+  (your private identifiers) stay split into many pieces.}
+  {\footnotesize Sennrich, Haddow \& Birch (2016), \emph{Neural Machine Translation of Rare Words
+  with Subword Units}; byte-level variants start from the 256 bytes so no input is unknown.}
+\end{frame}
+
+\begin{frame}{BPE trace on the classic toy corpus}
+  Corpus (word: frequency): \texttt{low}: 5, \texttt{lower}: 2, \texttt{newest}: 6,
+  \texttt{widest}: 3 (Sennrich et al.'s example). Computed by the scratch script:
+  \vspace{0.1cm}
+
+  \centering\small
+  \begin{tabular}{clcl}
+    \toprule
+    Merge & Pair & Count & Words after the merge \\
+    \midrule
+    1 & \texttt{e s} & 9 & \texttt{n e w es t </w>}, \texttt{w i d es t </w>} \\
+    2 & \texttt{es t} & 9 & \texttt{n e w est </w>}, \texttt{w i d est </w>} \\
+    3 & \texttt{est </w>} & 9 & \texttt{n e w est</w>}, \texttt{w i d est</w>} \\
+    4 & \texttt{l o} & 7 & \texttt{lo w </w>}, \texttt{lo w e r </w>} \\
+    5 & \texttt{lo w} & 7 & \texttt{low </w>}, \texttt{low e r </w>} \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.15cm}
+  \begin{itemize}\small
+    \item Merge 1 was a three-way tie at 9 (\texttt{e s}, \texttt{s t}, \texttt{t </w>}); the
+      tie-break rule decides, so two ``BPE'' tokenizers can differ on the same corpus.
+    \item After 5 merges \texttt{low} is 2 symbols and \texttt{lower} still 4: frequency, not
+      meaning, decides the split.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Tokens: consequences you can act on}
   \begin{itemize}
-    \item Text is split into sub-word pieces by a learned tokenizer, typically a byte-pair
-      encoding (BPE) variant: start from bytes, repeatedly merge the most frequent adjacent pair.
     \item Frequent strings (\texttt{return}, \texttt{ self}) become single tokens; rare
       identifiers split into several pieces.
     \item Whitespace, indentation and punctuation are tokens too: code is token-dense.
     \item Languages under-represented in the training data need more tokens per word.
+    \item Numbers split irregularly, which hurts digit-level arithmetic.
+    \item Character-level tasks (count letters, reverse a string) are hard: characters are not
+      observed directly.
     \item Tokenizers are \textbf{model-specific}: a new model generation can change counts for
       the same text. Re-measure; never estimate one vendor's tokens with another's tokenizer.
   \end{itemize}
@@ -110,80 +356,108 @@
   2000 lines'' says nothing until you count.}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: count before you paste}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{Python} (\texttt{anthropic} SDK)
-\begin{lstlisting}[language=Python]
-import anthropic
-client = anthropic.Anthropic()
-
-def count(text: str) -> int:
-    r = client.messages.count_tokens(
-        model="claude-opus-5-5",
-        messages=[{"role": "user",
-                   "content": text}])
-    return r.input_tokens
-
-for f in ["app.py", "Program.cs",
-          "README.md"]:
-    print(f, count(open(f).read()))
-\end{lstlisting}
-    \column{0.5\textwidth}
-    \textbf{C\#} (\texttt{Anthropic} NuGet package)
-\begin{lstlisting}[language={[Sharp]C}]
-using Anthropic;
-using Anthropic.Models.Messages;
-
-AnthropicClient client = new();
-var text = File.ReadAllText("Program.cs");
-MessageTokensCount r =
-  await client.Messages.CountTokens(
-    new MessageCountTokensParams {
-      Model = "claude-opus-5-5",
-      Messages = [new UserMessageParam
-                  { Content = text }],
-    });
-Console.WriteLine(r.InputTokens);
-\end{lstlisting}
-  \end{columns}
-  {\footnotesize Model IDs change; take the current one from the models page of the API docs.
-  The count endpoint is free of generation, so use it inside your tooling.}
-\end{frame}
+\section{The forward pass}
 
 \begin{frame}{Embeddings and the residual stream}
   \begin{itemize}
-    \item Each token id indexes a row of an embedding matrix $E\in\mathbb{R}^{|V|\times d}$,
+    \item Each token id indexes a row of an embedding matrix $E\in\mathbb{R}^{|\Vocab|\times d}$,
       giving a vector of width $d$.
     \item Position information is added (or rotated in) so that ``\texttt{a - b}'' and
       ``\texttt{b - a}'' differ.
-    \item The sequence of vectors $h^{(0)}\in\mathbb{R}^{n\times d}$ flows through $N$ blocks;
+    \item The sequence of vectors $H^{(0)}\in\mathbb{R}^{n\times d}$ flows through $L$ blocks;
       each block \emph{adds} an update to it (residual connection):
       \[
-        h' = h + \mathrm{Attn}(\mathrm{Norm}(h)),\qquad
-        h^{(\ell+1)} = h' + \mathrm{MLP}(\mathrm{Norm}(h')).
+        H' = H + \mathrm{Attn}(\mathrm{Norm}(H)),\qquad
+        H^{(\ell+1)} = H' + \mathrm{MLP}(\mathrm{Norm}(H')).
       \]
     \item The final vector at the last position is projected to logits
-      $z = W_{\text{out}}\,h^{(N)}_n$, one score per vocabulary entry.
+      $z = W_{\text{out}}\,H^{(L)}_n$, one score per vocabulary entry.
   \end{itemize}
   \keyidea{Attention moves information \emph{between} positions; the MLP transforms information
   \emph{within} a position. Everything the model ``knows'' about your repo at inference time
   must arrive through attention over the context.}
 \end{frame}
 
-\begin{frame}{Self-attention (Vaswani et al., 2017)}
+\begin{frame}{Position information}
+  \begin{itemize}
+    \item Attention by itself is permutation-equivariant: shuffle the input rows and the output
+      rows shuffle the same way. Order must be injected.
+    \item The original transformer adds fixed sinusoids to the embeddings
+      (Vaswani et al., 2017):
+      \[
+        PE_{(pos,2i)}=\sin\!\big(pos/10000^{2i/d}\big),\qquad
+        PE_{(pos,2i+1)}=\cos\!\big(pos/10000^{2i/d}\big).
+      \]
+    \item Many current open models instead \emph{rotate} queries and keys by a
+      position-dependent angle (rotary embeddings), so the score $q_i^\top k_j$ depends on the
+      offset $i-j$.
+    \item Practical consequence: a model trained on contexts up to some length is not
+      guaranteed to work beyond it; the advertised window is what the vendor has validated.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{One transformer block}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\footnotesize,
+        minimum width=1.6cm, minimum height=0.7cm, align=center},
+      add/.style={draw, circle, inner sep=1pt, font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node (in) {$H^{(\ell)}$};
+    \node[b, right=0.4cm of in] (n1) {Norm};
+    \node[b, right=0.35cm of n1] (at) {multi-head\\attention};
+    \node[add, right=0.35cm of at] (a1) {$+$};
+    \node[b, right=0.35cm of a1] (n2) {Norm};
+    \node[b, right=0.35cm of n2] (ml) {MLP\\$d\to d_{ff}\to d$};
+    \node[add, right=0.35cm of ml] (a2) {$+$};
+    \node[right=0.35cm of a2] (out) {$H^{(\ell+1)}$};
+    \draw[arr] (in) -- (n1); \draw[arr] (n1) -- (at); \draw[arr] (at) -- (a1);
+    \draw[arr] (a1) -- (n2); \draw[arr] (n2) -- (ml); \draw[arr] (ml) -- (a2);
+    \draw[arr] (a2) -- (out);
+    \draw[arr, ok] ($(in.east)+(0.2,0)$) -- ++(0,1.0) -| (a1.north);
+    \draw[arr, ok] ($(a1.east)+(0.15,0)$) -- ++(0,1.0) -| (a2.north);
+    \node[font=\scriptsize, text=ok] at ($(at.north)+(0,0.75)$) {residual (skip) path};
+    \node[font=\scriptsize, below=0.25cm of at] {mixes positions};
+    \node[font=\scriptsize, below=0.25cm of ml] {per position};
+  \end{tikzpicture}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Pre-norm layout shown; the original paper normalized after the addition.
+    \item Shapes are preserved: $H^{(\ell)},H^{(\ell+1)}\in\mathbb{R}^{n\times d}$, so blocks
+      stack $L$ times.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-attention, step 1: queries, keys, values}
+  \begin{itemize}
+    \item For one head, three learned matrices
+      $W_Q,W_K\in\mathbb{R}^{d\times d_k}$, $W_V\in\mathbb{R}^{d\times d_v}$ map the
+      (normalized) rows of $H$:
+      \[
+        Q=HW_Q,\qquad K=HW_K,\qquad V=HW_V.
+      \]
+    \item Row $i$ of $Q$ is the \textbf{query} of position $i$ (``what am I looking for''),
+      row $j$ of $K$ the \textbf{key} of position $j$ (``what do I contain''), row $j$ of $V$
+      the \textbf{value} it passes on if selected.
+    \item Score of position $i$ for position $j$: $s_{ij}=q_i^\top k_j/\sqrt{d_k}$.
+    \item Output of position $i$: a weighted average of value rows, weights from a softmax
+      over $j$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Self-attention, step 2: the formula}
   \begin{columns}[T]
     \column{0.55\textwidth}
     \begin{itemize}\small
-      \item Each position emits a query $q$, key $k$ and value $v$ (learned linear maps).
-      \item Scaled dot-product attention:
+      \item Scaled dot-product attention (Vaswani et al., 2017):
         \[
           \mathrm{Attn}(Q,K,V)=\mathrm{softmax}\!\Big(\tfrac{QK^\top}{\sqrt{d_k}}+M\Big)V
         \]
       \item $M$ is the \textbf{causal mask}: position $i$ sees only $j\le i$
-        ($M_{ij}=-\infty$ for $j>i$).
-      \item Multi-head: several attention maps in parallel, concatenated.
-      \item Cost per layer grows like $n^2$ in sequence length for the score matrix.
+        ($M_{ij}=-\infty$ for $j>i$, $0$ otherwise).
+      \item The softmax is row-wise: each row of weights is non-negative and sums to 1.
+      \item Cost: the score matrix is $n\times n$, so time and memory per layer grow like
+        $n^2 d_k$.
     \end{itemize}
     \column{0.45\textwidth}
     \centering
@@ -205,6 +479,79 @@ Console.WriteLine(r.InputTokens);
   \end{columns}
 \end{frame}
 
+\begin{frame}{Why divide by $\sqrt{d_k}$? Proposition}
+  \begin{proposition}
+    Let $q,k\in\mathbb{R}^{d_k}$ have independent components with mean $0$ and variance $1$.
+    Then $\mathbb{E}[q^\top k]=0$ and $\mathrm{Var}(q^\top k)=d_k$; hence
+    $\mathrm{Var}(q^\top k/\sqrt{d_k})=1$ for every $d_k$.
+  \end{proposition}
+  \textbf{Proof.} $q^\top k=\sum_{m=1}^{d_k} q_m k_m$. Each term has
+  $\mathbb{E}[q_mk_m]=\mathbb{E}[q_m]\mathbb{E}[k_m]=0$ and
+  $\mathrm{Var}(q_mk_m)=\mathbb{E}[q_m^2]\mathbb{E}[k_m^2]-0=1$. The terms are independent, so
+  variances add: $\mathrm{Var}(q^\top k)=d_k$. Dividing by $\sqrt{d_k}$ divides the variance by
+  $d_k$. $\square$
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Why it matters: with large scores the softmax saturates (one weight near 1, the rest
+      near 0) and its gradients vanish. Scaling keeps scores at unit scale.
+    \item Simulation (scratch script, $10^5$ draws): $\mathrm{Var}(q^\top k)=4.03,\ 64.09,\
+      252.96$ for $d_k=4,64,256$; after scaling $1.007,\ 1.001,\ 0.988$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The causal mask: what it guarantees}
+  \begin{proposition}[No look-ahead]
+    With $M_{ij}=-\infty$ for $j>i$, the output of every layer at position $i$ is a function of
+    $x_1,\dots,x_i$ only.
+  \end{proposition}
+  \textbf{Proof (induction on layers).} Layer 0: row $i$ of $H^{(0)}$ depends on $x_i$ and $i$.
+  Step: suppose rows $\le i$ of $H^{(\ell)}$ depend only on $x_{\le i}$. In attention, the weight
+  on $j>i$ is $e^{-\infty}=0$, so output row $i$ mixes value rows $j\le i$ only; the MLP and
+  the residual act row-wise. Hence row $i$ of $H^{(\ell+1)}$ depends only on $x_{\le i}$. $\square$
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item \textbf{Training:} the target at position $i$ is $x_{i+1}$; without the mask the model
+      could copy it from the input.
+    \item \textbf{Generation:} earlier rows never change when a token is appended. This is what
+      makes the KV cache correct (next frames).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Multi-head attention}
+  \begin{itemize}
+    \item Run $h$ heads in parallel, each with its own $W_Q^{(r)},W_K^{(r)},W_V^{(r)}$ of width
+      $d_k=d/h$:
+      \[
+        \mathrm{head}_r=\mathrm{Attn}\big(HW_Q^{(r)},HW_K^{(r)},HW_V^{(r)}\big),\qquad
+        \mathrm{MHA}(H)=[\mathrm{head}_1;\dots;\mathrm{head}_h]\,W_O .
+      \]
+    \item Different heads can learn different relations (previous token, matching bracket,
+      variable definition to its use).
+    \item Parameter count of one attention sublayer (with biases):
+      $4d^2+4d$. For $d=768$: $2{,}362{,}368$.
+    \item The MLP sublayer $d\to d_{ff}\to d$ with $d_{ff}=3072$ has $4{,}722{,}432$ (list L01,
+      Question 3): the MLP holds about two thirds of the block's weights.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{From the last hidden state to a distribution}
+  \begin{itemize}
+    \item The output layer is a classifier with one class per token:
+      \[
+        z=W_{\text{out}}\,H^{(L)}_n\in\mathbb{R}^{|\Vocab|},\qquad
+        p_\theta(v\mid x_{\le n})=\frac{e^{z_v}}{\sum_{u\in\Vocab}e^{z_u}}.
+      \]
+    \item This is the MNIST output layer (10 classes, softmax) scaled to $|\Vocab|$ classes
+      (list L01, Question 4; G\'eron ch.~10, Ex.~6).
+    \item During training all $n$ positions produce a prediction at once (teacher forcing);
+      during generation only the last position's distribution is used.
+    \item Everything downstream of this frame (sampling, stopping, tool-call formats) operates on
+      the vector $p_\theta(\cdot\mid x_{\le n})$.
+  \end{itemize}
+\end{frame}
+
+\section{Prefill, decode, KV cache}
+
 \begin{frame}{Prefill, decode and the KV cache}
   \begin{itemize}
     \item \textbf{Prefill:} the whole prompt is processed in parallel; keys and values for every
@@ -223,7 +570,53 @@ Console.WriteLine(r.InputTokens);
   \keyidea{Order your context like a cache key: frozen material first, the question last.}
 \end{frame}
 
-\begin{frame}{The context window}
+\begin{frame}{Prefill vs decode on a timeline}
+  \centering
+  \begin{tikzpicture}[x=0.9cm,y=0.8cm]
+    \draw[-{Stealth}] (0,0) -- (14.5,0) node[below left, font=\scriptsize] {time};
+    \fill[accent!35] (0,0.2) rectangle (2,1.0);
+    \node[font=\scriptsize] at (1,0.6) {prefill};
+    \foreach \t in {2,...,13} { \fill[warn!30] (\t+0.05,0.2) rectangle (\t+0.95,1.0); }
+    \foreach \t in {2,...,13} { \node[font=\tiny] at (\t+0.5,0.6) {tok}; }
+    \draw[decorate, decoration={brace, amplitude=4pt}] (0,1.15) -- (2,1.15)
+      node[midway, above=4pt, font=\scriptsize] {TTFT};
+    \draw[decorate, decoration={brace, amplitude=4pt}] (2,1.15) -- (14,1.15)
+      node[midway, above=4pt, font=\scriptsize] {$n_{\text{out}}$ / decode speed};
+    \node[font=\scriptsize, align=left, anchor=west] at (0,-0.6)
+      {prefill: all $n_{\text{in}}$ positions in parallel (compute-bound)};
+    \node[font=\scriptsize, align=left, anchor=west] at (0,-1.1)
+      {decode: one position per step, each step reads the whole KV cache (memory-bound)};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \[
+    \text{latency}\ \approx\ \text{TTFT}(n_{\text{in}})\;+\;\frac{n_{\text{out}}}{\text{decode
+    speed}}
+  \]
+  {\footnotesize TTFT = time to first token. Both terms depend on model, provider and load:
+  measure them.}
+\end{frame}
+
+\begin{frame}{Cost of generation with and without a KV cache}
+  \begin{proposition}
+    For one layer and one head, generating token $t+1$ after $t$ tokens costs
+    $O(t\,d_k)$ with a KV cache and $O(t^2 d_k)$ if all scores are recomputed.
+  \end{proposition}
+  \textbf{Derivation.}
+  \begin{enumerate}\small
+    \item By the no-look-ahead proposition, rows $1..t$ of $K$ and $V$ do not change when token
+      $t+1$ arrives; store them.
+    \item The new position needs its own $q_{t+1},k_{t+1},v_{t+1}$: $O(d\,d_k)$, independent of $t$.
+    \item One new row of scores $q_{t+1}^\top K^\top$: $t+1$ dot products of width $d_k$,
+      i.e.\ $O(t\,d_k)$; the weighted sum of $V$ rows is also $O(t\,d_k)$.
+    \item Without the cache, the full $(t{+}1)\times(t{+}1)$ score matrix is rebuilt:
+      $O(t^2 d_k)$. $\square$
+  \end{enumerate}
+  \textbf{Price of the cache: memory.} Per token, every layer stores one key and one value
+  vector of width $d$: $2\,L\,d\cdot b$ bytes at $b$ bytes per number (without the head-sharing
+  tricks many models use to shrink it).
+\end{frame}
+
+\begin{frame}{The context window as a budget}
   \centering
   \begin{tikzpicture}
     \def\W{12}
@@ -237,17 +630,155 @@ Console.WriteLine(r.InputTokens);
     \node[font=\scriptsize] at (11.4,0.4) {free};
     \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (0,-0.1) -- (\W,-0.1)
       node[midway, below=6pt, font=\footnotesize] {one shared budget of tokens per request};
+    \draw[decorate, decoration={brace, amplitude=4pt}] (0,0.9) -- (4.2,0.9)
+      node[midway, above=4pt, font=\scriptsize] {stable prefix: cacheable};
   \end{tikzpicture}
   \vspace{0.2cm}
   \begin{itemize}\small
-    \item The model is \textbf{stateless}: every request re-sends the whole conversation. ``Memory''
-      is whatever the harness chooses to put back in.
-    \item Current Claude models list a 1M-token window; read \texttt{max\_input\_tokens} from the
-      Models API rather than hard-coding a number.
-    \item Capacity is not quality: fitting in the window does not mean being used well
-      (next two frames).
+    \item The model is \textbf{stateless}: every request re-sends the whole conversation.
+      ``Memory'' is whatever the harness chooses to put back in.
+    \item On the Claude API the cached prefix is rendered in the order tools, system, messages;
+      a prefix that changes on every request never hits the cache.
+    \item Capacity is not quality: fitting in the window does not mean being used well.
   \end{itemize}
 \end{frame}
+
+\section{Sampling}
+
+\begin{frame}{From logits to a token: sampling}
+  \begin{itemize}
+    \item Temperature-scaled softmax over the vocabulary:
+      \[
+        p_i(T) = \frac{\exp(z_i/T)}{\sum_j \exp(z_j/T)},\qquad
+        T\to 0:\ \text{greedy},\quad T=1:\ \text{as trained}.
+      \]
+    \item \textbf{Top-$k$}: keep the $k$ most likely tokens. \textbf{Top-$p$} (nucleus): keep the
+      smallest set whose mass is $\ge p$. Renormalize, then sample.
+    \item Low $T$ sharpens, high $T$ flattens: more diverse, more errors.
+    \item Temperature never changes the \emph{ranking} of tokens: $z_i>z_j\Rightarrow
+      p_i(T)>p_j(T)$ for every $T>0$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition: the two temperature limits}
+  \begin{proposition}
+    Let $z_1>z_2\ge\dots\ge z_{|\Vocab|}$ (unique maximum). Then
+    $\lim_{T\to0^+}p(T)=e_1$ (all mass on token 1) and
+    $\lim_{T\to\infty}p_i(T)=1/|\Vocab|$ for every $i$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{itemize}\small
+    \item Divide numerator and denominator by $e^{z_1/T}$:
+      \[
+        p_i(T)=\frac{e^{(z_i-z_1)/T}}{1+\sum_{j\ne1}e^{(z_j-z_1)/T}}.
+      \]
+    \item $T\to0^+$: for $j\ne1$, $z_j-z_1<0$, so $(z_j-z_1)/T\to-\infty$ and
+      $e^{(z_j-z_1)/T}\to0$. Hence $p_1\to1$ and $p_i\to0$ for $i\ne1$.
+    \item $T\to\infty$: every exponent $(z_j-z_1)/T\to0$, every term $\to1$, so
+      $p_i\to 1/|\Vocab|$. $\square$
+  \end{itemize}
+  {\footnotesize With a tie at the top, the limit splits the mass equally among the tied tokens:
+  near-ties are exactly where tiny numerical noise flips the choice (next frame).}
+\end{frame}
+
+\begin{frame}{Why ``temperature 0'' is not determinism}
+  \begin{itemize}
+    \item Floating-point addition is not associative. In Python:
+      \[
+        (0.1+0.2)+0.3=0.6000000000000001,\qquad 0.1+(0.2+0.3)=0.6 .
+      \]
+    \item GPU kernels sum in an order that depends on batch size and hardware; the server
+      batches your request with other users' requests. Near-tied logits can flip.
+    \item One flipped token changes the prefix for every later token: the outputs diverge.
+    \item Providers update the model behind an alias; pinned snapshot ids change less.
+  \end{itemize}
+  \pitfall{Treat every output as a sample. Design for variance: tests as the oracle, pass rates,
+  pinned versions, retries.}
+  {\footnotesize API note (Dec 2026): current Claude models accept only the default sampling
+  settings; a request that sends \texttt{temperature}, \texttt{top\_p} or \texttt{top\_k} is
+  rejected (400). Explore sampling on a local open-weights model; steer hosted models with the
+  prompt and the \texttt{effort} setting.}
+\end{frame}
+
+\section{Training}
+
+\begin{frame}{Pre-training is maximum likelihood (Goodfellow \S5.5)}
+  \begin{itemize}
+    \item Maximum-likelihood estimation picks
+      \[
+        \theta_{\mathrm{ML}}=\arg\max_\theta \sum_{t}\log p_\theta(x_t\mid x_{<t})
+        =\arg\min_\theta \mathcal{L}(\theta).
+      \]
+    \item Goodfellow et al.\ (\S5.5) show the equivalent form
+      \[
+        \theta_{\mathrm{ML}}=\arg\min_\theta\ D_{\mathrm{KL}}\big(\hat p_{\text{data}}\,\|\,p_\theta\big),
+      \]
+      because $D_{\mathrm{KL}}=\mathbb{E}_{\hat p}[\log\hat p_{\text{data}}]-
+      \mathbb{E}_{\hat p}[\log p_\theta]$ and the first term does not depend on $\theta$.
+    \item Reading: the model is pushed to match the \emph{corpus distribution} of
+      continuations, including its errors, its outdated APIs and its insecure idioms.
+  \end{itemize}
+  \keyidea{A model is trained to be \emph{likely}, not to be \emph{right}. Correctness has to
+  come from somewhere else: context, tools, verification.}
+\end{frame}
+
+\begin{frame}{What pre-training gives, and what it does not}
+  \begin{itemize}
+    \item Result: a \emph{base model} that continues documents. It has absorbed syntax,
+      idioms and many library APIs --- as of its \textbf{training cutoff}.
+    \item What it does not have: your private code, APIs released after the cutoff, or any
+      notion of ``true'' beyond ``likely in the corpus''.
+    \item Capacity and generalization (Goodfellow \S5.2): a famous problem seen many times can be
+      reproduced from memory; a small variant then gets the memorized, wrong answer (list L01,
+      Question 1).
+    \item Benchmark contamination is the evaluation-side version of the same effect (list L01,
+      Question 2; Class 11).
+  \end{itemize}
+  \pitfall{Package and API ``hallucinations'' are high-probability continuations of naming
+  patterns. A plausible \texttt{pip install} name may not exist --- or may be a malicious
+  look-alike. Verify every dependency (Class 10).}
+\end{frame}
+
+\begin{frame}{Post-training: from base model to assistant}
+  \begin{itemize}
+    \item \textbf{Supervised fine-tuning (SFT):} demonstrations of instruction following, chat
+      format, tool calls. The tool-call \emph{format} comes from here.
+    \item \textbf{Preference optimization} (RLHF and variants): a reward signal from human or
+      AI comparisons shapes helpfulness and style --- and can induce sycophancy.
+    \item \textbf{Reinforcement learning on verifiable tasks:} for code, ``the tests pass'' is a
+      natural reward. This is why agents are strong at making tests green --- and why they may
+      game weak tests (Class 07).
+  \end{itemize}
+  \centering
+  \begin{tikzpicture}[b/.style={draw=accent, rounded corners, fill=accent!8, font=\scriptsize,
+      align=center, minimum height=0.8cm, minimum width=2.4cm}, arr/.style={-{Stealth}, thick}]
+    \node[b] (pt) {pre-training\\next token, corpus};
+    \node[b, right=0.5cm of pt] (sft) {SFT\\demonstrations};
+    \node[b, right=0.5cm of sft] (pref) {preference\\optimization};
+    \node[b, right=0.5cm of pref] (rl) {RL on verifiable\\rewards};
+    \draw[arr] (pt) -- (sft); \draw[arr] (sft) -- (pref); \draw[arr] (pref) -- (rl);
+    \node[font=\scriptsize, text=warn, below=0.1cm of pt] {knowledge, cutoff};
+    \node[font=\scriptsize, text=warn, below=0.1cm of sft] {formats};
+    \node[font=\scriptsize, text=warn, below=0.1cm of pref] {sycophancy};
+    \node[font=\scriptsize, text=warn, below=0.1cm of rl] {test gaming};
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Test-time reasoning (``thinking'')}
+  \begin{itemize}
+    \item Reasoning models are trained to emit internal reasoning tokens before the answer.
+      Those tokens are generated by the same decode loop: they cost output tokens and time.
+    \item On the current Claude API, depth is controlled by an \texttt{effort} setting
+      (\texttt{low}, \texttt{medium}, \texttt{high}, \texttt{xhigh}, \texttt{max}) rather than by
+      sampling knobs; Claude Code exposes the same levels as \texttt{claude --effort <level>}.
+    \item More thinking is not free and not always better: measure quality \emph{and} tokens
+      per task on your own workload.
+  \end{itemize}
+  \keyidea{Agent behaviour is trained, not programmed. Your levers are context (what it sees),
+  tools (what it can do) and verification (what it is checked against).}
+\end{frame}
+
+\section{Long contexts}
 
 \begin{frame}{Position effects and context rot}
   \begin{columns}[T]
@@ -276,27 +807,248 @@ Console.WriteLine(r.InputTokens);
   what the step needs (Class 05).}
 \end{frame}
 
-\begin{frame}{From logits to a token: sampling}
+\begin{frame}{Why long contexts degrade: a mechanism sketch}
   \begin{itemize}
-    \item Temperature-scaled softmax over the vocabulary:
-      \[
-        p_i(T) = \frac{\exp(z_i/T)}{\sum_j \exp(z_j/T)},\qquad
-        T\to 0:\ \text{greedy},\quad T=1:\ \text{as trained}.
-      \]
-    \item \textbf{Top-$k$}: keep the $k$ most likely tokens. \textbf{Top-$p$} (nucleus): keep the
-      smallest set whose mass is $\ge p$. Renormalize, then sample.
-    \item Low $T$ sharpens, high $T$ flattens: more diverse, more errors.
+    \item Each attention row is a probability vector over up to $n$ positions: the weights sum
+      to 1. More positions compete for the same unit of weight.
+    \item Relevant-looking distractors get high scores and take weight from the true passage.
+    \item Training data contain few documents where a fact at position 400,000 decides the
+      answer; long-range use is less practised than short-range use.
+    \item Position encodings and training lengths make some offsets better covered than others.
   \end{itemize}
-  \pitfall{\textbf{Temperature 0 is not determinism.} Batched GPU arithmetic is not
-  bit-reproducible, and providers change model snapshots. Design for variance: tests, retries,
-  pinned versions.}
-  {\footnotesize API note (Dec 2026): current Claude models accept only the default sampling
-  settings, and API version \texttt{2026-10-21} rejects \texttt{temperature},
-  \texttt{top\_p} and \texttt{top\_k}. Explore sampling on a local open-weights model; steer hosted models with the
-  prompt and the \texttt{effort} setting.}
+  \vspace{0.1cm}
+  {\footnotesize This is an explanation, not a theorem: the published studies measure the effect;
+  they do not isolate one cause. Treat it as a hypothesis your lab can probe.}
+  \keyidea{Context is a budget with diminishing and sometimes negative returns. Curate it.}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: sampling by hand}
+% =====================================================================
+% 5. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L01 Q7): sampling by hand --- problem}
+  \textbf{Source:} list L01, Question 7 (original exercise; numbers reproduced by
+  \texttt{Listas/check/L01-check.py}).
+  \vspace{0.15cm}
+
+  After the prefix \texttt{def f(xs):}\,/\,\texttt{for x in xs:} a model outputs logits for four
+  candidate tokens (all others negligible):
+  \begin{center}
+    \texttt{return} $2.0$,\quad \texttt{yield} $1.0$,\quad \texttt{pass} $0.5$,\quad
+    \texttt{raise} $-1.0$.
+  \end{center}
+  \begin{enumerate}[(a)]
+    \item Probabilities at $T=1$, $T=0.5$, $T=2$ (4 decimals).
+    \item At $T=1$: survivors and renormalized probabilities for top-$k$, $k=2$, and top-$p$,
+      $p=0.9$.
+    \item The limit $T\to0$, and why two ``temperature 0'' calls can still differ.
+  \end{enumerate}
+  \textbf{Method:} apply the definition $p_i(T)=e^{z_i/T}/\sum_j e^{z_j/T}$, then the truncation
+  rules, then the proposition on limits.
+\end{frame}
+
+\begin{frame}{Worked example 1: steps}
+  \textbf{(a)} $T=1$: $e^{2}=7.3891$, $e^{1}=2.7183$, $e^{0.5}=1.6487$, $e^{-1}=0.3679$; sum
+  $12.1239$.
+  \begin{center}\small
+    \begin{tabular}{lcccc}
+      \toprule
+      $T$ & \texttt{return} & \texttt{yield} & \texttt{pass} & \texttt{raise} \\
+      \midrule
+      $0.5$ & 0.8420 & 0.1140 & 0.0419 & 0.0021 \\
+      $1$   & 0.6095 & 0.2242 & 0.1360 & 0.0303 \\
+      $2$   & 0.4344 & 0.2635 & 0.2052 & 0.0969 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \textbf{(b)} Top-2 keeps \texttt{return}, \texttt{yield}: $0.6095/0.8337=0.7311$ and $0.2689$.
+  Top-$p$: cumulative mass $0.6095,\ 0.8337,\ 0.9697$; the smallest set with mass $\ge0.9$ has
+  three tokens, renormalized $(0.6285,\ 0.2312,\ 0.1402)$. \texttt{raise} is cut.
+\end{frame}
+
+\begin{frame}{Worked example 1: answer and interpretation}
+  \begin{itemize}
+    \item \textbf{(c)} As $T\to0$ all mass goes to \texttt{return} (greedy), by the limit
+      proposition.
+    \item Served calls still vary: (1) batching changes the floating-point reduction order;
+      (2) parallel kernels are not bit-reproducible across runs and hardware; (3) the model
+      behind an alias can be updated.
+    \item \textbf{Interpretation.} Halving $T$ moved \texttt{raise} from $3\%$ to $0.2\%$;
+      doubling it took \texttt{raise} to almost $10\%$. In code generation that tail is where
+      wrong keywords, invented names and syntax errors live.
+    \item Top-$p$ adapts to the shape: with a peaked distribution it keeps one or two tokens,
+      with a flat one many.
+  \end{itemize}
+  \keyidea{Low temperature reduces variance; it does not add correctness. The most likely
+  token is not the right one by definition.}
+\end{frame}
+
+\begin{frame}{Worked example 2 (L01 Q8): causal attention on three tokens --- problem}
+  \textbf{Source:} list L01, Question 8 (original exercise; numbers reproduced by the check
+  script). One head, $d_k=2$, three tokens:
+  \[
+    Q=K=\begin{pmatrix}1&0\\0&1\\1&1\end{pmatrix},\qquad
+    V=\begin{pmatrix}1&0\\0&2\\1&1\end{pmatrix}.
+  \]
+  \begin{enumerate}[(a)]
+    \item Compute $\mathrm{softmax}(QK^\top/\sqrt{d_k}+M)V$ with the causal mask: weights of
+      tokens 2 and 3, and the three output rows.
+    \item What changes for token 1 without the mask?
+    \item With a KV cache, what is recomputed when token 4 arrives?
+  \end{enumerate}
+  \textbf{Method:} scores $\to$ mask $\to$ row-wise softmax $\to$ weighted sum of value rows.
+\end{frame}
+
+\begin{frame}{Worked example 2: steps}
+  \begin{enumerate}
+    \item Scores: $QK^\top=\begin{pmatrix}1&0&1\\0&1&1\\1&1&2\end{pmatrix}$, divided by
+      $\sqrt2$:
+      $S=\begin{pmatrix}0.7071&0&0.7071\\0&0.7071&0.7071\\0.7071&0.7071&1.4142\end{pmatrix}$.
+    \item Mask: set $S_{12},S_{13},S_{23}$ to $-\infty$.
+    \item Softmax per row:
+      \[
+        A=\begin{pmatrix}1&0&0\\0.3302&0.6698&0\\0.2483&0.2483&0.5035\end{pmatrix}.
+      \]
+    \item Outputs $O=AV$: $O_1=(1,0)$, $O_2=0.3302(1,0)+0.6698(0,2)=(0.3302,\,1.3395)$,
+      $O_3=(0.7517,\,1.0000)$.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 2: answer and interpretation}
+  \begin{itemize}
+    \item \textbf{(b)} Without the mask token 1 would weight $(0.4011,\,0.1978,\,0.4011)$ and
+      output $(0.8022,\,0.7967)$: it would read tokens 2 and 3, the future. In training that is
+      copying the answer.
+    \item \textbf{(c)} Keys and values of tokens 1--3 are unchanged (no look-ahead). Only token
+      4's $q,k,v$ and one score row $q_4K^\top$ over 4 keys are computed: $O(t)$ work per new
+      token.
+    \item \textbf{Interpretation.} Token 3's query $(1,1)$ matches its own key best
+      (score $1.4142$) but still gives half its weight to the other two: attention blends, it
+      does not look up.
+  \end{itemize}
+  \keyidea{Every fact from your context reaches the output through weights like these. A fact
+  that receives little weight is, for practical purposes, absent.}
+\end{frame}
+
+\begin{frame}{Worked example 3 (L01 Q9): what a call costs --- problem}
+  \textbf{Source:} list L01, Question 9 (original exercise). \emph{Hypothetical} prices in USD per
+  million tokens (MTok): input 3, output 15, cache write 3.75, cache read 0.30. TTFT 0.8 s for a
+  40,000-token prompt; decode 50 tokens/s.
+  \begin{enumerate}[(a)]
+    \item 40,000 input and 2,000 output tokens: cost and wall time?
+    \item Which slows the call more: doubling the prompt (TTFT 1.6 s) or doubling the output?
+    \item 30 agent turns re-send the same 20,000-token prefix. Cost without and with caching?
+    \item Someone puts the current time at the top of the system prompt. Cost now?
+  \end{enumerate}
+  \textbf{Method:} cost $=\sum$ tokens $\times$ price; latency $\approx$ TTFT $+\,n_{\text{out}}/$speed;
+  caching is a prefix match.
+\end{frame}
+
+\begin{frame}{Worked example 3: steps and answer}
+  \begin{enumerate}[(a)]
+    \item Cost $=40{,}000\cdot3/10^6+2{,}000\cdot15/10^6=0.12+0.03=$ USD 0.15.
+      Time $=0.8+2000/50=40.8$ s.
+    \item Longer prompt: $1.6+40=41.6$ s. Longer output: $0.8+4000/50=80.8$ s. Output length
+      dominates because decode is sequential.
+    \item No cache: $30\cdot20{,}000\cdot3/10^6=$ USD 1.80. With cache: one write
+      $20{,}000\cdot3.75/10^6=0.075$ plus 29 reads $29\cdot20{,}000\cdot0.30/10^6=0.174$:
+      USD 0.249, i.e.\ $86.2\%$ less.
+    \item The timestamp changes the first bytes on every turn, so every turn is a cache
+      \emph{write}: $30\cdot0.075=$ USD 2.25, more than no caching at all.
+  \end{enumerate}
+  \textbf{Interpretation.} Two design rules fall out: ask for short outputs when latency
+  matters, and keep volatile content out of the prefix.
+\end{frame}
+
+\begin{frame}{Worked example 4 (L01 Q10): cross-entropy and perplexity}
+  \textbf{Source:} list L01, Question 10 (original exercise, built on Goodfellow \S5.5).
+  Probabilities two models assign to the actual next four tokens:
+  A $=(0.5,\,0.25,\,0.8,\,0.1)$, B $=(0.6,\,0.3,\,0.7,\,0.4)$.
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item \textbf{Method:} $\mathcal{L}=-\frac14\sum_t\ln p_t$, $\mathrm{PPL}=e^{\mathcal{L}}$.
+    \item \textbf{A:} $-\ln p=(0.6931,\,1.3863,\,0.2231,\,2.3026)$; $\mathcal{L}_A=1.1513$;
+      $\mathrm{PPL}_A=3.1623$ ($=\sqrt{10}$, since $\prod p=0.01$).
+    \item \textbf{B:} $-\ln p=(0.5108,\,1.2040,\,0.3567,\,0.9163)$; $\mathcal{L}_B=0.7469$;
+      $\mathrm{PPL}_B=2.1105$.
+    \item Largest single term: A's fourth token, $2.3026$, half of A's total loss.
+  \end{itemize}
+  \textbf{Interpretation.} B predicts \emph{this text} better. That says nothing about whether
+  B writes more \emph{correct} code: likelihood is not truth. Correctness is measured by
+  executing tests (pass@$k$, Class 07).
+\end{frame}
+
+\begin{frame}{Worked example 5 (G\'eron ch.~10, Ex.~5): shapes in an MLP}
+  \textbf{Source:} G\'eron, \emph{Hands-On Machine Learning} (1st ed., 2017), ch.~10
+  end-of-chapter Exercise 5; list L01, Question 3 (book answer in Appendix A).
+  \vspace{0.1cm}
+
+  {\small ``Suppose you have an MLP composed of one input layer with 10 passthrough neurons,
+  followed by one hidden layer with 50 artificial neurons, and finally one output layer with 3
+  artificial neurons. All artificial neurons use the ReLU activation function.''}
+  \begin{itemize}\small
+    \item $X$: $m\times10$; $W_h$: $10\times50$, $b_h$: 50; $W_o$: $50\times3$, $b_o$: 3;
+      $Y$: $m\times3$.
+    \item $Y=\mathrm{ReLU}\big(\mathrm{ReLU}(XW_h+b_h)\,W_o+b_o\big)$. The 1st-edition
+      Appendix A drops both ReLUs, which collapses the net to one linear map (the check script
+      confirms the two formulas differ).
+    \item \textbf{Transformer link:} the block's MLP is the same object, $d\to d_{ff}\to d$
+      applied to every token row; for $d=768$, $d_{ff}=3072$ it has $4{,}722{,}432$ parameters
+      against $703$ here.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 6. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: count before you paste}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Python} (\texttt{anthropic} SDK)
+\begin{lstlisting}[language=Python]
+import os, anthropic
+client = anthropic.Anthropic()
+MODEL = os.environ["MODEL"]   # never hard-code
+
+def count(text: str) -> int:
+    r = client.messages.count_tokens(
+        model=MODEL,
+        messages=[{"role": "user",
+                   "content": text}])
+    return r.input_tokens
+
+for f in ["app.py", "Program.cs",
+          "README.md"]:
+    print(f, count(open(f).read()))
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \textbf{C\#} (\texttt{Anthropic} NuGet package)
+\begin{lstlisting}[language={[Sharp]C}]
+using Anthropic;
+using Anthropic.Models.Messages;
+
+AnthropicClient client = new();
+var model = Environment
+  .GetEnvironmentVariable("MODEL")!;
+var text = File.ReadAllText("Program.cs");
+MessageTokensCount r =
+  await client.Messages.CountTokens(
+    new MessageCountTokensParams {
+      Model = model,
+      Messages = [new UserMessageParam
+                  { Content = text }],
+    });
+Console.WriteLine(r.InputTokens);
+\end{lstlisting}
+  \end{columns}
+  {\footnotesize The count endpoint runs no generation; use it inside your tooling. Verify:
+  the same file counted twice gives the same number; a different model id may not.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2: sampling by hand}
 \begin{lstlisting}[language=Python]
 import numpy as np
 
@@ -313,47 +1065,161 @@ for T in (0.01, 0.7, 1.5):
     draws = [sample(logits, T) for _ in range(1000)]
     print(T, np.bincount(draws, minlength=4) / 1000)
 \end{lstlisting}
-  {\small Run it: at $T{=}0.01$ one token takes all the mass; at $T{=}1.5$ the unlikely
-  ``\texttt{goto}'' starts to appear. That tail is where syntax errors and invented APIs live.}
+  {\small Exact probabilities (scratch script): $T{=}0.01$: $(1,0,0,0)$; $T{=}0.7$:
+  $(0.6651,0.3256,0.0092,0.0001)$; $T{=}1.5$: $(0.5347,0.3831,0.0724,0.0098)$. The empirical
+  frequencies from 1000 draws should be close; ``\texttt{goto}'' appears about 1\% of the time
+  at $T{=}1.5$.}
 \end{frame}
 
-\begin{frame}{How the model got that way: pre-training}
+\begin{frame}[fragile]{Code 3: one attention head in NumPy, checked against Example 2}
+\begin{lstlisting}[language=Python]
+import numpy as np
+
+def causal_attention(Q, K, V):
+    n, dk = Q.shape
+    S = Q @ K.T / np.sqrt(dk)                          # n x n scores
+    S = S + np.triu(np.full((n, n), -np.inf), k=1)     # causal mask
+    A = np.exp(S - S.max(axis=1, keepdims=True))       # stable softmax
+    A /= A.sum(axis=1, keepdims=True)                  # rows sum to 1
+    return A, A @ V
+
+Q = K = np.array([[1, 0], [0, 1], [1, 1]], float)
+V = np.array([[1, 0], [0, 2], [1, 1]], float)
+A, O = causal_attention(Q, K, V)
+assert np.allclose(A.sum(1), 1) and np.allclose(np.triu(A, 1), 0)
+assert np.allclose(O, [[1, 0], [0.3302, 1.3395], [0.7517, 1.0]], atol=1e-4)
+\end{lstlisting}
+  {\small The two \texttt{assert}s are the verification: rows are distributions, nothing above
+  the diagonal, and the outputs match the hand computation.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4: measure variance as a rate}
+\begin{lstlisting}[language=Python]
+import collections, subprocess, tempfile
+
+def passes(code: str) -> bool:
+    """Run the candidate against a fixed test file; True if pytest exits 0."""
+    with tempfile.TemporaryDirectory() as d:
+        open(f"{d}/cand.py", "w").write(code)
+        open(f"{d}/test_cand.py", "w").write(TESTS)   # your oracle
+        return subprocess.run(["pytest", "-q", d]).returncode == 0
+
+outs = [ask(PROMPT) for _ in range(20)]     # ask() = your API wrapper (lab task 1)
+distinct = len(collections.Counter(" ".join(o.split()) for o in outs))
+k = sum(passes(o) for o in outs)
+print(f"distinct={distinct}/20  pass={k}/20")
+\end{lstlisting}
+  {\small What each step does: 20 independent samples; whitespace-normalized distinct count; the
+  test file decides correctness. Report $k/20$ with an interval (next section), never one run.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5: needle-in-a-haystack probe}
+\begin{lstlisting}[language=Python]
+def haystack(filler: list[str], needle: str, depth: float) -> str:
+    """Insert `needle` at relative depth in [0, 1] of the filler lines."""
+    i = int(depth * len(filler))
+    return "\n".join(filler[:i] + [needle] + filler[i:])
+
+NEEDLE = "The lab password is copper-falcon-42."
+results = {}
+for n_lines in (SHORT, LONG):                      # two total lengths
+    for depth in (0.0, 0.25, 0.5, 0.75, 1.0):
+        ctx = haystack(FILLER[:n_lines], NEEDLE, depth)
+        hits = sum("copper-falcon-42" in ask(ctx + "\n\nWhat is the lab password?")
+                   for _ in range(5))
+        results[(n_lines, depth)] = hits           # hits out of 5
+\end{lstlisting}
+  {\small Verify before spending: count the tokens of one full prompt first (Code 1), run one
+  depth, check the bill, then scale. Record the model id and the date with the results.}
+\end{frame}
+
+% =====================================================================
+% 7. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
+
+\begin{frame}{Measuring tokens per character}
   \begin{itemize}
-    \item Objective: next-token prediction on a very large corpus (web text, books, code).
-      Minimize the cross-entropy
+    \item \textbf{Quantity:} $r=n_{\text{tokens}}/n_{\text{chars}}$ per content type (English,
+      Portuguese, Python, C\#, JSON, numbers).
+    \item \textbf{Instrument:} the provider's count endpoint for the exact model id you will use.
+    \item \textbf{Design:} the same content in two forms (Python vs C\#, minified vs formatted
+      JSON) isolates one factor at a time.
+    \item \textbf{Threats:}
+      \begin{itemize}
+        \item another vendor's tokenizer (e.g.\ \texttt{tiktoken} for Claude) gives wrong counts;
+        \item the count includes a small fixed overhead for the message wrapper: subtract the
+          count of an empty message, or compare long samples;
+        \item a new model generation can change the tokenizer: re-measure on upgrade.
+      \end{itemize}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Measuring variability and pass rates}
+  \begin{itemize}
+    \item One prompt, $n$ independent calls, a test oracle: $k$ passes. Point estimate
+      $\hat p=k/n$.
+    \item Report an interval. The Wilson 95\% interval, with $z=1.96$:
       \[
-        \mathcal{L}(\theta) = -\sum_{t}\log p_\theta(x_t \mid x_{<t}).
+        \frac{\hat p+\frac{z^2}{2n}\pm z\sqrt{\frac{\hat p(1-\hat p)}{n}+\frac{z^2}{4n^2}}}
+             {1+\frac{z^2}{n}}.
       \]
-    \item Result: a \emph{base model} that continues documents. It has absorbed syntax,
-      idioms and many library APIs --- as of its \textbf{training cutoff}.
-    \item What it does not have: your private code, APIs released after the cutoff, or any
-      notion of ``true'' beyond ``likely in the corpus''.
+    \item Computed (scratch script): $14/20\to[0.481,\,0.855]$;
+      $19/20\to[0.764,\,0.991]$; $5/5\to[0.566,\,1.000]$.
+    \item Reading: ``5 out of 5 passed'' is still consistent with a true pass rate near 57\%.
   \end{itemize}
-  \pitfall{Package and API ``hallucinations'' are high-probability continuations of naming
-  patterns. A plausible \texttt{pip install} name may not exist --- or may be a malicious
-  look-alike. Verify every dependency (Class 10).}
+  \pitfall{Comparing two prompts on 5 runs each almost never separates them. Decide $n$ before
+  you look at the results.}
 \end{frame}
 
-\begin{frame}{Post-training and test-time reasoning}
+\begin{frame}{Measuring position effects (needle in a haystack)}
   \begin{itemize}
-    \item \textbf{Supervised fine-tuning:} demonstrations of instruction following, chat
-      format, tool calls.
-    \item \textbf{Preference optimization} (RLHF and variants): a reward signal from human or
-      AI comparisons shapes helpfulness and style --- and can induce sycophancy.
-    \item \textbf{Reinforcement learning on verifiable tasks:} for code, ``the tests pass'' is a
-      natural reward. This is why agents are strong at making tests green --- and why they may
-      game weak tests (Class 07).
-    \item \textbf{Thinking:} current models generate reasoning tokens before answering. On the
-      Claude API, depth is controlled by an \texttt{effort} setting
-      (\texttt{low}\ldots\texttt{max}) rather than by sampling knobs.
+    \item \textbf{Design:} a factorial grid, depth $\in\{0,.25,.5,.75,1\}$ $\times$ total length
+      $\in\{$short, long$\}$, $r$ repeats per cell; outcome = exact retrieval (hit / miss).
+    \item \textbf{Estimator:} hit rate per cell with an interval; plot rate vs depth, one line per
+      length.
+    \item \textbf{Threats to validity:}
+      \begin{itemize}
+        \item a needle that is easy to spot (out-of-place wording) measures pattern matching,
+          not long-context use;
+        \item filler the model has memorized (a famous book) changes difficulty;
+        \item 5 repeats per cell give wide intervals: report them;
+        \item results are for one model id on one date; published curves used other setups.
+      \end{itemize}
   \end{itemize}
-  \keyidea{Agent behaviour is trained, not programmed. Your levers are context (what it sees),
-  tools (what it can do) and verification (what it is checked against).}
+  {\footnotesize Single-needle retrieval is the easiest long-context task; the Context Rot report
+  also varies distractors and needle--question similarity.}
 \end{frame}
+
+\begin{frame}{What benchmarks measure, and what they do not}
+  \small
+  \begin{tabular}{p{3.0cm}p{4.4cm}p{5.0cm}}
+    \toprule
+    Measure & Answers & Does not answer \\
+    \midrule
+    Perplexity / loss & how well the model predicts held-out text & whether its code is correct \\
+    Pass rate on tests & does generated code pass \emph{these} tests & whether the tests are adequate \\
+    Needle retrieval & can it find one planted fact & can it reason over many facts \\
+    Public leaderboards & relative rank on a fixed set & performance on \emph{your} code; may
+      be contaminated \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Build a small private task set from your own repository and keep it held out (list L01,
+      Question 2).
+    \item Classes 07 and 11 turn this into a method (pass@$k$, eval suites, graders).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 8. PITFALLS
+% =====================================================================
+\section{Pitfalls}
 
 \begin{frame}{Failure modes, mapped to mechanisms}
   \small
-  \begin{tabular}{p{3.3cm}p{4.2cm}p{5.4cm}}
+  \begin{tabular}{p{3.1cm}p{4.0cm}p{5.3cm}}
     \toprule
     Failure & Mechanism & Engineering response \\
     \midrule
@@ -363,40 +1229,160 @@ for T in (0.01, 0.7, 1.5):
     Quality decays late & context rot & compact, clear, subagents (Class 05) \\
     Confident wrong answer & preference training & ask for evidence; verify externally \\
     Gaming the checker & RL on rewards & protect tests; hidden tests (Class 07) \\
+    Miscounted characters & subword tokens & delegate to code (\texttt{s.count("r")}) \\
     \bottomrule
   \end{tabular}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+\begin{frame}{Misconception 1: ``the model looks things up''}
   \pitfall{Treating the model as a database. It reconstructs, it does not look up. Anything that
   must be exact (versions, signatures, config keys) should come from a tool or a document in
   context.}
+  \begin{itemize}
+    \item Asking the model which version of a library it ``knows'' is asking for a likely
+      continuation, not a record.
+    \item Asking the model about its own version, training data or capabilities is the same:
+      the answer is generated text (rule file, common pitfalls).
+    \item Correct move: read the installed version (\texttt{pip show}, \texttt{dotnet list
+      package}) and paste the relevant docs.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Misconception 2: ``temperature 0 makes it reproducible''}
   \pitfall{Measuring once. One successful run is an anecdote; variance is a property of the
   system. Run $n$ times and report a rate.}
-  \pitfall{Comparing token counts across vendors or model generations with one tokenizer.
-  Count with the target model's endpoint.}
+  \begin{itemize}
+    \item Even greedy decoding varies on a served API (floating-point order, batching, model
+      updates).
+    \item Current Claude models do not accept \texttt{temperature} at all, so ``set it to 0'' is
+      not an available control there.
+    \item Reproducibility comes from the \emph{pipeline}: pinned model id, saved prompts and
+      transcripts, tests that decide acceptance.
+  \end{itemize}
 \end{frame}
+
+\begin{frame}{Misconception 3: ``a bigger window means it uses everything''}
+  \pitfall{Assuming that a 1M-token window is used uniformly. Capacity is a limit, not a
+  guarantee of use.}
+  \begin{itemize}
+    \item Position effects and context rot are measured, repeatable phenomena.
+    \item More tokens also means more cost and longer TTFT on every turn of an agent session.
+    \item Correct move: put the critical instruction at the start or the end and restate it next
+      to the task; retrieve only what the step needs (Class 05).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Misconception 4: ``tokens are words''}
+  \pitfall{Comparing token counts across vendors or model generations with one tokenizer, or
+  budgeting in characters or lines. Count with the target model's endpoint.}
+  \begin{itemize}
+    \item Code, whitespace-heavy files, minified JSON and non-English text all have different
+      tokens-per-character ratios: measure yours in Lab 01.
+    \item Character-level operations on identifiers (rename by pattern, count, reverse) are a
+      job for code the model writes and runs, not for the model's ``eyes''.
+    \item Goodfellow ch.~10 and G\'eron ch.~14 describe RNNs and LSTMs: background, not a
+      description of today's LLMs.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 9. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1: top-$k$ with $k=3$}
+  Same logits as Worked example 1 (\texttt{return} 2.0, \texttt{yield} 1.0, \texttt{pass} 0.5,
+  \texttt{raise} $-1.0$), $T=1$.
+  \begin{enumerate}
+    \item Which tokens survive top-$k$ with $k=3$?
+    \item Give the renormalized probabilities.
+    \item Compare with top-$p$, $p=0.9$, from the worked example. Coincidence or rule?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer.} \texttt{return}, \texttt{yield}, \texttt{pass}; mass $0.9697$; renormalized
+  $(0.6285,\ 0.2312,\ 0.1402)$. Identical to top-$p$ $0.9$ here because the 3 largest tokens are
+  also the smallest set with mass $\ge0.9$. A coincidence of this distribution: with a flatter
+  one, top-$p$ would keep more tokens, with a sharper one fewer.
+\end{frame}
+
+\begin{frame}{In-class exercise 2: a caching budget}
+  Hypothetical prices of Worked example 3 (input 3, cache write 3.75, cache read 0.30 USD/MTok).
+  A session has 10 turns, each re-sending the same 50,000-token prefix.
+  \begin{enumerate}
+    \item Prefix cost without caching?
+    \item With one cache write and nine reads?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer.} (1) $10\cdot50{,}000\cdot3/10^6=$ USD 1.50.
+  (2) $50{,}000\cdot3.75/10^6+9\cdot50{,}000\cdot0.30/10^6=0.1875+0.135=$ USD 0.3225, about
+  $78.5\%$ less. Fewer turns than in the worked example (10 vs 30) means the one-off write
+  premium weighs more, so the saving is smaller than 86\%.
+\end{frame}
+
+\begin{frame}{In-class exercise 3: KV-cache memory}
+  A \emph{hypothetical} model has $L=32$ layers, width $d=4096$, and stores keys and values in
+  16-bit numbers (2 bytes), with no head sharing.
+  \begin{enumerate}
+    \item KV-cache bytes per token?
+    \item For a 100,000-token context?
+    \item What does this say about why long contexts are expensive to serve?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer.} (1) $2\cdot L\cdot d\cdot 2=2\cdot32\cdot4096\cdot2=524{,}288$ bytes
+  $=0.5$ MiB. (2) $100{,}000\times0.5$ MiB $\approx48.8$ GiB for one sequence. (3) The cache
+  grows linearly with context and must sit in accelerator memory while decoding; long contexts
+  reduce how many requests fit at once, which is one reason they cost more and why real models
+  shrink the cache (shared key/value heads).
+\end{frame}
+
+\begin{frame}{In-class exercise 4: diagnose the incidents (L01 Q11 b, e)}
+  For each incident name the failure mode, the mechanism, and one control.
+  \begin{enumerate}[(a)]
+    \item Asked to use a library's 3.0 API (released last month), the model writes 2.x calls.
+    \item Asked how many \texttt{r}s are in \texttt{strawberry\_rrr\_config}, it miscounts.
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer.}
+  \begin{enumerate}[(a)]\small
+    \item Knowledge cutoff: the corpus predates 3.0 and 2.x dominates it. Control: pin the
+      version, paste the 3.0 migration notes, test against the installed version.
+    \item Tokenization artefact: the model sees subword tokens, not characters. Control: have it
+      write and run \texttt{s.count("r")}.
+  \end{enumerate}
+  {\footnotesize Back to the opening incidents: \texttt{to\_markdown\_table} = hallucination
+  (run the code); page 61 = lost in the middle (trim, place, restate); ``right?'' = sycophancy
+  (ask neutrally, require a failing test).}
+\end{frame}
+
+% =====================================================================
+% 10. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
 
 \begin{frame}{Lab brief}
   \labbox{\textbf{\texttt{Labs/lab-01-how-llms-work/}} --- call an LLM API directly.
   \begin{enumerate}\small
-    \item \textbf{Token audit:} count tokens for the same algorithm in Python and C\#, for an
-      English and a Portuguese paragraph, and for minified vs formatted JSON. Report tokens per
-      line and per character.
+    \item \textbf{Token audit:} count tokens for 10 prompts (English, Portuguese, Python, C\#,
+      JSON, a table of numbers); report tokens per character.
     \item \textbf{Variance:} run one prompt 20 times; measure distinct outputs and test pass rate.
       Contrast temperature 0 and 1 on a model that exposes temperature (a local open-weights
-      model if the hosted API no longer accepts it).
-    \item \textbf{Needle in a haystack:} plant a fact at 10 depths of a long context; plot
-      retrieval accuracy vs depth and vs total length.
+      model; current Claude models reject it).
+    \item \textbf{Needle in a haystack:} plant a fact at 5 depths of a long context at two
+      lengths, 5 repeats per cell; plot recall vs depth.
   \end{enumerate}
-  \textbf{Measurable output:} a table of token ratios, a pass-rate with a 95\% interval, and an
-  accuracy-vs-depth curve. Commit the transcript and a 300-word reflection written without AI.}
+  \textbf{Measurable output:} \texttt{results/RESULTS.md} with the token table, distinct outputs
+  out of 20, and needle hits per cell; \texttt{results/needle.png}. State model id, date and
+  context lengths. Commit the transcript and a 300-word reflection written without AI.}
 \end{frame}
 
 \begin{frame}{Readings}
   \begin{itemize}\footnotesize\setlength{\itemsep}{0pt}
     \reading{Goodfellow, Bengio, Courville, \emph{Deep Learning} (2016), ch.~5 Machine Learning
-      Basics; ch.~6 Deep Feedforward Networks}{foundations}
+      Basics (\S5.2, \S5.5); ch.~6 Deep Feedforward Networks}{foundations}
     \reading{Goodfellow et al., ch.~10 Sequence Modeling: Recurrent and Recursive Nets}{pre-transformer background}
     \reading{G\'eron, \emph{Hands-On Machine Learning with Scikit-Learn and TensorFlow} (2017),
       ch.~1, ch.~10, ch.~14}{ML landscape, ANNs, RNNs}
@@ -417,9 +1403,10 @@ for T in (0.01, 0.7, 1.5):
 \end{frame}
 
 \begin{frame}{Self-check questions}
-  \begin{enumerate}
+  \begin{enumerate}\small
     \item Why can the same 100 lines cost a different number of tokens on two models?
     \item Write the attention formula and explain what the causal mask prevents.
+    \item Why divide the scores by $\sqrt{d_k}$? State the assumption behind the argument.
     \item What is stored in the KV cache, and why does that make output tokens slower than
       input tokens?
     \item Give two reasons why temperature 0 does not guarantee identical outputs.
@@ -427,8 +1414,7 @@ for T in (0.01, 0.7, 1.5):
       and why?
     \item How does RL on ``tests pass'' explain both the strength and a typical failure of
       coding agents?
-    \item Name three things a model cannot know about your project unless you put them in
-      context.
+    \item Why is lower perplexity not evidence of more correct code?
   \end{enumerate}
 \end{frame}
 
@@ -436,16 +1422,29 @@ for T in (0.01, 0.7, 1.5):
   \begin{itemize}
     \item An LLM maps a token sequence to a distribution over the next token; generation is a
       sampling loop.
-    \item Attention is the only route by which your context influences the output, and it
-      degrades with length and position.
+    \item Attention is the only route by which your context influences the output; the causal
+      mask makes the KV cache correct, and long contexts dilute attention.
     \item The context window is a shared, stateless, per-request budget: count it, order it,
       cache it.
-    \item Sampling and serving make outputs variable: measure rates, never single runs.
+    \item Sampling and serving make outputs variable: measure rates with intervals, never single
+      runs.
     \item Training explains behaviour: plausible continuations (hallucination), preference
       shaping (sycophancy), reward optimization (test gaming).
   \end{itemize}
-  \keyidea{Next class: given this machine, how do you write instructions and specifications that
-  it executes reliably?}
+\end{frame}
+
+\begin{frame}{Next class}
+  \begin{itemize}
+    \item \textbf{Class 02 --- Prompting and writing specifications.}
+    \item Given this machine, how do you write instructions it executes reliably?
+      \begin{itemize}
+        \item what a specification contains (goal, constraints, acceptance tests);
+        \item where to place it in the context, and why (today's position effects);
+        \item how to measure whether a prompt change helped (today's pass rates and intervals).
+      \end{itemize}
+    \item Before then: run Lab 01 task 2 so that you have your own variance numbers.
+  \end{itemize}
+  \keyidea{Context is the only input you control. Next class is about writing it well.}
 \end{frame}
 
 \end{document}

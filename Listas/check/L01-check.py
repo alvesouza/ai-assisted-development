@@ -76,10 +76,18 @@ close(cached, 0.249, 1e-9)
 close(1 - cached / nocache, 0.8617, 1e-4)
 broken = T * PREFIX * P_CW / 1e6; close(broken, 2.25, 1e-9)
 
-# Q10: cross-entropy and perplexity.
-pa = np.array([0.5, 0.25, 0.8, 0.1]); pb = np.array([0.6, 0.3, 0.7, 0.4])
-La, Lb = -np.log(pa).mean(), -np.log(pb).mean()
-close(La, 1.1513); close(math.exp(La), 3.1623)
-close(Lb, 0.7469); close(math.exp(Lb), 2.1105)
-close(-np.log(0.1), 2.3026)
+# Q10 (SLP3 draft Ex 3.12): unigram perplexity; train 91 zeros + one each of 1..9, test 0 0 0 0 0 3 0 0 0 0.
+train = [0] * 91 + list(range(1, 10))
+P = {d: train.count(d) / len(train) for d in range(10)}
+close(sum(P.values()), 1.0, 1e-12); close(P[0], 0.91, 1e-12); close(P[3], 0.01, 1e-12)
+test = [0, 0, 0, 0, 0, 3, 0, 0, 0, 0]
+prob = math.prod(P[w] for w in test)
+close(0.91 ** 9, 0.42793, 1e-5); close(prob, 0.0042793, 1e-7)
+pp = prob ** (-1 / len(test))
+close(pp, 1.7253)
+close(-sum(math.log(P[w]) for w in test) / len(test), 0.54540, 1e-5)
+H = -sum(math.log2(P[w]) for w in test) / len(test)
+close(H, 0.7868); close(2 ** H, pp, 1e-12)
+close(-math.log(0.91), 0.094, 5e-4); close(-math.log(0.01), 4.605, 5e-4)
+assert -math.log(0.01) > 5 * (-9 * math.log(0.91))   # the single 3 costs > 5x all nine zeros
 print("L01: all assertions passed")

@@ -57,7 +57,7 @@ Q: Configurations A and B are run on the same 50 tasks, and A scores a few point
 - A larger number of trials for A alone, since its higher score needs confirming before B is retested
 <!-- YW5zOjI= -->
 > When both configurations run on the same tasks, analyse the per-task difference: shared task difficulty cancels, so the interval is much tighter than an unpaired comparison. With few tasks, the bootstrap resamples tasks with replacement, because the task is the unit of generalisation. A gap of a few points on 50 tasks can easily be noise.
-> Ref: rules/11_evals.md, Key concepts (Error bars) and Code patterns; Miller, Adding Error Bars to Evals
+> Ref: rules/11_evals.md, Key concepts (Error bars) and Code patterns; Miller, Adding Error Bars to Evals; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020), Ch. 4 §4.9 Statistical Significance Testing
 > Similar: rules/11_evals.md, Self-check question 3
 
 Q: An eval suite draws many of its tasks from the same repository. What does this imply for the error bars on the pass rate?
@@ -88,7 +88,7 @@ Q: A team uses a model to judge which of two configurations writes better PR des
 - Ask the judge to give its verdict first and its reason afterwards, so its reasoning cannot sway the score
 <!-- YW5zOjE= -->
 > A same-family judge invites self-enhancement bias, and an uncalibrated judge is a named pitfall. The controls are position swapping, binary evidence-first criteria and measured agreement with human labels. Good average agreement with humans does not remove systematic biases, and the deck recommends binary criteria over 1 to 10 scales and the reason before the verdict.
-> Ref: rules/11_evals.md, Key concepts (Graders) and Common pitfalls; deck class-11, "LLM-as-a-judge"
+> Ref: rules/11_evals.md, Key concepts (Graders) and Common pitfalls; deck class-11, "LLM-as-a-judge"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 10 Evaluating LLM Applications ("LLM assessment")
 
 ## benchmarks
 

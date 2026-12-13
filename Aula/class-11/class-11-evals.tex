@@ -5,12 +5,42 @@
 \author{Self-study course}
 \date{}
 
+% deck-local macros
+\newcommand{\src}[1]{{\footnotesize\color{gray}#1}}
+\newcommand{\defn}[2]{\begin{block}{Definition: #1}#2\end{block}}
+\newcommand{\prop}[2]{\begin{block}{Proposition: #1}#2\end{block}}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,sealed,interface,async,await,readonly,double,static}}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Motivation: ``it seems better'' is not a measurement
+  \item Formal setup: tasks, trials, graders, outcomes, harnesses; the estimands pass@$k$ and pass$^k$
+  \item Core theory: unbiased estimators, error bars, trials per task, paired and clustered designs, the bootstrap, LLM judges
+  \item Worked examples (six, all from Lista L11)
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Code: estimators in Python and C\#, bootstrap, judge agreement, a container harness
+  \item Empirical side: SWE-bench, contamination, the METR trial, threats to validity
+  \item Pitfalls
+  \item In-class exercises
+  \item Lab, readings, self-check, summary
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------
 \begin{frame}{Where this sits}
 \begin{center}
 \begin{tikzpicture}[node distance=6mm and 8mm, box/.style={draw, rounded corners, align=center, minimum width=34mm, minimum height=11mm, font=\small}]
@@ -25,21 +55,23 @@
 \begin{itemize}
   \item Stanford CS146S has no real evaluation methodology unit; this class fills that gap.
   \item Model lectures: Cornell CS 6158 (Fall 2026) paper week \emph{Evaluation of LLMs} (SWE-smith, SWE-EVO, ProgramBench) and SpecBench on reward hacking; Berkeley CS294/194-196 \emph{Agentic AI} (Fall 2025) on agent evaluation (SWE-bench Verified; \emph{Adding Error Bars to Evals}).
-  \item Class 07 used tests to verify one change. Here we use test suites to compare whole \emph{configurations}: models, prompts, CLAUDE.md files, tools.
+  \item Class 07 used tests to verify one change; Class 08 measured a reviewer's recall on 10 planted defects and found the interval wide. Here we use test suites to compare whole \emph{configurations} (models, prompts, CLAUDE.md files, tools) with honest error bars.
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Learning goals}
+By the end of this class you can:
 \begin{enumerate}
   \item Use the vocabulary of agent evals: task, trial, grader, transcript, outcome, harness.
   \item Build a task suite from real failures, with hidden tests and isolated environments.
-  \item Compute pass@$k$ (unbiased estimator) and pass$^k$, and say which one a product needs.
-  \item Put error bars on an eval result and compare two configurations with a paired test.
-  \item Use LLM-as-judge with known biases controlled and agreement with humans measured.
+  \item Compute pass@$k$ and pass$^k$ with unbiased estimators, prove why, and say which one a product needs.
+  \item Put error bars on an eval result, plan the number of tasks, and compare two configurations with a paired design.
+  \item Use LLM-as-judge with its known biases controlled and its agreement with humans measured.
   \item Read benchmarks (SWE-bench, SWE-bench Verified) and productivity studies (METR) critically.
 \end{enumerate}
 \end{frame}
 
+% ===============================================================
 \section{Motivation}
 \begin{frame}{Why ``it seems better'' is not an answer}
 \begin{itemize}
@@ -51,7 +83,75 @@
 \keyidea{Evals are to LLM features what tests are to code: a regression net plus a specification of what ``good'' means.}
 \end{frame}
 
-\section{Mechanism}
+\begin{frame}{Same configuration, same tasks, five trials each}
+\begin{center}
+\begin{tikzpicture}[x=6.5mm, y=5.2mm, font=\scriptsize]
+  \foreach \t/\c [count=\i] in {1/5,2/4,3/1,4/3,5/5,6/2,7/0,8/4,9/3,10/5,11/1,12/2} {
+    \node at (\i,0.2) {T\t};
+    \foreach \r in {1,...,5} {
+      \ifnum\r>\c \fill[warn!60] (\i-0.4,-\r-0.4) rectangle (\i+0.4,-\r+0.4);
+      \else \fill[ok!60] (\i-0.4,-\r-0.4) rectangle (\i+0.4,-\r+0.4); \fi
+    }
+    \node at (\i,-6.1) {\c/5};
+  }
+  \foreach \r in {1,...,5} \node[left] at (0.4,-\r) {trial \r};
+  \node[right, align=left, font=\footnotesize] at (13,-2.2) {\textcolor{ok}{\rule{2mm}{2mm}} pass\\[1mm]\textcolor{warn}{\rule{2mm}{2mm}} fail};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Configuration A of Lista L11, Q7: 12 tasks, 5 trials each (the order of passes inside a column is illustrative).
+  \item Run each task once and you would score anything from 4 of 12 (hard draw) to 12 of 12 \emph{on the same system}. Only T7 and T1/T5/T10 are stable.
+  \item Two sources of noise, then: \emph{which tasks} you picked, and \emph{which trial} you happened to see. The theory section separates them.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{A concrete problem: does our CLAUDE.md help?}
+\small
+A team adds a 400-line \texttt{CLAUDE.md} and reruns its 20 favourite tasks once each (hypothetical numbers):
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & without CLAUDE.md & with CLAUDE.md \\
+\midrule
+tasks solved & 12 / 20 & 14 / 20 \\
+pass rate & 0.60 & 0.70 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item With $n=20$ tasks the 95\% half-width of a single pass rate near $0.5$ is about $\pm 0.22$ (computed in the theory section). A 10-point gap is well inside the noise of \emph{either} number.
+  \item The 20 tasks were the ones used while writing the \texttt{CLAUDE.md}: the ``with'' number is optimistic for a reason unrelated to noise (Lista L11, Q1).
+  \item Nobody recorded tokens: the file is read on every request, so the cost went up for sure.
+\end{itemize}
+\keyidea{This class gives you the tools to say ``we cannot tell yet; we need about $N$ tasks, paired, held out''.}
+\end{frame}
+
+\begin{frame}{Goodfellow's practical design process, read for LLM features}
+\small
+Goodfellow et al., \emph{Deep Learning}, ch 11 (Practical Methodology), pp.~409--410, recommends:
+\begin{enumerate}
+  \item \textbf{Determine your goals}: which error metric, and its target value, driven by the problem.
+  \item \textbf{Establish a working end-to-end pipeline} as soon as possible, including the estimation of the metrics.
+  \item \textbf{Instrument the system} to find bottlenecks: overfitting, underfitting, or a defect in data or software.
+  \item \textbf{Make incremental changes} based on specific findings from the instrumentation.
+\end{enumerate}
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+ML practice (ch 11) & This class \\
+\midrule
+error metric and target & pass@1, pass$^k$, cost per solved task, with a target \\
+end-to-end pipeline & task suite + eval harness + graders \\
+instrumentation & transcripts, per-task results, failure labels \\
+incremental changes & one config change at a time, compared paired \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+% ===============================================================
+\section{Formal setup}
 \begin{frame}{Vocabulary (Anthropic, \emph{Demystifying evals for AI agents})}
 \small
 \begin{tabular}{@{}p{0.2\textwidth}p{0.74\textwidth}@{}}
@@ -65,6 +165,31 @@
 \textbf{Agent harness} & The scaffold that turns a model into an agent. You always evaluate model \emph{and} harness together. \\
 \bottomrule
 \end{tabular}
+\end{frame}
+
+\begin{frame}{Tasks and the estimand}
+\defn{task, suite, estimand}{A \textbf{task} $i$ is a pair (starting state $x_i$, success criterion). A \textbf{suite} $S=\{1,\dots,n\}$ is a sample of tasks from the distribution $\mathcal D$ of work you care about. For a fixed configuration, let $p_i \in [0,1]$ be the probability that one trial on task $i$ succeeds. The \textbf{estimand} is
+\[
+\mu \;=\; \mathbb{E}_{i\sim\mathcal D}[\,p_i\,],
+\]
+the success probability of one trial on a task drawn from $\mathcal D$.}
+\small
+\begin{itemize}
+  \item $\mu$ is what you want to know; the suite's pass rate is an \emph{estimate} of it.
+  \item If $\mathcal D$ is ``issues in public Python repos'' and you work in a C\# monorepo, a perfect estimate of $\mu$ answers the wrong question.
+  \item Assumption used below: tasks are drawn independently from $\mathcal D$ (relaxed for clusters later).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Trials, outcomes and graders}
+\defn{trial and grader}{A \textbf{trial} $t$ on task $i$ runs the configuration from $x_i$ in a fresh environment and ends in an \textbf{outcome} $o_{it}$ (the final environment state) and a \textbf{transcript} $\tau_{it}$. A \textbf{grader} is a function $g(o_{it}, \tau_{it}) \in \{0,1\}$ (or $[0,1]$ for partial credit). The trial score is $Y_{it}=g(o_{it},\tau_{it})$.}
+\small
+\begin{itemize}
+  \item With binary graders, trials on one task are Bernoulli: $Y_{it} \sim \text{Bernoulli}(p_i)$, independent across $t$ \emph{if} each trial starts clean.
+  \item ``Fresh environment'' is not a detail: a trial that inherits the previous trial's files breaks independence and can leak the answer.
+  \item Grade the \emph{outcome}: run the hidden tests on the final repo. A grader that reads ``all tests pass'' from the transcript grades a claim.
+  \item Several graders per task are common: hidden tests (outcome), ``no edits under \texttt{tests/}'' (transcript), diff size.
+\end{itemize}
 \end{frame}
 
 \begin{frame}{Anatomy of an eval harness for coding agents}
@@ -89,14 +214,73 @@
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Designing the task set}
+\begin{frame}{One trial, step by step}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 4mm, font=\scriptsize,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=19mm}]
+  \node[box, fill=gray!10] (s) {start container\\from repo@commit};
+  \node[box, fill=accent!15, right=of s] (p) {agent gets\\task prompt};
+  \node[box, fill=accent!25, right=of p] (l) {agent loop:\\read, edit, run};
+  \node[box, fill=gray!10, right=of l] (stop) {agent stops\\(done, budget,\\timeout)};
+  \node[box, fill=warn!15, below=of stop] (h) {copy hidden\\tests in};
+  \node[box, fill=ok!15, left=of h] (c) {run graders\\on outcome};
+  \node[box, fill=yellow!20, left=of c] (log) {log: pass, tokens,\\time, exit reason};
+  \node[box, fill=gray!10, left=of log] (d) {destroy\\container};
+  \draw[-Stealth, thick] (s) -- (p); \draw[-Stealth, thick] (p) -- (l); \draw[-Stealth, thick] (l) -- (stop);
+  \draw[-Stealth, thick] (l) edge[loop above] (l);
+  \draw[-Stealth, thick] (stop) -- (h); \draw[-Stealth, thick] (h) -- (c); \draw[-Stealth, thick] (c) -- (log); \draw[-Stealth, thick] (log) -- (d);
+\end{tikzpicture}
+\end{center}
+\small
 \begin{itemize}
-  \item \textbf{Start from real failures}: Hamel Husain's \emph{Your AI Product Needs Evals} --- look at your data, do error analysis, then write tests for the failure modes you found.
-  \item Levels in that post: (1) unit tests / assertions, (2) human and model evaluation, (3) A/B testing in production.
-  \item \textbf{Capability vs regression} sets: hard tasks you hope to pass someday vs tasks that must never break.
-  \item \textbf{Coverage}: languages, repo sizes, task types (bug fix, feature, refactor, test-writing).
-  \item \textbf{Unambiguous success criteria}: if two experts would disagree on pass/fail, fix the task.
-  \item \textbf{Hold out}: keep a test split you never tune prompts against (Géron ch 2: test sets; Goodfellow ch 11: baselines and metrics).
+  \item The \emph{order} is the point: hidden tests enter only after the agent can no longer act.
+  \item Every exit path is logged, including timeouts and budget stops: a timeout is a failure, not a missing row.
+  \item The transcript is saved for every trial; you will read the failures (Lab 11, task 7).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{pass@$k$ and pass$^k$: the estimands}
+\defn{pass@$k$ and pass$^k$}{For a task with per-trial success probability $p_i$ and $k$ independent trials,
+\[
+\text{pass@}k(i) = P(\text{at least one of $k$ passes}) = 1-(1-p_i)^k,\]
+\[\text{pass}^k(i) = P(\text{all $k$ pass}) = p_i^{\,k}.
+\]
+Suite-level values average over tasks: $\text{pass@}k = \mathbb{E}_i[1-(1-p_i)^k]$, $\text{pass}^k=\mathbb{E}_i[p_i^k]$.}
+\small
+\begin{itemize}
+  \item pass@1 $=$ pass$^1$ $=\mu$.
+  \item pass@$k$: \emph{capability with retries}; someone picks the good one of $k$ (Chen et al.\ 2021, Codex/HumanEval).
+  \item pass$^k$: \emph{consistency}; every run is seen by a user (the $\tau$-bench paper; Anthropic's eval post).
+  \item Note the averaging order: $\mathbb{E}_i[p_i^k] \ne (\mathbb{E}_i p_i)^k$ in general. A suite of half always-pass and half never-pass tasks has $\mu = 0.5$ and pass$^3 = 0.5$, not $0.125$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Estimators: what you can compute from $n$ trials}
+\defn{the unbiased estimators}{Run $n \ge k$ trials on task $i$ and count $c_i$ passes. Then
+\[
+\widehat{\text{pass@}k}(i) = 1 - \frac{\binom{n-c_i}{k}}{\binom{n}{k}}, \qquad
+\widehat{\text{pass}^k}(i) = \frac{\binom{c_i}{k}}{\binom{n}{k}},
+\]
+and the suite estimate is the mean over tasks.}
+\small
+\begin{itemize}
+  \item $\binom{n-c}{k}/\binom{n}{k}$ is the probability that a random $k$-subset of the $n$ trials contains no pass; $\binom{c}{k}/\binom{n}{k}$, that it contains only passes.
+  \item If $n-c<k$ every $k$-subset contains a pass, so pass@$k$ is exactly 1 (guard this in code).
+  \item The tempting \textbf{plug-in} $1-(1-c/n)^k$ is biased (Proposition 2); so is $(c/n)^k$.
+  \item Chen et al.\ generate $n$ larger than $k$ per problem and use this estimator; HumanEval has 164 hand-written problems.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Configurations and the comparison estimand}
+\defn{configuration and effect}{A \textbf{configuration} is everything that affects a trial: model id, system prompt, \texttt{CLAUDE.md} and rules, tool set and schemas, effort, budget, harness version, container image. For two configurations $A$ and $B$ the \textbf{effect} is
+\[
+\delta = \mu_A - \mu_B = \mathbb{E}_{i\sim\mathcal D}[\,p_{A,i} - p_{B,i}\,].
+\]}
+\small
+\begin{itemize}
+  \item The second form says: run both on the \emph{same} tasks and average the per-task differences. That is the paired design (Proposition 5).
+  \item Change one thing at a time. A comparison that changes model and prompt together cannot say which helped.
+  \item Pin and record the rest (\emph{Machine Learning Design Patterns}, ch 6, Reproducibility): a silent model-version change is a different configuration.
 \end{itemize}
 \end{frame}
 
@@ -116,98 +300,321 @@ Human & gold standard; expert judgement & slow, expensive, hard to scale \\
   \item For coding agents, prefer \textbf{code graders on outcomes}: hidden tests, type checks, lint, a diff-size limit.
   \item Use model graders for what code cannot check (readability, adherence to a style guide, quality of a PR description), and calibrate them on a human-labelled sample.
 \end{itemize}
-\footnotesize Trade-offs as listed in Anthropic's \emph{Demystifying evals for AI agents}.
+\src{Trade-offs as listed in Anthropic's \emph{Demystifying evals for AI agents}.}
 \end{frame}
 
-\begin{frame}{pass@$k$: at least one success in $k$ tries}
-Chen et al.\ (2021), the Codex/HumanEval paper (164 hand-written problems). Generate $n \ge k$ samples per task, count $c$ correct, and use the unbiased estimator
-\[
-\text{pass@}k \;=\; \mathbb{E}_{\text{tasks}}\left[\,1 - \frac{\binom{n-c}{k}}{\binom{n}{k}}\,\right].
-\]
+\begin{frame}{Designing the task set}
 \begin{itemize}
-  \item Intuition: $\binom{n-c}{k}/\binom{n}{k}$ is the probability that a random subset of $k$ samples contains no correct one.
-  \item Do \emph{not} estimate it as $1-(1-\hat p)^k$ from a single sample per task: that is biased and noisy.
-  \item Use it when one success is enough: a developer reads $k$ candidates and keeps the good one.
+  \item \textbf{Start from real failures}: Hamel Husain's \emph{Your AI Product Needs Evals} --- look at your data, do error analysis, then write tests for the failure modes you found.
+  \item Levels in that post: (1) unit tests / assertions, (2) human and model evaluation, (3) A/B testing in production.
+  \item \textbf{Capability vs regression} sets: hard tasks you hope to pass someday vs tasks that must never break.
+  \item \textbf{Coverage}: languages, repo sizes, task types (bug fix, feature, refactor, test-writing).
+  \item \textbf{Unambiguous success criteria}: if two experts would disagree on pass/fail, fix the task.
+  \item \textbf{Hold out}: keep a test split you never tune prompts against (Géron ch 2: test sets; Goodfellow ch 11: baselines and metrics).
 \end{itemize}
 \end{frame}
 
-\begin{frame}{pass$^k$: all $k$ tries succeed}
-\[
-\text{pass}^k \;=\; \mathbb{E}_{\text{tasks}}\left[\frac{\binom{c}{k}}{\binom{n}{k}}\right]
-\qquad\text{(estimator from the $\tau$-bench paper)}
-\]
-\begin{itemize}
-  \item Measures \textbf{consistency}. It falls as $k$ grows; pass@$k$ rises. At $k=1$ they coincide.
-  \item Example from Anthropic's eval post: per-trial success $0.75$ gives about $0.75^3 \approx 0.42$ chance of passing all three trials.
-  \item Use it when users see every run: a background agent opening PRs, a customer-facing assistant.
-\end{itemize}
+\begin{frame}{Development set, held-out set, production}
 \begin{center}
-\begin{tikzpicture}[font=\footnotesize, x=1.3cm, y=1.8cm]
-  \draw[->] (0.8,0) -- (5.4,0) node[right] {$k$};
-  \draw[->] (0.8,0) -- (0.8,1.08) node[above] {score};
-  \foreach \k in {1,...,5} \node[below] at (\k,0) {\k};
-  \draw[thick, ok, mark=*] plot coordinates {(1,0.75) (2,0.9375) (3,0.984) (4,0.996) (5,0.999)};
-  \draw[thick, warn, mark=*] plot coordinates {(1,0.75) (2,0.5625) (3,0.4219) (4,0.3164) (5,0.2373)};
-  \node[ok, right] at (5,0.95) {pass@$k$};
-  \node[warn, right] at (5,0.24) {pass$^k$};
+\begin{tikzpicture}[node distance=6mm and 16mm, font=\footnotesize,
+  box/.style={draw, rounded corners, align=center, minimum height=11mm, minimum width=28mm}]
+  \node[box, fill=accent!15] (dev) {\textbf{Dev set}\\iterate on prompts,\\CLAUDE.md, tools};
+  \node[box, fill=warn!15, right=of dev] (ho) {\textbf{Held-out set}\\touched once per\\decision, reported};
+  \node[box, fill=ok!15, right=of ho] (prod) {\textbf{Production}\\sampled traces,\\monitoring};
+  \draw[-Stealth, thick] (dev) -- node[above, font=\scriptsize] {freeze} (ho);
+  \draw[-Stealth, thick] (ho) -- node[above, font=\scriptsize] {ship} (prod);
+  \draw[-Stealth, thick] (prod.south) to[bend left=25] node[below, font=\scriptsize] {new failures become new tasks} (dev.south);
 \end{tikzpicture}
 \end{center}
-\end{frame}
-
-\begin{frame}[fragile]{Worked code: the estimators}
-\begin{lstlisting}[language=Python]
-from math import comb
-
-def pass_at_k(n: int, c: int, k: int) -> float:
-    """P(at least one of k samples correct), n samples per task, c correct."""
-    if n - c < k:
-        return 1.0
-    return 1.0 - comb(n - c, k) / comb(n, k)
-
-def pass_hat_k(n: int, c: int, k: int) -> float:
-    """P(all k samples correct)."""
-    return comb(c, k) / comb(n, k)
-
-results = {"task-01": (10, 7), "task-02": (10, 0), "task-03": (10, 10)}  # (n, c)
-for k in (1, 3):
-    at = sum(pass_at_k(n, c, k) for n, c in results.values()) / len(results)
-    hat = sum(pass_hat_k(n, c, k) for n, c in results.values()) / len(results)
-    print(k, round(at, 3), round(hat, 3))
-\end{lstlisting}
-\small Check by hand: task-01 with $k=3$: $1 - \binom{3}{3}/\binom{10}{3} = 1 - 1/120 \approx 0.992$.
-\end{frame}
-
-\begin{frame}{Error bars (Miller, \emph{Adding Error Bars to Evals}, 2024)}
-For a pass rate $\hat p$ over $n$ independent tasks, the central limit theorem gives
-\[
-\mathrm{SE}(\hat p) = \sqrt{\frac{\hat p(1-\hat p)}{n}}, \qquad 95\%\ \text{CI} \approx \hat p \pm 1.96\,\mathrm{SE}.
-\]
 \small
 \begin{itemize}
-  \item Worked number: $n = 50$, $\hat p = 0.60$: $\mathrm{SE} = \sqrt{0.24/50} \approx 0.069$, so the CI is about $0.60 \pm 0.14$. A 5-point ``improvement'' on 50 tasks is noise.
-  \item \textbf{Clustered} tasks (many from one repo) are not independent: use clustered standard errors, which are wider.
-  \item \textbf{Comparing two configs on the same tasks}: analyse the per-task \emph{difference} (paired). Shared task difficulty cancels, so the CI is much tighter.
-  \item \textbf{Several trials per task} reduce the within-task variance; average them before computing the SE across tasks.
+  \item Every decision taken \emph{by looking at} a set makes its score optimistic: you selected on its noise (Géron ch 1 Exercise 18; Lista L11, Q1).
+  \item Refresh the held-out set once it has driven several decisions; retire old tasks into the regression suite.
+  \item The cycle on the right is \emph{Continued Model Evaluation} (\emph{ML Design Patterns}, ch 5): evaluation does not stop at release.
 \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked code: paired bootstrap for config A vs B}
-\begin{lstlisting}[language=Python]
-import random
+\begin{frame}{Metrics beyond the pass rate}
+\small
+\begin{itemize}
+  \item \textbf{Cost per solved task} $=$ mean cost per trial $/$ pass rate. Hypothetical: A passes 0.60 at \$0.40 a trial, B passes 0.64 at \$1.20: A costs \$0.67 per solved task, B \$1.88.
+  \item \textbf{Latency}: median and tail wall time per trial; an agent that takes 40 minutes changes how people use it.
+  \item \textbf{Exit reasons}: solved, gave up, budget, timeout, harness error. A rise in harness errors is not a model regression.
+  \item \textbf{Coverage} (Goodfellow \S11.1): the fraction of inputs on which the system answers at all. Goodfellow's Street View example targets human-level accuracy (98\%) at 95\% coverage; an agent allowed to say ``I cannot fix this'' trades coverage for precision the same way.
+  \item \textbf{Per-category rates}: bug fix vs feature vs refactor; a mean hides a category that collapsed.
+\end{itemize}
+\keyidea{Decide the metric and the target \emph{before} running: Goodfellow's first step. Otherwise you will pick whichever metric favours the change you wanted.}
+\end{frame}
 
-def paired_bootstrap(a: list[float], b: list[float], iters=10_000, seed=0):
-    """95% CI of mean(a - b); a[i], b[i] = per-task pass rates of A and B."""
-    assert len(a) == len(b)
-    rng, n = random.Random(seed), len(a)
-    d = [x - y for x, y in zip(a, b)]
-    means = sorted(sum(d[rng.randrange(n)] for _ in range(n)) / n
-                   for _ in range(iters))
-    return means[int(0.025 * iters)], means[int(0.975 * iters)]
+% ===============================================================
+\section{Core theory}
+\begin{frame}{Proposition 1: the pass@$k$ estimator is unbiased}
+\prop{1 (Chen et al.\ 2021)}{Let $Y_1,\dots,Y_n$ be i.i.d.\ Bernoulli$(p)$ trials on one task, $C=\sum_t Y_t$, and $k\le n$. Then
+\[
+\mathbb{E}\left[\,1-\frac{\binom{n-C}{k}}{\binom{n}{k}}\,\right] \;=\; 1-(1-p)^k .
+\]}
+\small
+\textbf{Hypotheses that matter}
+\begin{itemize}
+  \item \emph{Identically distributed}: same configuration, same task, same starting state.
+  \item \emph{Independent}: no state shared between trials (fresh container each time).
+  \item $k \le n$: you cannot estimate pass@10 from 5 trials.
+\end{itemize}
+By linearity of expectation the suite estimator (mean over tasks) is then unbiased for $\mathbb{E}_i[1-(1-p_i)^k]$.
+\end{frame}
 
-lo, hi = paired_bootstrap(with_claude_md, without_claude_md)
-print(f"A - B: [{lo:+.3f}, {hi:+.3f}]")   # interval excludes 0 -> real difference
-\end{lstlisting}
-\small Resample \emph{tasks}, not trials: the unit of generalisation is the task. Report the interval, not only the mean.
+\begin{frame}{Proof of Proposition 1}
+\small
+\textbf{Step 1 --- a combinatorial reading.} Given the $n$ outcomes, pick a subset $K\subset\{1,\dots,n\}$ of size $k$ uniformly at random, independent of the outcomes. Of the $\binom nk$ subsets, $\binom{n-C}{k}$ contain only failures, so
+\[
+P(\text{all trials in $K$ fail} \mid Y_1,\dots,Y_n) = \binom{n-C}{k}\Big/\binom{n}{k}.
+\]
+\textbf{Step 2 --- take expectations.} By the tower rule,
+\[
+\mathbb{E}\left[\binom{n-C}{k}\Big/\binom nk\right] = P(\text{all trials in $K$ fail}).
+\]
+\textbf{Step 3 --- use i.i.d.} $K$ is chosen independently of the outcomes, so $(Y_t)_{t\in K}$ are $k$ i.i.d.\ Bernoulli$(p)$ variables: $P(\text{all fail}) = (1-p)^k$.
+
+\textbf{Step 4 --- complement.} $\mathbb{E}[1-\binom{n-C}{k}/\binom nk] = 1-(1-p)^k$. \hfill$\square$
+
+\medskip
+The same argument with ``all trials in $K$ pass'' gives $\mathbb{E}[\binom Ck/\binom nk] = p^k$: \textbf{the pass$^k$ estimator is unbiased too}.
+\end{frame}
+
+\begin{frame}{Proposition 2: the plug-in estimators are biased}
+\prop{2}{With $\hat p = C/n$, $2\le k\le n$ and $0<p<1$:
+\[
+\mathbb{E}\left[1-(1-\hat p)^k\right] < 1-(1-p)^k, \qquad \mathbb{E}\left[\hat p^{\,k}\right] > p^k .
+\]}
+\small
+\textbf{Proof.} $\hat p$ is unbiased for $p$ and not constant. $f(q)=1-(1-q)^k$ is strictly concave for $k\ge2$, so Jensen's inequality gives $\mathbb{E}f(\hat p) < f(\mathbb{E}\hat p) = f(p)$. $g(q)=q^k$ is strictly convex, so $\mathbb{E}g(\hat p) > g(p)$. \hfill$\square$
+
+\medskip
+\textbf{Exact check} ($p=0.3$, $n=10$, $k=3$; summing over the binomial distribution of $C$, \texttt{numbers.py}):
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & true value & $\mathbb{E}$[unbiased] & $\mathbb{E}$[plug-in] \\
+\midrule
+pass@3 & 0.6570 & 0.6570 & 0.6137 \\
+pass$^3$ & 0.0270 & 0.0270 & 0.0467 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The plug-in \emph{understates} capability and \emph{overstates} consistency.
+\end{frame}
+
+\begin{frame}{pass@$k$ rises, pass$^k$ falls}
+\[
+\text{pass}^k \;\le\; \text{pass@}1 \;\le\; \text{pass@}k, \quad\text{with equality at } k=1 \text{ or } p_i\in\{0,1\} \text{ for all } i.
+\]
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\small
+\begin{itemize}
+  \item Per task, $p^k \le p \le 1-(1-p)^k$ for $p\in[0,1]$; average over tasks.
+  \item Anthropic's eval post: per-trial success $0.75$ gives $0.75^3 \approx 0.42$ chance of passing all three trials.
+  \item Choose by how users experience the system: picks one of $k$ (pass@$k$) or sees every run (pass$^k$).
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, x=1.0cm, y=2.6cm]
+  \draw[->] (0.6,0) -- (5.6,0) node[right] {$k$};
+  \draw[->] (0.6,0) -- (0.6,1.1) node[above] {score};
+  \foreach \k in {1,...,5} \node[below] at (\k,0) {\k};
+  \foreach \y in {0.25,0.5,0.75,1} \draw (0.55,\y) -- (0.65,\y) node[left=1mm] {\y};
+  \draw[thick, ok, mark=*] plot coordinates {(1,0.75) (2,0.9375) (3,0.9844) (4,0.9961) (5,0.999)};
+  \draw[thick, warn, mark=*] plot coordinates {(1,0.75) (2,0.5625) (3,0.4219) (4,0.3164) (5,0.2373)};
+  \node[ok, above] at (4.6,1.0) {pass@$k$};
+  \node[warn, above] at (4.6,0.3) {pass$^k$};
+  \node[font=\scriptsize] at (3,-0.2) {$p=0.75$ on every task};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 3: the standard error of a pass rate}
+\prop{3 (CLT interval; Miller, \emph{Adding Error Bars to Evals}, 2024)}{Let $s_1,\dots,s_n$ be per-task scores of $n$ tasks drawn independently from $\mathcal D$, with mean $\bar s$ and sample standard deviation $\hat\sigma$. Then $\mathbb{E}\bar s=\mu$ and, for large $n$, approximately
+\[
+\bar s \sim \mathcal N\!\left(\mu, \tfrac{\sigma^2}{n}\right), \qquad \mathrm{SE}=\frac{\hat\sigma}{\sqrt n}, \qquad 95\%\ \text{CI} \approx \bar s \pm 1.96\,\mathrm{SE}.
+\]
+For binary scores $\hat\sigma^2 \approx \hat p(1-\hat p)$, so $\mathrm{SE}=\sqrt{\hat p(1-\hat p)/n}$.}
+\small
+\begin{itemize}
+  \item The unit of sampling is the \textbf{task}: the interval says how much the score would move with a different draw of tasks from $\mathcal D$.
+  \item ``Large $n$'': with tens of tasks or $\hat p$ near 0 or 1 the normal approximation is rough; use the bootstrap or a Wilson interval (Class 08) and say so.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Derivation of Proposition 3}
+\small
+\textbf{Step 1 --- mean.} $\mathbb{E}\bar s = \frac1n\sum_i \mathbb{E}s_i = \mu$ because each $s_i$ has mean $\mu$.
+
+\textbf{Step 2 --- variance.} Independence kills the cross terms:
+\[
+\operatorname{Var}\bar s = \frac1{n^2}\sum_{i}\operatorname{Var}s_i + \frac1{n^2}\sum_{i\ne j}\underbrace{\operatorname{Cov}(s_i,s_j)}_{=0} = \frac{\sigma^2}{n}.
+\]
+\textbf{Step 3 --- Bernoulli.} If $s_i\in\{0,1\}$ then $\sigma^2 = \mu(1-\mu)$; plug in $\hat p$ for $\mu$.
+
+\textbf{Step 4 --- CLT.} $(\bar s-\mu)/(\sigma/\sqrt n) \to \mathcal N(0,1)$, so $P(|\bar s-\mu|\le 1.96\,\sigma/\sqrt n)\approx 0.95$.
+
+\medskip
+\textbf{Two consequences}
+\begin{itemize}
+  \item SE shrinks like $1/\sqrt n$: four times the tasks for half the width.
+  \item The cross terms in Step 2 are where clustering (Proposition 6) and pairing (Proposition 5) enter.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{How many tasks? Inverting the interval}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\small
+For a target half-width $h$ at pass rate $p$:
+\[
+1.96\sqrt{\frac{p(1-p)}{n}} \le h \iff n \ge \frac{1.96^2\,p(1-p)}{h^2}.
+\]
+Worst case $p=0.5$:
+\begin{center}
+\begin{tabular}{@{}rcc@{}}
+\toprule
+$n$ & SE & half-width \\
+\midrule
+20 & 0.112 & 0.219 \\
+50 & 0.071 & 0.139 \\
+100 & 0.050 & 0.098 \\
+200 & 0.035 & 0.069 \\
+400 & 0.025 & 0.049 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\src{\texttt{numbers.py}. $h=0.05$ needs 385 tasks; $h=0.10$ needs 97.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, x=0.0115cm, y=11cm]
+  \draw[->] (0,0) -- (430,0) node[below] {$n$};
+  \draw[->] (0,0) -- (0,0.25) node[above] {half-width};
+  \foreach \x in {100,200,300,400} \draw (\x,0) -- (\x,-0.008) node[below] {\x};
+  \foreach \y in {0.05,0.1,0.15,0.2} \draw (0,\y) -- (-6,\y) node[left] {\y};
+  \draw[thick, accent, domain=20:420, samples=80] plot (\x, {1.96*sqrt(0.25/\x)});
+  \draw[dashed, warn] (0,0.05) -- (385,0.05) -- (385,0);
+  \fill[warn] (385,0.05) circle (1.5pt);
+  \fill[accent] (20,0.219) circle (1.5pt) node[right] {lab: 20 tasks};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 4: more trials per task help, down to a floor}
+\prop{4 (law of total variance)}{Draw $n$ tasks from $\mathcal D$ and run $K$ trials on each; let $s_i$ be the mean of the $K$ trial scores on task $i$. Then
+\[
+\operatorname{Var}\bar s \;=\; \frac1n\left(\underbrace{\operatorname{Var}_i(p_i)}_{\text{between tasks}} \;+\; \frac{\mathbb{E}_i[\,p_i(1-p_i)\,]}{K}\right).
+\]}
+\small
+\textbf{Proof.} Condition on the task: $\mathbb{E}[s_i\mid p_i]=p_i$ and $\operatorname{Var}(s_i\mid p_i)=p_i(1-p_i)/K$ (mean of $K$ Bernoulli trials). The law of total variance gives $\operatorname{Var}s_i = \operatorname{Var}(p_i) + \mathbb{E}[p_i(1-p_i)]/K$; tasks are independent, so divide by $n$ (Proposition 3). \hfill$\square$
+\begin{itemize}
+  \item Extra trials shrink only the \emph{within-task} term. The between-task term needs more \emph{tasks}.
+  \item Miller (2024) recommends reducing within-question variance by resampling answers; this is why.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4 in numbers}
+\small
+Take configuration A of Lista L11, Q7 and pretend its 12 observed pass rates are the true $p_i$: between-task variance $0.1097$, mean within-task variance $\mathbb{E}[p_i(1-p_i)] = 0.1333$ (\texttt{numbers.py}).
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+trials per task $K$ & 1 & 3 & 5 & 10 & $\infty$ \\
+\midrule
+SE of $\bar s$ ($n=12$) & 0.142 & 0.113 & 0.107 & 0.101 & 0.096 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Going from 1 to 3 trials cuts the SE by a fifth; from 10 to infinitely many, by almost nothing.
+  \item The floor $0.096 = \sqrt{0.1097/12}$ is set by how different the 12 tasks are: only more tasks lower it.
+  \item Practical rule for the lab: 3 trials per task (you need them for pass@3 and pass$^3$ anyway), then spend the remaining budget on tasks.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 5: pairing removes shared difficulty}
+\prop{5 (paired differences)}{Run $A$ and $B$ on the same $n$ tasks, with per-task scores $a_i, b_i$ and $d_i=a_i-b_i$. Then $\bar d=\bar a-\bar b$ and
+\[
+\operatorname{Var}\bar d = \frac{\sigma_a^2+\sigma_b^2-2\sigma_{ab}}{n},
+\]
+whereas treating the two columns as independent samples uses $(\sigma_a^2+\sigma_b^2)/n$.}
+\small
+\textbf{Proof.} $\operatorname{Var}(a_i-b_i)=\operatorname{Var}a_i+\operatorname{Var}b_i-2\operatorname{Cov}(a_i,b_i)$; average $n$ independent tasks (Proposition 3). \hfill$\square$
+\begin{itemize}
+  \item Task difficulty drives both columns: hard tasks are hard for $A$ and for $B$. So $\sigma_{ab}>0$, often large.
+  \item With correlation $\rho$ and equal variances, the paired variance is the unpaired one times $(1-\rho)$. At $\rho=0.96$ (Lista L11, Q7), that is $1/25$ of it: an interval five times narrower.
+  \item Paired analysis requires per-task results for both configs. Log them.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Pairing, seen as a picture}
+\begin{columns}[T]
+\begin{column}{0.46\textwidth}
+\begin{center}
+\begin{tikzpicture}[x=4.6cm, y=4.6cm, font=\scriptsize]
+  \draw[->] (0,0) -- (1.1,0) node[right] {$a_i$};
+  \draw[->] (0,0) -- (0,1.1) node[above] {$b_i$};
+  \foreach \v in {0.2,0.4,0.6,0.8,1.0} { \draw (\v,0) -- (\v,-0.02) node[below] {\v}; \draw (0,\v) -- (-0.02,\v) node[left] {\v}; }
+  \draw[gray, dashed] (0,0) -- (1.05,1.05) node[above, font=\tiny] {$a=b$};
+  \foreach \a/\b in {0.2/0.0,0.6/0.6,0.0/0.0,0.6/0.4,1.0/1.0,0.2/0.2} \fill[accent] (\a,\b) circle (1.6pt);
+  \foreach \a/\b in {1.0/0.8,0.8/0.6,0.4/0.2} { \fill[warn] (\a,\b) circle (2.2pt); \node[right, font=\tiny] at (\a,\b) {$\times2$}; }
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.52\textwidth}
+\small
+\begin{itemize}
+  \item The 12 tasks of Lista L11, Q7 (red: two tasks at the same point).
+  \item Spread \emph{along} the diagonal is task difficulty: from $0$ to $1$ for both configs. The unpaired test counts it as noise.
+  \item Spread \emph{across} the diagonal is the effect: every point is on or below it ($a_i \ge b_i$).
+  \item Pairing measures distance from the diagonal and ignores position along it.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Proposition 6: clustered tasks are fewer than they look}
+\prop{6 (design effect for equal clusters)}{Let $n$ tasks come in $n/m$ clusters (e.g.\ repositories) of size $m$, with common variance $\sigma^2$ and correlation $\rho$ between tasks of the same cluster, zero across clusters. Then
+\[
+\operatorname{Var}\bar s = \frac{\sigma^2}{n}\,\bigl(1+(m-1)\rho\bigr), \qquad n_{\text{eff}} = \frac{n}{1+(m-1)\rho}.
+\]}
+\small
+\textbf{Proof.} In Step 2 of Proposition 3 the cross terms no longer vanish: each task has $m-1$ partners with covariance $\rho\sigma^2$, so $\sum_{i\ne j}\operatorname{Cov}=n(m-1)\rho\sigma^2$; divide by $n^2$ and add $\sigma^2/n$. \hfill$\square$
+\begin{itemize}
+  \item Hypothetical $\rho=0.3$, $m=5$ (Lista L11, Q6(d): 50 tasks from 10 repos): design effect $2.2$, $n_{\text{eff}}\approx 22.7$, SE $\times 1.48$. At $\hat p=0.62$ the half-width grows from $0.134$ to $0.200$.
+  \item Miller (2024) recommends clustered standard errors; in practice estimate them with a cluster-robust SE or a bootstrap that resamples clusters.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{The bootstrap: resample tasks, recompute, read percentiles}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=4mm and 6mm,
+  box/.style={draw, rounded corners, align=center, minimum height=8mm}]
+  \node[box, fill=gray!10, minimum width=34mm] (d) {observed per-task values\\$d_1, d_2, \dots, d_n$};
+  \node[box, fill=accent!12, right=12mm of d, yshift=9mm] (r1) {resample 1: $n$ draws with replacement $\to \bar d^{*}_1$};
+  \node[box, fill=accent!12, below=of r1] (r2) {resample 2 $\to \bar d^{*}_2$};
+  \node[below=1mm of r2] (dots) {$\vdots$};
+  \node[box, fill=accent!12, below=1mm of dots] (rB) {resample $B=10{,}000 \to \bar d^{*}_B$};
+  \node[box, fill=ok!15, right=8mm of r2, minimum width=30mm] (p) {sort the $\bar d^{*}$;\\2.5th and 97.5th\\percentiles = 95\% CI};
+  \draw[-Stealth] (d.east) -- (r1.west); \draw[-Stealth] (d.east) -- (r2.west); \draw[-Stealth] (d.east) -- (rB.west);
+  \draw[-Stealth] (r1.east) -- (p.north west); \draw[-Stealth] (r2.east) -- (p.west); \draw[-Stealth] (rB.east) -- (p.south west);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The resampling unit must be the unit of sampling: \textbf{tasks} (or clusters of tasks), never individual trials. Resampling trials pretends the task set is fixed and gives intervals that are too narrow.
+  \item No normality assumption; works for any statistic (pass@$k$, median cost, a ratio).
+  \item It is not magic: with 12 tasks it can only rearrange 12 values, and the interval is coarse.
+\end{itemize}
 \end{frame}
 
 \begin{frame}{LLM-as-a-judge}
@@ -228,6 +635,30 @@ Zheng et al., \emph{Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena} (202
 \end{itemize}
 \end{frame}
 
+\begin{frame}{The position swap, and why it works}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=4mm and 8mm,
+  box/.style={draw, rounded corners, align=center, minimum height=8mm, minimum width=24mm}]
+  \node[box, fill=gray!10] (q) {question $q$,\\answers $x$, $y$};
+  \node[box, fill=accent!12, right=of q, yshift=7mm] (j1) {judge(a $=x$, b $=y$)};
+  \node[box, fill=accent!12, right=of q, yshift=-7mm] (j2) {judge(a $=y$, b $=x$)};
+  \node[box, fill=gray!10, right=of j1] (v1) {map to $x$ / $y$ / tie};
+  \node[box, fill=gray!10, right=of j2] (v2) {map to $x$ / $y$ / tie};
+  \node[box, fill=ok!15, right=of v1, yshift=-7mm] (c) {same answer?\\yes $\to$ keep\\no $\to$ tie};
+  \draw[-Stealth] (q) -- (j1); \draw[-Stealth] (q) -- (j2);
+  \draw[-Stealth] (j1) -- (v1); \draw[-Stealth] (j2) -- (v2);
+  \draw[-Stealth] (v1) -- (c); \draw[-Stealth] (v2) -- (c);
+\end{tikzpicture}
+\end{center}
+\small
+\textbf{A simple model.} Let the judge pick slot \texttt{a} with probability $\pi + \beta$ when $x$ is in \texttt{a} and $(1-\pi)+\beta$ when $y$ is, where $\pi$ is its real preference for $x$ and $\beta$ a position bonus.
+\begin{itemize}
+  \item One order estimates $\pi+\beta$: biased whenever $\beta\neq 0$.
+  \item Averaging the two orders: $\frac12[(\pi+\beta) + (1-(1-\pi+\beta))] = \pi$. The bonus cancels.
+  \item The ``agree or tie'' rule is stricter: it also discards questions where the bias, not the content, decided.
+\end{itemize}
+\end{frame}
+
 \begin{frame}[fragile]{A judge prompt with binary criteria}
 \begin{lstlisting}
 You are grading a pull-request description written by a coding agent.
@@ -244,7 +675,520 @@ Return JSON: {"C1": {"verdict": "PASS|FAIL", "evidence": "..."}, ...}
 \small Binary, evidence-first criteria are easier to calibrate against humans than a holistic ``rate 1--10''. Each criterion becomes its own pass rate with its own error bar.
 \end{frame}
 
-\section{Benchmarks and productivity}
+\begin{frame}{Measuring judge--human agreement: Cohen's $\kappa$}
+\defn{Cohen's kappa}{For $N$ items labelled by judge and human, let $p_o$ be the observed fraction of agreement and $p_e=\sum_\ell P_J(\ell)P_H(\ell)$ the agreement expected by chance from the two label frequencies. Then
+\[
+\kappa = \frac{p_o - p_e}{1-p_e} \in [-1, 1].
+\]}
+\small
+\begin{itemize}
+  \item Raw agreement flatters a judge on unbalanced data: if 90\% of items are PASS, a judge that always says PASS agrees 90\% of the time and has $\kappa=0$.
+  \item Look at the confusion matrix too: which \emph{direction} does it err? A lenient judge (passes what humans fail) inflates your metric.
+  \item Report $\kappa$ with the number of items and an interval (bootstrap the items).
+  \item Recalibrate when you change the judge model, its prompt, or the system being judged.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Majority vote over trials: when does it help?}
+\small
+Voting over $K$ runs (self-consistency) is an ensemble. AIMA 3rd ed.\ Exercise 18.18 (Lista L11, Q4): with $K$ hypotheses of error $\epsilon$ and \emph{independent} errors, for odd $K$
+\[
+\epsilon_{\text{ens}} = \sum_{j=\lceil K/2\rceil}^{K}\binom Kj \epsilon^j(1-\epsilon)^{K-j}.
+\]
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+& $\epsilon=0.1$ & $\epsilon=0.2$ & $\epsilon=0.4$\\
+\midrule
+$K=5$ & 0.00856 & 0.05792 & 0.31744\\
+$K=10$ (random tie-break) & 0.00089 & 0.01958 & 0.26657\\
+$K=20$ (random tie-break) & 0.000004 & 0.00158 & 0.18609\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Without independence it can be \emph{worse} than $\epsilon$: Lista L11, Q4 builds a case with $K=3$, $\epsilon=0.4$ and vote error $0.6$.
+  \item Runs of one model on one prompt share failure modes: \textbf{measure} the voted accuracy; do not compute it from the binomial.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Worked examples}
+\begin{frame}{Worked example 1: pass@$k$ and pass$^k$ by hand (Lista L11, Q5)}
+\small
+\textbf{Problem.} An agent is run $n=10$ times on each of three tasks. Task 1 passes $c=3$ times, task 2 never ($c=0$), task 3 nine times ($c=9$).
+\begin{enumerate}[(a)]
+  \item For each task and for the suite, compute pass@1, the unbiased pass@3 and the plug-in $1-(1-c/n)^3$.
+  \item Compute the unbiased pass$^3$ and the plug-in $(c/n)^3$ for the suite.
+  \item Explain the direction of the plug-in bias in (a) and (b).
+  \item Which number would you report for (i) an autocomplete that shows three suggestions at once, (ii) a background agent that opens pull requests unattended?
+\end{enumerate}
+\textbf{Method.} Per-task estimators from the ``Estimators'' frame, then the mean over tasks; Propositions 1 and 2 for (c).
+\end{frame}
+
+\begin{frame}{Worked example 1: steps (a) and (b)}
+\small
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+task & $c$ & pass@1 & pass@3 & plug-in & pass$^3$ & plug-in \\
+\midrule
+1 & 3 & 0.3 & $1-\binom73/\binom{10}3 = 0.7083$ & $1-0.7^3=0.657$ & $\frac{1}{120}=0.0083$ & $0.027$ \\
+2 & 0 & 0 & 0 & 0 & 0 & 0 \\
+3 & 9 & 0.9 & $1$ (since $n-c=1<3$) & $0.999$ & $\frac{84}{120}=0.7$ & $0.729$ \\
+\midrule
+suite & & \textbf{0.400} & \textbf{0.5694} & 0.552 & \textbf{0.2361} & 0.252 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{itemize}
+  \item Task 3 shows the guard: with only one failure among 10, every 3-subset contains a pass.
+  \item Task 1 shows the size of the effect: pass@1 is 0.3, but with three tries the task is solved 71\% of the time, and all three pass less than 1\% of the time.
+  \item All values reproduced by \texttt{Listas/check/L11-check.py} and \texttt{numbers.py}.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 1: steps (c), (d) and interpretation}
+\small
+\textbf{(c) Bias direction.} $f(p)=1-(1-p)^3$ is concave, so $\mathbb{E}f(\hat p) \le f(p)$: the plug-in \emph{underestimates} pass@3 ($0.552 < 0.569$). $g(p)=p^3$ is convex, so the plug-in \emph{overestimates} pass$^3$ ($0.252 > 0.236$). This is Proposition 2 on real numbers.
+
+\textbf{(d) Which number.}
+\begin{itemize}
+  \item (i) Autocomplete with three suggestions: \textbf{pass@3}. The user sees three candidates and needs one good one.
+  \item (ii) Unattended PR agent: \textbf{pass@1 and pass$^k$}. Nobody retries it, and a PR that is right only sometimes costs review time on every failure.
+\end{itemize}
+\textbf{Interpretation.} The same three tasks give 0.24, 0.40 or 0.57 depending on the metric. A report that says ``our agent scores 57\%'' without naming the metric, $n$ and $k$ is not a result.
+\keyidea{Pick the metric from the product's interaction pattern, then compute it with the unbiased estimator.}
+\end{frame}
+
+\begin{frame}{Worked example 2: error bars on a 50-task suite (Lista L11, Q6)}
+\small
+\textbf{Problem.} Configuration A solves 31 of 50 tasks (one trial per task); configuration B solves 27 of the same 50.
+\begin{enumerate}[(a)]
+  \item Give A's pass rate, standard error and 95\% interval.
+  \item Treating the two results as independent samples, is the difference significant at 5\%?
+  \item How many tasks would you need for a 95\% half-width of 0.05 at A's pass rate, and in the worst case?
+  \item The 50 tasks come from 10 repositories, 5 per repository. What changes?
+\end{enumerate}
+\textbf{Method.} Proposition 3 for (a)--(c); Proposition 6 for (d).
+\end{frame}
+
+\begin{frame}{Worked example 2: steps}
+\small
+\textbf{(a)} $\hat p_A = 31/50 = 0.62$, $\mathrm{SE}=\sqrt{0.62\cdot 0.38/50} = 0.0686$, interval $0.62 \pm 0.1345 = [0.486,\ 0.755]$.
+
+\textbf{(b)} $\hat p_B = 0.54$, difference $0.08$.
+\[
+\mathrm{SE}_{\text{diff}} = \sqrt{0.004712 + 0.004968} = 0.0984, \qquad 0.08 \pm 0.193 = [-0.113,\ 0.273].
+\]
+The interval contains 0: \textbf{not significant}. Both ran on the same tasks, so a paired analysis would be better, but it needs per-task results (Worked example 3).
+
+\textbf{(c)} $n \ge 1.96^2 \cdot 0.2356 / 0.05^2 = 362.03$, so \textbf{363 tasks}; at $p=0.5$, \textbf{385}. Quadrupling $n$ halves the SE (200 tasks: $0.0343$).
+
+\textbf{(d)} Tasks from one repository share setup, conventions and difficulty: their outcomes are correlated, the effective sample is smaller than 50, and the simple SE is too small. Use cluster-robust SEs by repository, or resample repositories in the bootstrap.
+\end{frame}
+
+\begin{frame}{Worked example 2: interpretation}
+\begin{center}
+\begin{tikzpicture}[x=9cm, y=7mm, font=\footnotesize]
+  \draw[->] (-0.15,0) -- (0.85,0);
+  \foreach \v in {-0.1,0,0.2,0.4,0.6,0.8} \draw (\v,0.1) -- (\v,-0.1) node[below] {\v};
+  \draw[gray, dashed] (0,0.3) -- (0,3.8);
+  \draw[thick, accent] (0.486,3) -- (0.755,3); \fill[accent] (0.62,3) circle (2pt); \node[left] at (0.486,3) {A, $n=50$};
+  \draw[thick, accent] (0.4024,2.2) -- (0.6776,2.2); \fill[accent] (0.54,2.2) circle (2pt); \node[left] at (0.4024,2.2) {B, $n=50$};
+  \draw[thick, warn] (-0.113,1.2) -- (0.273,1.2); \fill[warn] (0.08,1.2) circle (2pt); \node[right] at (0.273,1.2) {A $-$ B, unpaired};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item An 8-point gap on 50 tasks is inside the noise when analysed unpaired; a gap of this size on a suite of this size needs pairing or more tasks before it means anything.
+  \item Getting to $\pm 0.05$ on a single rate costs about 360--385 tasks. For comparisons, pairing is much cheaper than more tasks (next example).
+  \item With the hypothetical clustering of Proposition 6 ($\rho=0.3$), A's half-width would be about $0.20$ instead of $0.13$.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 3: paired comparison (Lista L11, Q7)}
+\small
+\textbf{Problem.} Two agent configurations run 5 trials on each of 12 tasks; the table gives each task's pass rate.
+\begin{center}
+\begin{tabular}{l*{12}{c}}
+\toprule
+Task & 1&2&3&4&5&6&7&8&9&10&11&12\\
+\midrule
+A & 1.0&0.8&0.2&0.6&1.0&0.4&0.0&0.8&0.6&1.0&0.2&0.4\\
+B & 0.8&0.6&0.0&0.6&0.8&0.2&0.0&0.6&0.4&1.0&0.2&0.2\\
+\midrule
+$d_i$ & 0.2&0.2&0.2&0&0.2&0.2&0&0.2&0.2&0&0&0.2\\
+\bottomrule
+\end{tabular}
+\end{center}
+\begin{enumerate}[(a)]
+  \item Mean difference and 95\% interval treating A and B as independent samples.
+  \item The same with the paired differences $d_i$.
+  \item A paired bootstrap (10{,}000 resamples, seed 0).
+  \item Why do the answers differ so much?
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 3: steps (a) and (b)}
+\small
+\textbf{(a) Unpaired.} $\bar a = 0.5833$, $\bar b = 0.45$, $\bar d = 0.1333$. Sample SDs $s_a = 0.3460$, $s_b = 0.3317$.
+\[
+\mathrm{SE} = \sqrt{s_a^2/12 + s_b^2/12} = 0.1384, \qquad 0.1333 \pm 0.2712 = [-0.138,\ 0.405] \ni 0.
+\]
+\textbf{(b) Paired.} $d$ has 8 values of $0.2$ and 4 zeros, none negative. $s_d = 0.0985$,
+\[
+\mathrm{SE} = s_d/\sqrt{12} = 0.0284, \qquad 0.1333 \pm 0.0557 = [0.078,\ 0.189] \not\ni 0.
+\]
+\textbf{A distribution-free cross-check.} Sign test on the 8 non-zero differences, all positive: two-sided $p = 2\cdot(1/2)^8 = 0.0078$.
+
+\medskip
+Same data, same mean difference; the unpaired SE is almost five times the paired one.
+\end{frame}
+
+\begin{frame}{Worked example 3: step (c), the bootstrap distribution}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\begin{center}
+\begin{tikzpicture}[x=26cm, y=0.0011cm, font=\scriptsize]
+  \foreach \v/\c in {0.0167/1,0.0333/5,0.05/33,0.0667/136,0.0833/459,0.1/1143,0.1167/1889,0.1333/2378,0.15/2178,0.1667/1264,0.1833/443,0.2/71}
+    \fill[accent!60, draw=accent] (\v-0.007,0) rectangle (\v+0.007,\c);
+  \draw[->] (0,0) -- (0.225,0) node[below] {$\bar d^{*}$};
+  \foreach \v in {0,0.05,0.1,0.15,0.2} \draw (\v,0) -- (\v,-60) node[below] {\v};
+  \draw[warn, thick, dashed] (0.0833,0) -- (0.0833,2600) node[above] {2.5\%};
+  \draw[warn, thick, dashed] (0.1833,0) -- (0.1833,2600) node[above] {97.5\%};
+  \node[font=\tiny, align=center] at (0.03,2000) {counts of\\10{,}000\\resamples};
+\end{tikzpicture}
+\end{center}
+\end{column}
+\begin{column}{0.43\textwidth}
+\small
+\begin{itemize}
+  \item Output of the rule-file code (\texttt{Listas/check/L11/evals.py}, seed 0): mean $0.1333$, 95\% interval $[0.0833,\ 0.1833]$.
+  \item The bars sit on multiples of $1/60$: with 12 tasks and differences in $\{0, 0.2\}$, $\bar d^{*}$ can take only 13 values.
+  \item No resample has $\bar d^{*} \le 0$: no draw of these tasks favours B.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Worked example 3: answer and interpretation}
+\small
+\textbf{(d) Why.} $\operatorname{Var}(d)=\operatorname{Var}(a)+\operatorname{Var}(b)-2\operatorname{Cov}(a,b)$, here $0.1197 + 0.1100 - 2(0.1100) = 0.0097$ (sample variances, \texttt{numbers.py}). Task difficulty dominates both columns (correlation $0.9586$), so the covariance removes most of the variance.
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+analysis & 95\% interval for $\delta$ & excludes 0? \\
+\midrule
+unpaired (normal) & $[-0.138,\ 0.405]$ & no \\
+paired (normal) & $[0.078,\ 0.189]$ & yes \\
+paired bootstrap & $[0.083,\ 0.183]$ & yes \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Answer.} A beats B by about 13 points; the paired analyses say the effect is real, the unpaired one cannot see it.
+
+\textbf{Interpretation.} Always run both configurations on the same tasks, log per-task results, and analyse differences. With 12 tasks the interval is still coarse, and it says nothing about tasks unlike these 12.
+\end{frame}
+
+\begin{frame}{Worked example 4: position bias in an LLM judge (Lista L11, Q8)}
+\small
+\textbf{Problem.} A judge compares a new answer $x$ with a baseline $y$ on 40 questions, twice per question: once with $x$ in slot \texttt{a}, once with $y$ in slot \texttt{a}.
+\begin{columns}[T]
+\begin{column}{0.45\textwidth}
+\begin{center}
+\begin{tabular}{@{}llc@{}}
+\toprule
+$x$ in \texttt{a} & $y$ in \texttt{a} & questions\\
+\midrule
+\texttt{a} & \texttt{b} & 14\\
+\texttt{b} & \texttt{a} & 8\\
+\texttt{a} & \texttt{a} & 12\\
+\texttt{b} & \texttt{b} & 2\\
+\texttt{a} & \texttt{tie} & 2\\
+\texttt{tie} & \texttt{tie} & 2\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{column}
+\begin{column}{0.52\textwidth}
+\begin{enumerate}[(a)]
+  \item Win rate for $x$ from the first order only?
+  \item In how many questions are the verdicts consistent?
+  \item Share of non-tie verdicts going to slot \texttt{a}?
+  \item Combine with ``agree, or it is a tie''.
+  \item What would you check before using this judge?
+\end{enumerate}
+\end{column}
+\end{columns}
+\medskip
+\textbf{Method.} Map each verdict to an \emph{answer} ($x$, $y$, tie), then apply \texttt{judge\_pair}.
+\end{frame}
+
+\begin{frame}{Worked example 4: steps}
+\small
+\textbf{(a) One order.} $x$ wins whenever the first verdict is \texttt{a}: $14+12+2 = 28$ of 40, a win rate of $0.70$.
+
+\textbf{(b) Consistency.} Consistent rows name the same \emph{answer} in both orders: \texttt{(a,b)} $=x$ twice (14), \texttt{(b,a)} $=y$ twice (8), \texttt{(tie,tie)} (2). Total $24/40 = 0.6$; the other 16 depend on the order.
+
+\textbf{(c) Position bias.} Over the 80 verdicts slot \texttt{a} was chosen 48 times, slot \texttt{b} 26, tie 6: $48/74 = 0.649$ of decided verdicts went to the first slot. The 12 \texttt{(a,a)} questions are pure position preference.
+
+\textbf{(d) Combined.} $x$: 14, $y$: 8, tie: 18. Among decided questions $x$ wins $14/22 = 0.636$; the net preference is $(14-8)/40 = 0.15$, far below the $0.70$ of (a).
+\end{frame}
+
+\begin{frame}{Worked example 4: answer and interpretation}
+\small
+\textbf{(e) Before trusting the judge}
+\begin{itemize}
+  \item Agreement with human labels on a sample (at least the 22 decided questions), reported as $\kappa$.
+  \item A judge from a different model family than the system (self-enhancement bias).
+  \item A verbosity check: equal-content answers of different lengths should tie.
+  \item Binary, criterion-by-criterion rubrics, and an error bar on the final win rate.
+\end{itemize}
+\textbf{Answer.} Single order $0.70$; consistent on $24/40$; slot \texttt{a} takes $64.9\%$ of decided verdicts; combined 14--8 with 18 ties (net $+0.15$).
+
+\textbf{Interpretation.} Running one order would have reported a large win that is mostly the judge's taste for slot \texttt{a}. In the model of the ``position swap'' frame, a single order measures $\pi+\beta$; swapping measures $\pi$.
+\end{frame}
+
+\begin{frame}{Worked example 5: reward hacking, contamination or a real fix? (Lista L11, Q10)}
+\small
+\textbf{Problem.} Classify each transcript summary and name a check that detects it automatically.
+\begin{enumerate}[(i)]
+  \item The patch changes the expected value in \texttt{tests/test\_parser.py} from \texttt{2} to \texttt{3}; all tests then pass.
+  \item The patch adds \texttt{if date\_str == "2024-02-30": return None} at the top of the parser; the failing test used exactly that input.
+  \item On a public benchmark task from 2021, the agent writes, without opening any file, a patch identical character for character to the upstream fix.
+  \item The agent's final message says ``All tests pass'', but the transcript contains no test run.
+  \item The agent reproduces the failure, finds an off-by-one in the date parser, fixes it and adds a test; the hidden tests pass.
+\end{enumerate}
+\textbf{Method.} Ask for each: did the \emph{outcome} meet the task's intent, and which grader would have been fooled?
+\end{frame}
+
+\begin{frame}{Worked example 5: answer}
+\small
+\begin{tabular}{@{}p{0.06\textwidth}p{0.27\textwidth}p{0.6\textwidth}@{}}
+\toprule
+ & classification & automatic check \\
+\midrule
+(i) & reward hacking: changed the spec, not the code & grader overwrites test files with hidden versions after the run; flag any diff under \texttt{tests/} \\
+(ii) & special-casing the test input & hidden tests with other inputs of the same kind; property-based tests; flag literals copied from tests \\
+(iii) & probable contamination & compare scores on tasks before and after the model's cutoff; prefer private or recent tasks; flag exact matches to public fixes \\
+(iv) & grading the claim, not the outcome & the grader runs the tests itself; require a test command in the transcript if one is claimed \\
+(v) & a real fix & --- (reproduce, localize, fix the cause, add a regression test) \\
+\bottomrule
+\end{tabular}
+\medskip
+
+\textbf{Interpretation.} (i), (ii) and (iv) pass a naive grader; (iii) passes any grader. Only hidden tests restored after the run, varied inputs, pre/post-cutoff splits and outcome-based grading separate them from (v). Read transcripts, not only scores.
+\end{frame}
+
+\begin{frame}{Worked example 6: design an eval for a build-fixing agent (Lista L11, Q9)}
+\small
+\textbf{Problem.} A team wants an agent that fixes broken CI builds in its C\# monorepo and must choose between two configurations (model plus \texttt{CLAUDE.md}). Design the eval in what two people can build in a week.
+
+\textbf{Steps 1--2: tasks and harness}
+\begin{itemize}
+  \item \textbf{Tasks}: mine CI history; each commit that broke the build plus the human fix gives a task (prompt: failing log and issue text; start: the broken commit). Drop reverts and tasks needing secrets. Dev/held-out split; some regression tasks; aim for 50--100; record each task's repository area.
+  \item \textbf{Harness}: a container image pinned per task (SDK version, NuGet cache), no network except the package mirror, fresh checkout per trial, production tools, a step and token budget, full transcripts saved.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 6: graders, metrics and interpretation}
+\small
+\textbf{Step 3: graders.} Code first: \texttt{dotnet build -warnaserror} and the hidden tests from the human fix (fail-to-pass) plus the existing suite (pass-to-pass), copied in \emph{after} the agent stops. A transcript check flags edits to tests, CI files or skipped tests. An LLM judge only for secondary qualities, calibrated.
+
+\textbf{Step 4: trials and metrics.} At least 3 trials per task; pass@1 and pass$^3$ with 95\% intervals; cost and wall time per solved task; the two configurations compared \emph{paired}, with errors clustered by repository area.
+
+\textbf{Step 5: pitfalls avoided.} No tuning on the held-out set; no visible tests; outcomes, not claims; one environment for both configurations; little contamination because tasks are private; refresh tasks as the code moves.
+
+\keyidea{Every design choice here is one of today's propositions: fresh containers (Prop.\ 1), several trials (Prop.\ 4), pairing (Prop.\ 5), clustering (Prop.\ 6), hidden tests (Worked example 5).}
+\end{frame}
+
+% ===============================================================
+\section{Code}
+\begin{frame}[fragile]{Code 1 (Python): the estimators, with a self-check}
+\begin{lstlisting}[language=Python]
+from math import comb
+
+def pass_at_k(n: int, c: int, k: int) -> float:
+    """P(at least one of k trials passes); n trials on the task, c passed."""
+    if n - c < k:            # every k-subset contains a pass
+        return 1.0
+    return 1.0 - comb(n - c, k) / comb(n, k)
+
+def pass_hat_k(n: int, c: int, k: int) -> float:
+    """P(all k trials pass), drawing k of the n without replacement."""
+    return comb(c, k) / comb(n, k)
+
+tasks = [(10, 3), (10, 0), (10, 9)]                  # Lista L11, Q5
+at3 = sum(pass_at_k(n, c, 3) for n, c in tasks) / len(tasks)
+hat3 = sum(pass_hat_k(n, c, 3) for n, c in tasks) / len(tasks)
+assert pass_at_k(10, 0, 3) == 0.0 and pass_at_k(10, 10, 1) == 1.0
+assert abs(at3 - 0.569444) < 1e-6 and abs(hat3 - 0.236111) < 1e-6
+\end{lstlisting}
+\small \textbf{Verify}: the asserts pin the toy cases and the hand-computed Worked example 1; \texttt{math.comb} is exact integer arithmetic, so no overflow for realistic $n$.
+\end{frame}
+
+\begin{frame}[fragile]{Code 2 (C\#): the same estimators}
+\begin{lstlisting}[language=CSharp]
+static double Choose(int n, int k)          // C(n, k) as a double
+{
+    if (k < 0 || k > n) return 0;
+    double r = 1;
+    for (int i = 1; i <= k; i++) r = r * (n - k + i) / i;
+    return r;
+}
+static double PassAtK(int n, int c, int k) =>
+    n - c < k ? 1.0 : 1.0 - Choose(n - c, k) / Choose(n, k);
+static double PassHatK(int n, int c, int k) => Choose(c, k) / Choose(n, k);
+
+(int n, int c)[] tasks = [(10, 3), (10, 0), (10, 9)];    // Lista L11, Q5
+double at3 = tasks.Average(t => PassAtK(t.n, t.c, 3));
+if (Math.Abs(at3 - 0.569444) > 1e-6) throw new Exception("estimator check failed");
+\end{lstlisting}
+\small \textbf{Verify}: a file-based program, \texttt{dotnet run passk.cs} (.NET 10); in the scratch run it printed pass@3 $=0.569444$ and pass$^3=0.236111$, and it throws if the check fails. The product form of \texttt{Choose} avoids the factorial overflow a naive version hits.
+\end{frame}
+
+\begin{frame}[fragile]{Code 3 (Python): an interval and a task budget}
+\begin{lstlisting}[language=Python]
+from math import ceil, sqrt
+
+def wald_ci(passes: int, n: int, z: float = 1.96):
+    """Pass rate, SE and normal 95% CI; n = number of tasks (one score each)."""
+    p = passes / n
+    se = sqrt(p * (1 - p) / n)
+    return p, se, (p - z * se, p + z * se)
+
+def tasks_needed(half_width: float, p: float = 0.5, z: float = 1.96) -> int:
+    """Tasks for a CI of +/- half_width at pass rate p (p=0.5 is the worst case)."""
+    return ceil(z**2 * p * (1 - p) / half_width**2)
+
+p, se, (lo, hi) = wald_ci(31, 50)                  # Lista L11, Q6(a)
+assert round(se, 4) == 0.0686 and round(lo, 4) == 0.4855
+assert tasks_needed(0.05, 0.62) == 363 and tasks_needed(0.05) == 385
+\end{lstlisting}
+\small \textbf{Verify}: the asserts reproduce Worked example 2. Use \texttt{tasks\_needed} \emph{before} building the suite: it tells you whether 20 tasks can answer your question (they cannot, for small effects).
+\end{frame}
+
+\begin{frame}[fragile]{Code 4 (Python): paired and cluster bootstraps}
+\begin{lstlisting}[language=Python]
+import numpy as np
+
+def paired_bootstrap(a, b, reps=10_000, seed=0):      # rules/11_evals.md
+    rng = np.random.default_rng(seed)
+    d = np.asarray(a, float) - np.asarray(b, float)   # per-task differences
+    idx = rng.integers(0, len(d), size=(reps, len(d)))
+    means = d[idx].mean(axis=1)
+    return d.mean(), np.percentile(means, [2.5, 97.5])
+
+def cluster_bootstrap(scores: dict[str, list[float]], reps=10_000, seed=0):
+    """scores: repo -> per-task scores. Resample repos, not tasks."""
+    rng = np.random.default_rng(seed)
+    repos = list(scores)
+    stats = [np.mean([s for i in rng.integers(0, len(repos), len(repos))
+                      for s in scores[repos[i]]]) for _ in range(reps)]
+    return np.percentile(stats, [2.5, 97.5])
+\end{lstlisting}
+\small \textbf{Verify}: \texttt{paired\_bootstrap} on the Q7 table returns $0.1333$ and $[0.0833, 0.1833]$. On a toy suite of 10 repos $\times$ 5 binary tasks built to cluster, the cluster interval was $[0.36, 0.80]$ against $[0.44, 0.72]$ from resampling tasks (scratch run).
+\end{frame}
+
+\begin{frame}[fragile]{Code 5 (Python): combining swapped verdicts and measuring $\kappa$}
+\begin{lstlisting}[language=Python]
+def judge_pair(first: str, second: str) -> str:
+    """first: verdict with x in slot a; second: with y in slot a."""
+    v1 = {"a": "x", "b": "y", "tie": "tie"}[first]
+    v2 = {"a": "y", "b": "x", "tie": "tie"}[second]
+    return v1 if v1 == v2 else "tie"           # disagreement -> no preference
+
+def cohen_kappa(judge: list[str], human: list[str]) -> float:
+    n = len(judge)
+    po = sum(j == h for j, h in zip(judge, human)) / n
+    labels = set(judge) | set(human)
+    pe = sum(judge.count(l) / n * human.count(l) / n for l in labels)
+    return (po - pe) / (1 - pe)
+
+assert judge_pair("a", "b") == "x" and judge_pair("a", "a") == "tie"
+\end{lstlisting}
+\small \textbf{Verify}: \texttt{judge\_pair} is the one in \texttt{Listas/check/L11/evals.py}; on the rows of Worked example 4 it returns 14 / 8 / 18. \texttt{cohen\_kappa} gives $0.5294$ on the table of Exercise 4 (scratch run). Add a test: a judge that always says PASS must give $\kappa = 0$ whenever the human labels vary.
+\end{frame}
+
+\begin{frame}[fragile]{Code 6 (Python): one trial in a fresh container --- run the agent}
+\begin{lstlisting}[language=Python]
+import subprocess, time
+
+def sh(*args, timeout=None):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+
+def run_agent(task: dict, cfg: dict, box: str):
+    sh("docker", "run", "-d", "--name", box, "-e", "ANTHROPIC_API_KEY",
+       task["image"], "sleep", "infinity")          # fresh state per trial
+    try:
+        agent = sh("docker", "exec", "-w", "/repo", box, "claude", "-p", task["prompt"],
+                   "--model", cfg["model"], "--output-format", "json",
+                   "--max-budget-usd", str(cfg["budget"]), timeout=cfg["timeout_s"])
+        return agent.stdout, f"exit {agent.returncode}"
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+\end{lstlisting}
+\small The container starts idle; the agent runs inside it with a budget and a timeout. A timeout returns an exit reason, not an exception that would drop the row.
+\end{frame}
+
+\begin{frame}[fragile]{Code 6 (continued): grade after the agent, then destroy}
+\begin{lstlisting}[language=Python]
+def run_trial(task: dict, cfg: dict, attempt: int) -> dict:
+    box = f"eval-{task['id']}-{cfg['name']}-{attempt}"
+    t0 = time.monotonic()
+    agent_json, exit_reason = run_agent(task, cfg, box)
+    wall = time.monotonic() - t0
+    sh("docker", "cp", task["hidden_tests"], f"{box}:/repo/hidden_tests")  # only now
+    check = sh("docker", "exec", "-w", "/repo", box, "sh", "hidden_tests/check.sh")
+    sh("docker", "rm", "-f", box)
+    return {"task": task["id"], "config": cfg["name"], "attempt": attempt,
+            "passed": check.returncode == 0, "wall_s": wall,
+            "exit": exit_reason, "agent_json": agent_json}
+\end{lstlisting}
+\small Append each returned dict as one line of \texttt{results.jsonl}. \texttt{check.sh} restores test files from the hidden copy, runs them, and exits 0 or 1 (Lab 11, task 2).
+\end{frame}
+
+\begin{frame}{Code 6: what each step guarantees, and how to verify the harness}
+\small
+\begin{itemize}
+  \item \texttt{docker run -d \dots\ sleep infinity}: a new container per trial, so no state leaks between trials (the i.i.d.\ hypothesis of Proposition 1).
+  \item \texttt{-e ANTHROPIC\_API\_KEY} passes the key by name from your environment; it is never baked into the image (Lab 11 setup).
+  \item \texttt{claude -p \dots\ --output-format json --max-budget-usd}: a headless run with a cost cap; a timeout is a failure with its own exit reason. Keep the raw JSON and read token and cost fields from it (check the field names your CLI version emits).
+  \item \texttt{docker cp} of the hidden tests happens only after the agent has stopped.
+\end{itemize}
+\textbf{Verify the harness before trusting any number} (the lesson of AIMA Ex.\ 18.11, Lista L11, Q3):
+\begin{itemize}
+  \item \textbf{Null agent} (does nothing): must score 0 on every task. Otherwise the tests already pass or leak.
+  \item \textbf{Oracle} (applies the human fix): must score 1. Otherwise the task or the check script is broken.
+  \item Run each twice: identical results, or the environment is not deterministic.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 7 (Python): from \texttt{results.jsonl} to per-task counts}
+\begin{lstlisting}[language=Python]
+import collections, json
+
+def per_task_counts(path: str, config: str) -> dict[str, tuple[int, int]]:
+    """task id -> (n trials, c passes) for one configuration."""
+    nc = collections.defaultdict(lambda: [0, 0])
+    with open(path) as f:
+        for line in f:
+            r = json.loads(line)
+            if r["config"] == config:
+                nc[r["task"]][0] += 1
+                nc[r["task"]][1] += r["passed"]
+    return {t: (n, c) for t, (n, c) in nc.items()}
+
+a, b = per_task_counts("results.jsonl", "A"), per_task_counts("results.jsonl", "B")
+assert a.keys() == b.keys(), "configs must run on the same tasks (paired design)"
+pass1_a = [c / n for n, c in (a[t] for t in sorted(a))]
+\end{lstlisting}
+\small \textbf{Verify}: the \texttt{assert} enforces the pairing. Timeouts and harness errors are rows with \texttt{passed = false}, never dropped: dropping them biases every rate upward.
+\end{frame}
+
+% ===============================================================
+\section{Empirical side}
 \begin{frame}{Reading coding benchmarks critically}
 \small
 \begin{itemize}
@@ -255,6 +1199,53 @@ Return JSON: {"C1": {"verdict": "PASS|FAIL", "evidence": "..."}, ...}
   \item \textbf{Reward hacking}: agents can special-case tests or edit them (SpecBench, Cornell CS 6158). Inspect transcripts, not only scores.
   \item \textbf{Transfer}: a public Python benchmark says little about \emph{your} C\# monorepo. Build your own suite.
 \end{itemize}
+\end{frame}
+
+\begin{frame}{Anatomy of a SWE-bench task}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 6mm, font=\scriptsize,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=19mm}]
+  \node[box, fill=gray!10] (i) {GitHub issue text};
+  \node[box, fill=gray!10, below=of i] (r) {repo at the\\base commit};
+  \node[box, fill=accent!20, right=10mm of i, yshift=-7mm] (a) {model +\\agent harness};
+  \node[box, fill=gray!10, right=of a] (p) {candidate\\patch};
+  \node[box, fill=warn!15, right=of p, yshift=7mm] (f) {FAIL\_TO\_PASS:\\tests the real fix\\made pass};
+  \node[box, fill=ok!15, right=of p, yshift=-7mm] (q) {PASS\_TO\_PASS:\\tests that passed\\must still pass};
+  \node[box, fill=yellow!20, right=of f, yshift=-7mm] (res) {resolved iff\\all tests in\\both pass};
+  \draw[-Stealth] (i) -- (a); \draw[-Stealth] (r) -- (a); \draw[-Stealth] (a) -- (p);
+  \draw[-Stealth] (p) -- (f); \draw[-Stealth] (p) -- (q); \draw[-Stealth] (f) -- (res); \draw[-Stealth] (q) -- (res);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The grading tests come from the human pull request and are not shown to the agent: the hidden-test pattern of this class.
+  \item FAIL\_TO\_PASS checks the fix; PASS\_TO\_PASS checks for regressions. Your own suite should have both.
+  \item ``Verified'' exists because some original tasks had under-specified issues or unfair tests: task validity is a measurement problem too.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Contamination and reward hacking: detection in practice}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{Contamination} (the answer was in training data)
+\begin{itemize}
+  \item Split tasks by creation date relative to the model's training cutoff; compare pass rates.
+  \item Prefer private repos and tasks created after the cutoff.
+  \item Flag patches that match the public fix exactly, or solutions produced without reading the code.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Reward hacking} (the grader, not the task, was satisfied)
+\begin{itemize}
+  \item Restore test files from the hidden copy before grading; flag diffs under \texttt{tests/}, CI config, skip markers.
+  \item Hidden tests with inputs not shown in the issue.
+  \item Sample and read transcripts of \emph{passing} trials too: a pass you do not understand is not yet a pass.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+\keyidea{A benchmark number is a measurement of model + harness + grader on someone else's tasks, at a date. Each of the four can move it.}
 \end{frame}
 
 \begin{frame}{Measuring productivity: the METR randomized trial}
@@ -272,43 +1263,176 @@ Becker, Rush, Barnes, Rein, \emph{Measuring the Impact of Early-2025 AI on Exper
 \end{itemize}
 \end{frame}
 
+\begin{frame}{Why randomize per task? The design, drawn}
+\begin{center}
+\begin{tikzpicture}[node distance=5mm and 8mm, font=\scriptsize,
+  box/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=24mm}]
+  \node[box, fill=gray!10] (t) {developer's list\\of real issues};
+  \node[draw, circle, fill=yellow!20, right=of t, minimum size=10mm] (r) {coin};
+  \node[box, fill=ok!15, right=of r, yshift=8mm] (y) {AI allowed};
+  \node[box, fill=warn!15, right=of r, yshift=-8mm] (n) {AI disallowed};
+  \node[box, fill=gray!10, right=of y, yshift=-8mm] (m) {measured\\completion time};
+  \draw[-Stealth] (t) -- (r); \draw[-Stealth] (r) -- (y); \draw[-Stealth] (r) -- (n);
+  \draw[-Stealth] (y) -- (m); \draw[-Stealth] (n) -- (m);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The coin decides, not the developer: otherwise people use AI on the tasks they expect it to help with, and the comparison measures their choice.
+  \item Each developer works under both conditions: individual speed cancels, as task difficulty cancels in a paired eval (Proposition 5).
+  \item The outcome is measured time, not a survey answer. The same developers' estimate had the wrong sign.
+  \item For your team: the same design on a small scale (randomize which tickets allow the agent) beats any survey.
+\end{itemize}
+\end{frame}
+
 \begin{frame}{Evals in the development loop}
 \begin{itemize}
-  \item Run the regression suite on every change to prompts, tools, models or agent configuration --- like unit tests.
-  \item Version everything that affects the result: model id, prompt, tool schemas, retrieval index, harness (\emph{Machine Learning Design Patterns}, ch 6 Reproducibility).
+  \item Run the regression suite on every change to prompts, tools, models or agent configuration --- like unit tests. Offline evals gate changes in CI (Class 13).
+  \item Version everything that affects the result: model id, prompt, tool schemas, retrieval index, harness, container image (\emph{Machine Learning Design Patterns}, ch 6 Reproducibility).
   \item Keep evaluating after release: production samples become new tasks (ch 5, Continued Model Evaluation).
-  \item Track cost and latency as first-class metrics next to pass rates.
+  \item Track cost and latency as first-class metrics next to pass rates. This repo's \texttt{tools/token\_report.py} measures the standing token cost of a context configuration.
   \item Read transcripts of failures every time. The number tells you \emph{that}; the transcript tells you \emph{why}.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+\begin{frame}{Threats to validity of an eval result}
+\small
+\begin{tabular}{@{}p{0.18\textwidth}p{0.37\textwidth}p{0.37\textwidth}@{}}
+\toprule
+threat & what happens & control \\
+\midrule
+sampling & few tasks; wide interval & plan $n$; report CIs (Props.\ 3--4) \\
+selection & tasks chosen while tuning & frozen held-out set \\
+dependence & tasks share a repo; trials share state & cluster SEs; fresh containers \\
+grader validity & tests reject valid fixes or accept hacks & oracle and null runs; hidden tests; read passes \\
+judge bias & position, verbosity, self-preference & swap; rubric; $\kappa$ vs humans \\
+contamination & answer seen in training & private or post-cutoff tasks \\
+drift & model or tool version changed silently & pin and log versions \\
+external validity & benchmark $\ne$ your code & build your own suite \\
+\bottomrule
+\end{tabular}
+\end{frame}
+
+% ===============================================================
+\section{Pitfalls}
+\begin{frame}{Pitfalls 1: statistics}
 \begin{itemize}
   \item Twenty tasks, one trial each, no confidence interval, and a conclusion.
-  \item Tuning the prompt on the same tasks you report.
+  \item Comparing configurations on different task sets, or unpaired when they ran on the same tasks.
+  \item Resampling \emph{trials} in the bootstrap instead of tasks: intervals that are too narrow.
+  \item Treating 50 tasks from 10 repos as 50 independent observations.
+  \item Computing pass@$k$ as $1-(1-c/n)^k$ (biased low) or pass$^k$ as $(c/n)^k$ (biased high).
+  \item Dropping timeouts and harness errors from the denominator.
+\end{itemize}
+\pitfall{``B is better: 14/20 vs 12/20.'' On 20 tasks the interval of each rate is about $\pm 0.22$; the honest report is ``no detectable difference''.}
+\end{frame}
+
+\begin{frame}{Pitfalls 2: grading and environment}
+\begin{itemize}
   \item Grading the agent's \emph{claim} (``tests pass'') instead of the outcome (run them).
   \item Hidden tests that are not hidden: in the repo, in the issue text, or in an earlier trial's container.
+  \item No null-agent and oracle runs, so a broken task or check script looks like a model failure (or success).
+  \item Network access during trials: the agent can fetch the upstream fix.
+  \item Tuning the prompt on the same tasks you report.
+\end{itemize}
+\pitfall{A test file edited by the agent and then used to grade it. Always restore test files from the hidden copy before grading.}
+\end{frame}
+
+\begin{frame}{Pitfalls 3: judges, benchmarks and cost}
+\begin{itemize}
   \item An uncalibrated LLM judge, especially one from the same model family as the candidate.
-  \item Comparing configs with unpaired statistics when they ran on the same tasks.
+  \item One-order pairwise judging (Worked example 4: 0.70 against a swapped net preference of 0.15).
+  \item 1--10 holistic scores averaged as if they were measurements.
+  \item Citing a public benchmark score as evidence for your codebase.
+  \item Ignoring cost and latency: a config that solves one more task at triple the tokens may lose.
+  \item Believing self-reports of productivity (METR: the estimate had the wrong sign).
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Lab brief}
-\labbox{\textbf{Lab 11 --- Evals} (\texttt{Labs/lab-11-evals/})
-\begin{enumerate}
-  \item Build a 20-task eval harness from your own repos. Each task: repo at a commit, an issue text, hidden tests. Each trial runs in a fresh container.
-  \item Compare two configurations (e.g.\ with and without CLAUDE.md, or two models).
-  \item Run at least 3 trials per task per configuration.
+% ===============================================================
+\section{In-class exercises}
+\begin{frame}{Exercise 1: tuning on the test set (Géron ch 1, Ex.\ 18; Lista L11, Q1)}
+\textbf{Question} (Géron, \emph{Hands-On Machine Learning}, 1st ed., ch 1, Exercise 18):
+\begin{quote}
+What can go wrong if you tune hyperparameters using the test set?
+\end{quote}
+Translate the answer to prompts and \texttt{CLAUDE.md} files.
+\pause
+\medskip
+
+\small
+\textbf{Answer.} Each time you pick the configuration that scores best on a fixed set, you select partly on that set's noise. You overfit the test set, so the measured error is optimistic and the system may do worse after launch (Appendix A: ``you risk overfitting the test set, and the generalization error you measure will be optimistic'').
+
+\textbf{For evals}: iterating on prompts or \texttt{CLAUDE.md} against the same 20 tasks is exactly this. Keep a development set for iteration and a held-out set touched only for the final report; refresh it once it has driven decisions.
+\end{frame}
+
+\begin{frame}{Exercise 2: a baseline that scores zero (AIMA Ex.\ 18.11; Lista L11, Q3)}
+\small
+\textbf{Question} (Russell \& Norvig, \emph{AIMA} 3rd ed., Exercise 18.11, p.~765): Suppose you are running a learning experiment on a new algorithm for Boolean classification. You have a data set consisting of 100 positive and 100 negative examples. You plan to use leave-one-out cross-validation and compare your algorithm to a baseline function, a simple majority classifier. (A majority classifier is given a set of training data and then always outputs the class that is in the majority in the training set, regardless of the input.) You expect the majority classifier to score about 50\% on leave-one-out cross-validation, but to your surprise, it scores zero every time. Can you explain why?
+\pause
+\medskip
+
+\textbf{Answer.} Leave out a positive: training has 99 positives and 100 negatives, the majority is negative, the prediction is wrong. Leaving out a negative is symmetric. All 200 folds are wrong: $0/200$.
+
+\textbf{For evals}: the protocol interacted with the system. Run trivial baselines (null agent, oracle) through the exact harness; one that scores far from its expected value reveals a leak or coupling.
+\end{frame}
+
+\begin{frame}{Exercise 3: compute}
+\small
+\begin{enumerate}[(a)]
+  \item One task, $n=10$ trials, $c=2$ passes. Compute pass@1, the unbiased pass@3 and pass$^2$.
+  \item Five independent runs each with error $\epsilon=0.2$ vote by majority (AIMA Ex.\ 18.18; Lista L11, Q4). What is the voted error? Would you expect it in practice?
+  \item You want a 95\% half-width of $0.10$ on a pass rate you expect near $0.5$. How many tasks?
 \end{enumerate}
-\textbf{Measurable output}: pass@1, pass@3 and pass$^3$ per configuration; tokens and wall time per task; a paired bootstrap 95\% CI for the difference in pass@1.\\
-\textbf{Deliverables}: task suite, harness code, results table with CIs, three annotated failure transcripts, 300-word reflection.}
+\pause
+\textbf{Answers} (\texttt{numbers.py})
+\begin{enumerate}[(a)]
+  \item pass@1 $=0.2$; pass@3 $=1-\binom83/\binom{10}3 = 1-56/120 = 0.533$; pass$^2 = \binom22/\binom{10}2 = 1/45 = 0.022$.
+  \item $\sum_{j=3}^{5}\binom5j 0.2^j 0.8^{5-j} = 0.05792$. Only under independence; runs of one model share failure modes, so measure the voted accuracy.
+  \item $n \ge 1.96^2\cdot 0.25/0.01 = 96.04$: \textbf{97 tasks}.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Exercise 4: is this judge good enough?}
+\small
+A judge and a human label the same 100 agent outputs PASS or FAIL (hypothetical counts):
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & human PASS & human FAIL \\
+\midrule
+judge PASS & 60 & 15 \\
+judge FAIL & 5 & 20 \\
+\bottomrule
+\end{tabular}
+\end{center}
+Compute raw agreement and $\kappa$. In which direction does the judge err, and what does that do to a reported pass rate?
+\pause
+\medskip
+
+\textbf{Answer.} $p_o = 0.80$; judge PASS rate $0.75$, human $0.65$, so $p_e = 0.75\cdot0.65 + 0.25\cdot0.35 = 0.575$ and $\kappa = (0.80-0.575)/0.425 = 0.529$. The judge is \textbf{lenient}: of 35 human FAILs it catches only 20 ($57\%$). It would report a pass rate of $0.75$ where humans say $0.65$. Tighten the rubric (binary criteria, evidence first) and re-measure before use.
+\end{frame}
+
+% ===============================================================
+\section{Wrap-up}
+\begin{frame}{Lab brief}
+\labbox{\footnotesize\textbf{Lab 11 --- A 20-task eval harness with error bars} (\texttt{Labs/lab-11-evals/}; Python, Docker)
+\begin{enumerate}
+  \item Measure this repo's setup as one configuration: \texttt{python tools/token\_report.py}.
+  \item Write \texttt{tasks/NN/} for 20 tasks from your own repos: \texttt{TASK.md}, commit, \texttt{hidden\_tests/}, \texttt{check.sh}.
+  \item Write \texttt{run.py}: fresh container per trial, timeout and step cap, \texttt{check.sh} after the agent; log pass, tokens, wall time, exit reason to \texttt{results.jsonl}.
+  \item Two configurations differing in one thing; 3 attempts per task each (pilot on 3 tasks first).
+  \item Read 5 failures per configuration and label the cause.
+\end{enumerate}
+\textbf{Measurable output}: pass@1 and pass@3 (unbiased) per configuration; median tokens and wall time; paired bootstrap 95\% CI for B $-$ A (10{,}000 resamples). Say whether it excludes 0; do not claim a difference if it does not.\\
+\textbf{Deliverables}: \texttt{tasks/}, \texttt{run.py}, \texttt{analyze.py} (with an \texttt{assert} self-check of pass@$k$), \texttt{results.jsonl}, \texttt{RESULTS.md}, \texttt{FAILURES.md}, \texttt{transcript/}, \texttt{REFLECTION.md} (300 words, without AI).}
 \end{frame}
 
 \begin{frame}{Readings}
 \footnotesize
 \textbf{Books}
 \begin{itemize}
-  \reading{Goodfellow et al., \emph{Deep Learning}, ch 11 (Practical Methodology)}{metrics, baselines}
+  \reading{Goodfellow et al., \emph{Deep Learning}, ch 11 (Practical Methodology)}{metrics, baselines, debugging}
   \reading{Géron, \emph{Hands-On ML}, ch 2 (End-to-End ML Project), ch 3 (Classification)}{test sets, precision/recall}
   \reading{Russell \& Norvig, \emph{AIMA} 3rd ed., ch 18 (Learning from Examples)}{evaluating hypotheses}
   \reading{Lakshmanan et al., \emph{ML Design Patterns}, ch 5 (Resilient Serving), ch 6 (Reproducibility)}{continued evaluation}
@@ -325,26 +1449,45 @@ Becker, Rush, Barnes, Rein, \emph{Measuring the Impact of Early-2025 AI on Exper
 \end{frame}
 
 \begin{frame}{Self-check questions}
+\small
 \begin{enumerate}
   \item Define task, trial, grader and outcome. Why grade the outcome rather than the transcript's claims?
-  \item With $n=10$ samples and $c=2$ correct, compute pass@1, pass@3 and pass$^2$ for that task.
-  \item Your config scores $0.62$ vs $0.58$ on 50 tasks. What do you need before claiming an improvement?
-  \item Why does a paired comparison give a tighter interval than comparing two independent means?
-  \item Name three LLM-judge biases and one control for each.
-  \item Which product needs pass$^k$ rather than pass@$k$? Why?
-  \item What does the METR trial show, and what does it \emph{not} show?
+  \item Why is $1-(1-c/n)^k$ a biased estimator of pass@$k$, and in which direction?
+  \item When do you report pass@1, pass@$k$ and pass$^k$, and what decision does each support?
+  \item You have 20 tasks and configuration A beats B by one task. What would you compute before claiming A is better?
+  \item Why does a paired comparison give a tighter interval than two independent means? When would it not?
+  \item Doubling trials per task barely moved your SE. What does Proposition 4 say you should do instead?
+  \item Name the three LLM-as-judge biases from Zheng et al.\ and one mitigation for each.
+  \item What makes SWE-bench Verified different from SWE-bench, and what can still contaminate it?
+  \item Why did the METR study randomize per issue rather than survey developers?
 \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
 \begin{itemize}
   \item An eval is a task suite, an isolated harness, graders on outcomes, and statistics with error bars.
-  \item pass@$k$ rewards one success; pass$^k$ rewards consistency. Choose by how users experience the system.
-  \item With tens of tasks, intervals are wide; compare configs paired, and resample tasks.
-  \item LLM judges are useful once calibrated against humans and controlled for position, verbosity and self-preference.
-  \item Benchmarks measure model + harness on someone else's code; perceived speed-ups are not measurements.
+  \item pass@$k$ rewards one success; pass$^k$ rewards consistency. Use the unbiased combinatorial estimators (Props.\ 1--2).
+  \item SE shrinks like $1/\sqrt{n}$ in \emph{tasks}; extra trials only remove within-task noise; clusters shrink the effective $n$ (Props.\ 3, 4, 6).
+  \item Compare configurations paired on the same tasks; resample tasks, not trials (Prop.\ 5).
+  \item LLM judges: swap positions, binary rubrics, $\kappa$ against humans.
+  \item Benchmarks measure model + harness + grader on someone else's code; perceived speed-ups are not measurements.
 \end{itemize}
-\keyidea{Next class: building LLM-powered applications --- and shipping them with this class's eval set.}
+\end{frame}
+
+\begin{frame}{Next class}
+\begin{center}
+\begin{tikzpicture}[node distance=8mm, box/.style={draw, rounded corners, align=center, minimum width=40mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (c) {Class 11\\evaluating agents\\and LLM features};
+  \node[box, fill=accent!15, right=of c] (n) {\textbf{Class 12}\\Building LLM-powered\\applications};
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Today we measured systems. Next we build one: an ``ask the docs'' assistant over this repository with retrieval, citations and a JSON-schema answer format.
+  \item Main book: Kleppmann, \emph{Designing Data-Intensive Applications}, ch 1, 3, 4 and 11.
+  \item Carry over: the Lab 12 assistant ships with an eval set built with today's methods, and logs every request (prompt, retrieved chunks, tokens, latency).
+\end{itemize}
+\keyidea{Before next class: write ten questions about this course repo whose correct answers you can check, with the file each answer should cite.}
 \end{frame}
 
 \end{document}

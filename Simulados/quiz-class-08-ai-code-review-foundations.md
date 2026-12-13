@@ -78,7 +78,7 @@ Q: The layered pipeline runs deterministic checks first and spends model tokens 
 - That human reviewers read only what the AI flags, so the deterministic layer exists to shorten the AI's prompt
 <!-- YW5zOjE= -->
 > The assumption is that some properties are decided exactly by deterministic tools; spending a probabilistic reviewer on them adds cost and false positives. Intent and cross-file invariants are what deterministic tools miss, which is why the AI and human layers exist at all.
-> Ref: rules/08_ai-code-review.md, Key concepts (Layered review and risk-based oversight); Aula/class-08 deck, A review workflow that scales
+> Ref: rules/08_ai-code-review.md, Key concepts (Layered review and risk-based oversight); Aula/class-08 deck, A review workflow that scales; Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 20 Static Analysis
 
 Q: A team gives its AI reviewer only the changed lines, assuming defects live where code changed. What does that assumption cost?
 - Nothing measurable, because a defect that the diff introduces is always visible inside the lines that the diff touches

@@ -18,7 +18,7 @@ Q: A tool definition (name, description, JSON Schema for the input) works as a c
 - The model emits a call that must fit the input schema; the host checks and runs it and returns a result or an actionable error
 <!-- YW5zOjM= -->
 > The model only *requests*; the host executes, which makes the host the security boundary. The schema fixes what a valid call is, the description says when to use the tool, and the output and error shapes say what comes back, including errors the model can act on. Definitions are part of the prompt prefix and are paid for on every turn.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool calling); Aula/class-04 deck, "Tool design for agents" and "The wire: lifecycle and a tool call"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool calling); Aula/class-04 deck, "Tool design for agents" and "The wire: lifecycle and a tool call"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions")
 
 Q: When is a toolset for an agent "done" in the course's sense?
 - When each tool returns the right output when called by hand in the MCP Inspector with valid arguments
@@ -58,7 +58,7 @@ Q: An MCP weather tool accepts `days` from 1 to 7, and the model calls it with `
 - A result with `isError: false` and an empty forecast, so the model sees the call succeed and moves on to the next step
 <!-- YW5zOjI= -->
 > Tool failures are *results* with `isError: true`, which the model sees and can act on; JSON-RPC `error` objects are for protocol failures and reach the client, not the model. An actionable error names the field, the rule and the value received. A bare 400 or a silent empty result leaves the model guessing.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: actionable errors); Aula/class-04 deck, "The wire: lifecycle and a tool call"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: actionable errors); Aula/class-04 deck, "The wire: lifecycle and a tool call"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions": dealing with tool errors)
 
 Q: A remote MCP server on Streamable HTTP calls an upstream API for its users. Which behaviour meets the MCP authorization conditions?
 - Accept only tokens issued for this server (its resource indicator) and call the upstream API with the server's own credentials

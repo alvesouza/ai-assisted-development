@@ -134,3 +134,55 @@ Exercise answers: Instructor's Manual (in `Livros/`).
 | ch 6 Agile Vulnerability Management; ch 8 Threat Assessments and Understanding Attacks; ch 11 Agile Security Testing | [[rules/10_security-agentic\|10]] |
 | ch 10 Code Review for Security | [[rules/08_ai-code-review\|08]] |
 | ch 13 Operations and OpSec | [[rules/13_delivery-impact\|13]] |
+
+# Berryman & Ziegler, Prompt Engineering for LLMs (2024)
+#book/pe
+| Chapter | Units |
+|---|---|
+| Ch. 2 Understanding LLMs (tokenizers, one token at a time, temperature, the transformer); Ch. 3 Moving to Chat (RLHF, chat API) | [[rules/01_how-llms-work\|01]] |
+| Ch. 3 Moving to Chat ("Moving Beyond Chat to Tools"); Ch. 8 Conversational Agency (tool usage, ReAct, building a conversational agent) | [[rules/03_coding-agent-anatomy\|03]] |
+| Ch. 8 Conversational Agency (LLMs trained for tool usage, guidelines for tool definitions) | [[rules/04_tool-use-mcp\|04]] |
+| Ch. 4 Designing LLM Applications; Ch. 5 Prompt Content (few-shot); Ch. 7 Taming the Model | [[rules/02_prompting-specs\|02]] |
+| Ch. 5 Prompt Content (static and dynamic content, summarization); Ch. 6 Assembling the Prompt (position, importance, elastic snippets) | [[rules/05_context-engineering\|05]] |
+| Ch. 9 LLM Workflows | [[rules/06_agentic-workflows\|06]] |
+| Ch. 10 Evaluating LLM Applications (offline example suites, LLM-as-judge, SOMA, A/B testing) | [[rules/11_evals\|11]] |
+| Ch. 4 Designing LLM Applications; Ch. 5 Prompt Content (Retrieval-Augmented Generation); Ch. 7 Taming the Model (logprobs, classification, choosing the model) | [[rules/12_llm-apps\|12]] |
+Exercises: "Now, You Try!" boxes on pp. 59, 63, 73, 178, 194, 220 (no answers printed); L02 Q8 uses p. 73, L03 Q9 uses p. 63.
+
+# Jurafsky & Martin, Speech and Language Processing (3rd ed. draft, 30 Dec 2020)
+#book/slp
+| Chapter | Units |
+|---|---|
+| Ch. 2 Regular Expressions, Text Normalization, Edit Distance (§2.4.3 Byte-Pair Encoding); Ch. 3 N-gram Language Models (perplexity); Ch. 7 Neural Networks and Neural Language Models; Ch. 9 Deep Learning Architectures for Sequence Processing (§9.4 Transformers) | [[rules/01_how-llms-work\|01]] |
+| Ch. 4 Naive Bayes and Sentiment Classification (§4.7 precision/recall/F, §4.8 test sets and cross-validation, §4.9 significance testing, paired bootstrap) | [[rules/11_evals\|11]] |
+| Ch. 6 Vector Semantics and Embeddings (cosine, word2vec); Ch. 23 Question Answering (§23.1 information retrieval, §23.2 IR-based QA) | [[rules/12_llm-apps\|12]] |
+Exercises at chapter ends of Ch. 2–4, 8, 12–26 (none printed for Ch. 5–7, 9–11, 23); L01 Q10 uses Ex. 3.12. This build has no LLM or post-training chapter.
+
+# Winters, Manshreck & Wright, Software Engineering at Google (2020)
+#book/seg
+| Chapter | Units |
+|---|---|
+| Ch. 11 Testing Overview; Ch. 12 Unit Testing; Ch. 13 Test Doubles; Ch. 14 Larger Testing | [[rules/07_testing-ai-code\|07]] |
+| Ch. 9 Code Review; Ch. 19 Critique: Google's Code Review Tool; Ch. 20 Static Analysis | [[rules/08_ai-code-review\|08]] |
+| Ch. 15 Deprecation; Ch. 22 Large-Scale Changes | [[rules/09_legacy-refactoring\|09]] |
+| Ch. 7 Measuring Engineering Productivity; Ch. 16 Version Control and Branch Management; Ch. 23 Continuous Integration; Ch. 24 Continuous Delivery | [[rules/13_delivery-impact\|13]] |
+| Ch. 1 What Is Software Engineering? (time, scale, trade-offs) | [[rules/14_architecture-capstone\|14]] |
+No exercises.
+
+# Ousterhout, A Philosophy of Software Design (2nd ed., 2021)
+#book/aposd
+| Chapter | Units |
+|---|---|
+| Ch. 2 The Nature of Complexity; Ch. 4 Modules Should Be Deep; Ch. 5 Information Hiding (and Leakage) | [[rules/08_ai-code-review\|08]] |
+| Ch. 16 Modifying Existing Code | [[rules/09_legacy-refactoring\|09]] |
+| Ch. 3 Working Code Isn't Enough (strategic vs tactical programming); Ch. 4 Modules Should Be Deep; Ch. 11 Design it Twice | [[rules/14_architecture-capstone\|14]] |
+Epub, no fixed pages; no exercises.
+
+# Fowler, Refactoring (2nd ed., 2018)
+#book/fowler
+| Chapter | Units |
+|---|---|
+| Ch. 4 Building Tests | [[rules/07_testing-ai-code\|07]] |
+| Ch. 3 Bad Smells in Code | [[rules/08_ai-code-review\|08]] |
+| Ch. 1 Refactoring: A First Example; Ch. 2 Principles in Refactoring; Ch. 3 Bad Smells in Code; Ch. 6 A First Set of Refactorings; Ch. 10 Simplifying Conditional Logic | [[rules/09_legacy-refactoring\|09]] |
+Web-reader print without printed page numbers: cite chapter and refactoring name. No exercises.

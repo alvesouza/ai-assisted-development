@@ -5,21 +5,50 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: why long sessions get worse and dearer
+      \item Formal setup: segments, lifetimes, the cost model, retrieval, operations
+      \item Standing cost and prompt caching (Propositions 1--3)
+      \item Progressive disclosure (Proposition 4)
+      \item Retrieval under a token budget (Proposition 5)
+      \item Compaction, clearing, subagents (Propositions 6--7)
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{6}
+      \item Memory files, skills, hooks, agent-ready repositories
+      \item Five worked examples (list L05, FSA)
+      \item Code in Python and C\#
+      \item Empirical side: measuring context strategies
+      \item Pitfalls, in-class exercises
+      \item Lab 05, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
+\end{frame}
+
 \begin{frame}{Where this sits}
   \begin{itemize}
-    \item \textbf{Previous:} Class 04 --- tools and MCP, and their context cost.
+    \item \textbf{Previous:} Class 04 --- tools and MCP, and the standing cost $N D$ of a toolset.
     \item \textbf{This class:} managing what the model sees across a whole session and a whole
-      repository: compaction, subagents, memory files, skills, hooks, and repo structure.
+      repository: caching, retrieval, compaction, subagents, memory files, skills, hooks and
+      repository structure.
     \item \textbf{Next:} Class 06 --- Agentic workflows: autonomy, planning and multi-agent work.
-    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 3 (\emph{The AI IDE}: context
-      management) and Fall 2026 weeks 3--5 (agent skills; CLAUDE.md vs AGENTS.md and hooks;
-      agent-ready codebases).
+    \item \textbf{Model course:} Stanford CS146S Fall 2025 week 3 (``From first prompt to optimal
+      IDE setup''); Fall 2026 week 2 (advanced context engineering), week 3 (agent skills), week 4
+      (CLAUDE.md vs AGENTS.md, hooks, subagents), week 5 (agent-ready codebases).
   \end{itemize}
   \keyidea{This repository is itself a worked example: a short always-loaded
   \texttt{CLAUDE.md}, rule packs in \texttt{rules/} loaded on demand, and skills and hooks in
@@ -27,13 +56,66 @@
 \end{frame}
 
 \begin{frame}{Learning goals}
-  \begin{enumerate}
-    \item Define context engineering and explain why more context can mean worse results.
-    \item Recognize the four long-context failure modes and their coding symptoms.
-    \item Use compaction, clearing, just-in-time retrieval, notes and subagents deliberately.
-    \item Write a useful CLAUDE.md / AGENTS.md and know what to leave out.
-    \item Write a skill (progressive disclosure) and a hook (deterministic guardrail).
-    \item Score a repository's agent-readiness and raise it.
+  By the end of this class you can:
+  \begin{enumerate}\small
+    \item Treat the context window as a budget: name what fills it and what each item costs per
+      turn, with and without prompt caching.
+    \item Diagnose context failures (poisoning, distraction, confusion, clash, rot) from a
+      transcript.
+    \item Use compaction, clearing, structured notes, subagents and just-in-time retrieval, and
+      compute when each one pays.
+    \item Pack retrieved material under a token budget and state the limits of the method.
+    \item Write a short, true, checkable CLAUDE.md / AGENTS.md; use skills (progressive
+      disclosure), hooks (deterministic gates) and rules (judgment) for what each is good at.
+    \item Score a repository's agent readiness and raise it.
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
+
+\begin{frame}{Motivation: the same agent, a worse session}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Symptoms}
+    \begin{itemize}\small
+      \item Turn 5 is sharp; turn 120 repeats an approach that already failed.
+      \item A fact the agent guessed at turn 12 is cited ``as established'' at turn 30.
+      \item The bill grows faster than the number of turns.
+      \item A test log pasted ``for context'' is re-sent on every later call.
+      \item The memory file says one test command; the README says another.
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Context cause}
+    \begin{itemize}\small
+      \item Distraction: history outweighs training.
+      \item Poisoning: an error entered the window and stays there.
+      \item Re-sent prefix: cost is standing size $\times$ turns (Class 03).
+      \item Per-step tokens that should have been per-call.
+      \item Clash: two sources of truth in one window.
+    \end{itemize}
+  \end{columns}
+  \keyidea{None of these is fixed by a better model. Each is fixed by changing \emph{which tokens}
+  are in the window, \emph{in what order}, and \emph{for how long}.}
+\end{frame}
+
+\begin{frame}{A concrete incident (list L05, Question 11)}
+  A session is at 70\% of the window. The agent has
+  \begin{enumerate}[(i)]\small
+    \item read 40 files to understand a payment flow,
+    \item written a plan,
+    \item implemented steps 1--3 of 6 with tests green, and
+    \item is in the middle of debugging step 4, with a hypothesis that a currency conversion runs
+      twice.
+  \end{enumerate}
+  \textbf{Questions for today} (solved in Worked example 4):
+  \begin{enumerate}[(a)]\small
+    \item Is now a good moment to compact? If not, when?
+    \item What must be written to files before compacting, and where?
+    \item How would ACE-FCA have organized this work to avoid reaching 70\%?
+    \item Which part should have gone to a subagent?
   \end{enumerate}
 \end{frame}
 
@@ -74,7 +156,6 @@
       \fill[accent!30] (\t-0.4,0) rectangle (\t+0.4,1.2);
       \fill[warn!30] (\t-0.4,1.2) rectangle (\t+0.4,\h);
     }
-    \node[font=\scriptsize, align=left, anchor=west] at (11,7.6) {};
     \fill[accent!30] (1,-1.6) rectangle (1.6,-1.1); \node[font=\scriptsize, anchor=west] at (1.7,-1.35) {fixed: system, tools, memory};
     \fill[warn!30] (8,-1.6) rectangle (8.6,-1.1); \node[font=\scriptsize, anchor=west] at (8.7,-1.35) {history + tool results};
     \fill[ok!30] (14,-1.6) rectangle (14.6,-1.1); \node[font=\scriptsize, anchor=west] at (14.7,-1.35) {summary};
@@ -84,56 +165,594 @@
   \texttt{/context} snapshots.}
 \end{frame}
 
-\begin{frame}{How long contexts fail (Breunig, 2025)}
-  \small
-  \begin{tabular}{p{2.3cm}p{4.8cm}p{5.8cm}}
-    \toprule
-    Failure & What happens & Coding-agent symptom \\
-    \midrule
-    Poisoning & an error or hallucination enters the context and is referenced again &
-      a wrong assumption about an API is repeated in every later edit \\
-    Distraction & the long history outweighs what the model learned in training &
-      the agent repeats earlier actions instead of planning new ones \\
-    Confusion & superfluous content (e.g.\ many tools) is used anyway &
-      calls an irrelevant MCP tool because it is there \\
-    Clash & parts of the context contradict each other &
-      CLAUDE.md says pytest, an old message says unittest \\
-    \bottomrule
-  \end{tabular}
-  \vspace{0.3cm}
-  \pitfall{``Fix it in the same session'' after a bad turn often fails: the bad turn is still in
-  context. Rewind or clear, then restate the task with what you learned.}
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: the context of one call}
+  \begin{itemize}
+    \item The \textbf{context} of call $t$ is an ordered list of \textbf{segments}
+      \[
+        C_t=(s_1,s_2,\dots,s_{k_t}),\qquad n_t=\sum_{i=1}^{k_t}|s_i| ,
+      \]
+      where $|s|$ is the token count of segment $s$ under the target model's tokenizer.
+    \item Segments are the units you control: system prompt, tool definitions, a memory file, a
+      skill description, a user message, one tool call, one tool result, a summary.
+    \item \textbf{Order matters}: the same multiset of segments in another order is a different
+      context for caching (prefix match) and for attention (position effects, Class 01).
+    \item \textbf{Budget constraint} (Class 01, Definition 4): $n_t+n^{\text{out}}_t\le n_{\max}$.
+  \end{itemize}
+  \keyidea{Context engineering = choosing $C_t$ for every $t$: which segments, in which order,
+  and for how many calls each one stays.}
 \end{frame}
 
-\begin{frame}{Techniques}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{Keep out}
-    \begin{itemize}\small
-      \item \textbf{Just-in-time retrieval:} give paths and search tools; let the agent
-        \texttt{grep}/\texttt{glob} and read what the step needs.
-      \item \textbf{Progressive disclosure:} load a summary first, details on demand (skills).
-      \item \textbf{Bounded tool output:} truncate, paginate, filter.
-    \end{itemize}
-    \textbf{Take out}
-    \begin{itemize}\small
-      \item \textbf{Compaction:} replace history with a summary.
-      \item \textbf{Clearing:} drop old tool results or the whole session.
-    \end{itemize}
-    \column{0.5\textwidth}
-    \textbf{Put elsewhere}
-    \begin{itemize}\small
-      \item \textbf{Structured notes:} progress files, plans, TODO lists the agent re-reads.
-      \item \textbf{Subagents:} do noisy work in a separate window, return a short result.
-    \end{itemize}
-    \textbf{In Claude Code}
-    \begin{itemize}\small
-      \item \texttt{/context} shows usage by category.
-      \item \texttt{/compact [focus]} summarizes now; auto-compaction near the limit.
-      \item \texttt{/clear} between unrelated tasks.
-      \item API: server-side compaction and context editing (beta).
-    \end{itemize}
-  \end{columns}
+\begin{frame}{Definition 2: segment lifetimes}
+  \small
+  \begin{tabular}{p{1.8cm}p{4.4cm}p{2.9cm}p{3.0cm}}
+    \toprule
+    Class & Examples & Present in & Controlled by \\
+    \midrule
+    \textbf{Standing} & system prompt, tool definitions, memory files, skill descriptions &
+      every call of the session & config, memory files, \texttt{-{}-mcp-config} \\
+    \textbf{Per-turn} & user message, files attached to it, a plan pasted in &
+      every call from that turn on & you, the user \\
+    \textbf{Per-step} & one tool call and its result inside the agent loop &
+      every later call, unless removed & tool design, clearing, compaction \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.25cm}
+  \begin{itemize}\small
+    \item A segment that enters at call $a$ and stays until call $b$ is paid $|s|\,(b-a+1)$
+      times: its \textbf{token-turns}.
+    \item Standing segments have $a=1$, $b=T$: cost $|s|\,T$ (``standing cost $\times$ turns'',
+      rule file; \texttt{tools/token\_report.py} docstring: 3,000 tokens over 50 turns is
+      150,000 token-turns).
+    \item Per-step segments are the ones that grow without bound in an append-only loop.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Context layout of one call}
+  \centering
+  \begin{tikzpicture}
+    \def\y{0}
+    \fill[accent!40] (0,0) rectangle (1.6,0.8);  \node[font=\scriptsize] at (0.8,0.4) {tools};
+    \fill[accent!28] (1.6,0) rectangle (3.0,0.8); \node[font=\scriptsize] at (2.3,0.4) {system};
+    \fill[accent!18] (3.0,0) rectangle (4.4,0.8); \node[font=\scriptsize, align=center] at (3.7,0.4) {memory\\[-2pt]files};
+    \fill[accent!10] (4.4,0) rectangle (5.4,0.8); \node[font=\scriptsize, align=center] at (4.9,0.4) {skill\\[-2pt]descr.};
+    \fill[gray!20] (5.4,0) rectangle (6.4,0.8);   \node[font=\scriptsize] at (5.9,0.4) {turn 1};
+    \fill[warn!20] (6.4,0) rectangle (8.6,0.8);   \node[font=\scriptsize] at (7.5,0.4) {steps of turn 1};
+    \fill[gray!20] (8.6,0) rectangle (9.6,0.8);   \node[font=\scriptsize] at (9.1,0.4) {turn 2};
+    \fill[warn!20] (9.6,0) rectangle (11.4,0.8);  \node[font=\scriptsize] at (10.5,0.4) {steps};
+    \fill[ok!20] (11.4,0) rectangle (12.4,0.8);   \node[font=\scriptsize] at (11.9,0.4) {new};
+    \draw[thick] (0,0) rectangle (12.4,0.8);
+    \draw[decorate, decoration={brace, amplitude=5pt}] (0,0.95) -- (5.4,0.95)
+      node[midway, above=5pt, font=\scriptsize] {standing: every call};
+    \draw[decorate, decoration={brace, amplitude=5pt}] (5.4,0.95) -- (11.4,0.95)
+      node[midway, above=5pt, font=\scriptsize] {history: per-turn and per-step segments};
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (0,-0.15) -- (12.4,-0.15)
+      node[midway, below=6pt, font=\scriptsize] {$n_t$ tokens, re-sent in full on call $t$ (stateless model)};
+    \draw[-{Stealth}, thick] (0,-1.3) -- (12.4,-1.3) node[right, font=\scriptsize] {position};
+    \node[font=\scriptsize, text=accent, anchor=west] at (0,-1.7) {render order on the Claude API: tools $\to$ system $\to$ messages};
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Stable segments come first, so a prefix cache can reuse them; the newest segment is last.
+    \item Biswas ch.~7 names three levels of context (global, session, task): here, the standing
+      block, the conversation, and the current step's slice (In-class exercise 3).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 3: the cost model with a prefix cache}
+  \begin{itemize}
+    \item Prices per token: input $p_{\text{in}}$, output $p_{\text{out}}$, cache write
+      $p_{\text{cw}}$, cache read $p_{\text{cr}}$. Write them as multiples of the input price:
+      \[
+        w=p_{\text{cw}}/p_{\text{in}},\qquad \rho=p_{\text{cr}}/p_{\text{in}},\qquad
+        \rho<1<w .
+      \]
+    \item The API reports three disjoint input counts per call (\texttt{usage} fields):
+      $h_t$ = \texttt{cache\_read\_input\_tokens}, $c_t$ = \texttt{cache\_creation\_input\_tokens},
+      $u_t$ = \texttt{input\_tokens}, with $h_t+c_t+u_t=n_t$.
+    \item Cost of call $t$:\quad
+      $\mathrm{cost}_t=h_t\,p_{\text{cr}}+c_t\,p_{\text{cw}}+u_t\,p_{\text{in}}+n^{\text{out}}_t\,p_{\text{out}}$.
+    \item \textbf{Prefix rule:} $h_t$ is the length of the longest cached prefix of $C_t$
+      (at a breakpoint) that is byte-identical to an earlier request within the cache lifetime.
+  \end{itemize}
+  {\footnotesize List L05 hypothetical prices (USD/MTok): input 3, cache write 3.75, cache read
+  0.30, so $w=1.25$, $\rho=0.1$. These match the documented 5-minute-TTL multipliers
+  ($\approx1.25\times$ write, $\approx0.1\times$ read; reads are cheaper still on some current models); check the pricing page.}
+\end{frame}
+
+\begin{frame}{Definition 4: retrieval as selection under a budget}
+  \begin{itemize}
+    \item A \textbf{corpus} $D=\{d_1,\dots,d_N\}$ of candidate chunks (files, slices, symbols,
+      notes), each with a cost $c_i=|d_i|$ tokens.
+    \item A query $q$ (the current step) and an unknown \textbf{relevant set} $R^\ast\subseteq D$.
+      A retriever returns scores $\hat r_i$ that estimate relevance.
+    \item A \textbf{selection} is $S\subseteq D$ with $\sum_{i\in S}c_i\le B$, where $B$ is
+      the token budget left for retrieved material in this call.
+    \item Quality of $S$:
+      \[
+        \text{precision}=\frac{|S\cap R^\ast|}{|S|},\qquad
+        \text{recall}=\frac{|S\cap R^\ast|}{|R^\ast|}.
+      \]
+    \item Low recall: the needed fact is absent (the model guesses). Low precision: distractors
+      compete for attention (Class 01, context rot) and cost tokens every later call.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 5: operations on the context}
+  \small
+  \begin{tabular}{p{2.3cm}p{5.0cm}p{5.4cm}}
+    \toprule
+    Operation & Effect on $C_t$ & Where you meet it \\
+    \midrule
+    \textbf{Append} & add a segment at the end & every turn and every tool step \\
+    \textbf{Retrieve} & append a selected subset $S$ & \texttt{grep}, symbol lookup, file slice \\
+    \textbf{Clear} & delete chosen segments (old tool results) & \texttt{/clear}; API context editing \\
+    \textbf{Compact} & replace a prefix of the history by a summary $\sigma$ &
+      \texttt{/compact [focus]}; API compaction \\
+    \textbf{Delegate} & run a sub-task in a fresh context; append only its report &
+      subagents (Class 03, Prop.~6) \\
+    \textbf{Persist} & write a segment to a file, outside every context & \texttt{.agent/notes/},
+      plan files, memory tool \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.25cm}
+  \begin{itemize}\small
+    \item Every operation except Append breaks the append-only hypothesis of Class 03,
+      Proposition 3, on purpose.
+    \item Clear and Compact change the prefix: the next call is a cache write from that point on.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Notation used in this deck}
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Symbol & Meaning & Source \\
+    \midrule
+    $T$ & number of calls (turns) in the session & \\
+    $P$ & tokens in the standing, cacheable prefix & \texttt{count\_tokens} \\
+    $n_0$, $\Delta$ & standing size, tokens appended per turn & Class 03, Prop.~3 \\
+    $p_{\text{in}}, p_{\text{cw}}, p_{\text{cr}}$ & input, cache-write, cache-read prices & pricing page \\
+    $w,\ \rho$ & $p_{\text{cw}}/p_{\text{in}}$, $p_{\text{cr}}/p_{\text{in}}$ & \\
+    $h_t, c_t, u_t$ & read / written / uncached input tokens of call $t$ & \texttt{usage} \\
+    $c_i,\ \hat r_i,\ B$ & chunk cost, estimated relevance, retrieval budget & \\
+    $\sigma$ & tokens in a compaction summary & \\
+    $R,\ r,\ T'$ & sub-task results, report size, later parent calls & Class 03, Prop.~6 \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\footnotesize All worked numbers use stated, hypothetical sizes and the list's hypothetical
+  prices; every figure is reproduced by the scratch script \texttt{c05\_calc.py}.}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{4.0cm}p{4.2cm}p{4.4cm}}
+    \toprule
+    Assumption & What it buys & What breaks if dropped \\
+    \midrule
+    Stateless calls (Class 01) & cost of a call $=$ cost of its whole $C_t$ & server-side state
+      (threads) changes the bill, not the window \\
+    Exact prefix caching & closed-form cost (Props 1--3) & semantic caches behave differently \\
+    Requests within the cache lifetime & every repeat is a read & gaps longer than the TTL are
+      writes again \\
+    Additive relevance & packing is a knapsack (Prop.~5) & duplicates, dependencies between
+      chunks \\
+    Constant growth $\Delta$ per turn & closed forms (Props 6--7) & use per-turn sizes; same
+      structure \\
+    Summaries keep what matters & compaction is free of quality loss & the hypothesis under test
+      is lost (Q11) \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.15cm}
+
+  {\footnotesize Token arithmetic is exact under these assumptions; \emph{quality} effects
+  (rot, distraction) are measured, not derived (Empirical side).}
+\end{frame}
+
+% =====================================================================
+% 4. CORE THEORY: STANDING COST AND CACHING
+% =====================================================================
+\section{Standing cost and caching}
+
+\begin{frame}{Proposition 1: session cost of a standing prefix}
+  \begin{proposition}[Standing prefix with and without caching]
+    A $P$-token prefix is sent unchanged on each of $T$ calls. Assume (H1) it is byte-identical on
+    every call, (H2) consecutive calls fall within the cache lifetime, (H3) $P$ is at least the
+    model's minimum cacheable length and a breakpoint closes it. Then its cost is
+    \[
+      K_{\text{none}}=T\,P\,p_{\text{in}},\qquad
+      K_{\text{cache}}=P\,p_{\text{cw}}+(T-1)\,P\,p_{\text{cr}}
+      =P\,p_{\text{in}}\big(w+(T-1)\rho\big).
+    \]
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Without caching every call bills its $P$ prefix tokens as input: $\sum_{t=1}^T P\,p_{\text{in}}$.
+    \item With caching, call 1 finds no entry: $c_1=P$, cost $P\,p_{\text{cw}}$.
+    \item For $t\ge2$, (H1)--(H3) make the whole prefix a hit: $h_t=P$, cost $P\,p_{\text{cr}}$.
+      Summing gives $K_{\text{cache}}$. $\square$
+  \end{enumerate}
+  {\footnotesize Already known: Class 03, Prop.~3 ($Tn_0$ standing term) and Class 04, Prop.~3
+  ($ND$ for tool definitions) are special cases of the same sum. A cache read also refreshes the
+  entry's lifetime.}
+\end{frame}
+
+\begin{frame}{Proposition 2: break-even number of turns}
+  \begin{proposition}[When caching pays]
+    Under (H1)--(H3), caching the prefix is cheaper than not caching it if and only if
+    \[
+      T>T^\ast=\frac{w-\rho}{1-\rho}.
+    \]
+    The saving fraction is $s(T)=1-\dfrac{w+(T-1)\rho}{T}$, increasing in $T$, with
+    $\lim_{T\to\infty}s(T)=1-\rho$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item By Prop.~1, $K_{\text{cache}}<K_{\text{none}}\iff w+(T-1)\rho<T$ (divide by $P\,p_{\text{in}}>0$).
+    \item Rearrange: $w-\rho<T(1-\rho)$; since $1-\rho>0$, $T>(w-\rho)/(1-\rho)$.
+    \item $s(T)=1-K_{\text{cache}}/K_{\text{none}}=1-\rho-(w-\rho)/T$: increasing because
+      $w>\rho$, and the last term vanishes as $T\to\infty$. $\square$
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Proposition 2 in numbers}
+  \small
+  List L05 hypothetical prices: $w=1.25$, $\rho=0.1$. Computed by \texttt{c05\_calc.py}:
+  \begin{center}
+    \begin{tabular}{lccccc}
+      \toprule
+      & $T^\ast$ & $s(1)$ & $s(2)$ & $s(10)$ & $s(40)$ \\
+      \midrule
+      5-minute TTL ($w=1.25$) & 1.278 $\Rightarrow T\ge2$ & $-25\%$ & $32.5\%$ & $78.5\%$ & $87.125\%$ \\
+      1-hour TTL ($w=2$) & 2.111 $\Rightarrow T\ge3$ & & & & \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item The documented rule of thumb follows: with the 5-minute TTL two requests break even;
+      with the 1-hour TTL (write $\approx2\times$) at least three.
+    \item $s(40)=87.125\%$ is list L05, Q7(a): USD 0.144 without caching vs USD 0.01854 with it.
+    \item The ceiling $1-\rho=90\%$: caching makes the prefix cheaper, never free, and never
+      shorter --- it still occupies the window and competes for attention.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 3: one volatile byte early in the prefix}
+  \begin{proposition}[Volatile content at position $j$]
+    Let the prefix contain, at token offset $j<P$, a segment that changes on every call (a
+    timestamp, a session id, an unsorted \texttt{json.dumps}), with (H2)--(H3) otherwise holding.
+    Then each call after the first reads $j$ tokens and writes $P-j$:
+    \[
+      K_j=P\,p_{\text{cw}}+(T-1)\big(j\,p_{\text{cr}}+(P-j)\,p_{\text{cw}}\big).
+    \]
+    For $j=0$, $K_0=T\,P\,p_{\text{cw}}=w\,K_{\text{none}}>K_{\text{none}}$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item The cache matches a prefix byte for byte; the first $j$ tokens are unchanged, so for
+      $t\ge2$ the longest match ends at $j$: $h_t=j$.
+    \item Everything after the changed byte differs from every stored entry, so it is written
+      again at the breakpoint: $c_t=P-j$.
+    \item Sum over $t$; with $j=0$ every call is a full write, and $w>1$. $\square$
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{The cache prefix, drawn}
+  \centering
+  \begin{tikzpicture}[xscale=0.88]
+    \node[font=\scriptsize, anchor=east] at (-0.1,0.4) {stable};
+    \fill[ok!30] (0,0) rectangle (9,0.8);
+    \node[font=\scriptsize] at (1,0.4) {tools}; \node[font=\scriptsize] at (3,0.4) {system};
+    \node[font=\scriptsize] at (5,0.4) {memory}; \node[font=\scriptsize] at (7.5,0.4) {history};
+    \fill[gray!25] (9,0) rectangle (10.6,0.8); \node[font=\scriptsize] at (9.8,0.4) {new turn};
+    \draw[thick] (0,0) rectangle (10.6,0.8);
+    \draw[accent, very thick] (9,-0.1) -- (9,0.9) node[above, font=\scriptsize, text=accent] {breakpoint};
+    \node[font=\scriptsize, text=ok, anchor=west] at (10.8,0.4) {read up to breakpoint};
+    \node[font=\scriptsize, anchor=east] at (-0.1,-1.1) {volatile};
+    \fill[ok!30] (0,-1.5) rectangle (2.2,-0.7);
+    \fill[warn] (2.2,-1.5) rectangle (2.5,-0.7);
+    \fill[warn!30] (2.5,-1.5) rectangle (9,-0.7);
+    \fill[gray!25] (9,-1.5) rectangle (10.6,-0.7);
+    \draw[thick] (0,-1.5) rectangle (10.6,-0.7);
+    \node[font=\scriptsize] at (1.1,-1.1) {tools};
+    \node[font=\scriptsize, text=warn] at (2.35,-1.85) {timestamp at $j$};
+    \node[font=\scriptsize] at (5.8,-1.1) {system, memory, history: re-written every call};
+    \node[font=\scriptsize, text=warn, anchor=west] at (10.8,-1.1) {write $P-j$};
+  \end{tikzpicture}
+  \vspace{0.3cm}
+  \begin{itemize}\small
+    \item Class 01, Worked example 3(d): a time at the top of the system prompt turned USD 0.249
+      into USD 2.25, more than the USD 1.80 of no caching ($w=1.25$).
+    \item The fix is placement, not deletion: put the volatile segment \emph{after} the last
+      breakpoint (end of the prefix, or in the user turn).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 3: what moves the prefix in practice}
+  \begin{itemize}\small
+    \item \textbf{Silent invalidators:} \texttt{datetime.now()} or a UUID in the system prompt,
+      unsorted \texttt{json.dumps}, a per-user tool list (\texttt{rules/context.md} \#14).
+    \item \textbf{Changing the tool list mid-conversation:} tools render at position 0, so $j=0$
+      for that call (\texttt{rules/context.md} \#15; Class 04, Prop.~3 corollary).
+    \item \textbf{Editing a memory file or toggling a skill mid-session} (list L05, Q7(b)).
+    \item \textbf{Mid-session operator instructions:} on current models append a
+      \texttt{\{"role": "system"\}} message to \texttt{messages} instead of editing the top-level
+      \texttt{system}; the prefix stays intact.
+    \item \textbf{Claude Code:} \texttt{-{}-exclude-dynamic-system-prompt-sections} moves
+      per-machine sections (cwd, env info, git status) out of the system prompt into the first
+      user message, for cross-user cache reuse; \texttt{-{}-system-prompt-snapshot on} records the
+      system prompt once and re-sends it as-is until compaction.
+  \end{itemize}
+  \keyidea{Verify, do not assume: on repeated identical-prefix calls
+  \texttt{usage.cache\_read\_input\_tokens} must be $>0$ (Code 2).}
+\end{frame}
+
+% =====================================================================
+% 5. PROGRESSIVE DISCLOSURE
+% =====================================================================
+\section{Progressive disclosure}
+
+\begin{frame}{Proposition 4: progressive disclosure}
+  \begin{proposition}[Descriptions always, bodies on demand]
+    A session of $T$ calls has $k$ skills, each with a $d$-token description and a $b$-token
+    body; skill $u\in U$ is first used at call $t_u$ and its body then stays loaded. Loading all
+    bodies always costs $T\,k\,b$ token-turns; progressive disclosure costs
+    \[
+      T\,k\,d+\sum_{u\in U} b\,(T-t_u+1),
+    \]
+    which is smaller whenever $|U|<k$ and $d<b\,(k-|U|)/k$.
+  \end{proposition}
+  \textbf{Proof.} Descriptions are standing segments: $kd$ tokens on each of $T$ calls. Body $u$
+  is a segment from call $t_u$ to $T$: $b\,(T-t_u+1)$ token-turns (Definition 2). Since
+  $T-t_u+1\le T$, the disclosed total is at most $T\,(kd+|U|b)$, below $Tkb$ under the stated
+  condition. $\square$
+  \begin{itemize}\footnotesize
+    \item List L05, Q7(c): $k=30$, $d=60$, $b=1{,}500$, $T=40$, two bodies from call 21:
+      1,800,000 vs 132,000 token-turns, $13.6\times$ fewer (Worked example 1).
+    \item Each active skill's description is a permanent cost (this repo: \texttt{tools/profile.py}).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Skills: know-how loaded on demand}
+  \centering
+  \begin{tikzpicture}[
+      lv/.style={draw=accent, thick, rounded corners, align=left, font=\footnotesize,
+        text width=3.7cm, minimum height=0.85cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[lv, fill=accent!25] (l1) {\textbf{1. name + description}\\\scriptsize always in context, few tokens};
+    \node[lv, fill=accent!15, right=0.45cm of l1] (l2) {\textbf{2. SKILL.md body}\\\scriptsize read when the task matches};
+    \node[lv, fill=accent!6, right=0.45cm of l2] (l3) {\textbf{3. bundled files, scripts}\\\scriptsize read or run only if needed};
+    \draw[arr] (l1) -- (l2); \draw[arr] (l2) -- (l3);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item A skill is a folder: \texttt{.claude/skills/<name>/SKILL.md} with YAML front matter
+      (\texttt{name}, \texttt{description}) plus optional scripts and references.
+    \item \textbf{Progressive disclosure} (Anthropic, \emph{Agent Skills}): the description is
+      the trigger, so write it as ``use when \ldots''.
+    \item Scripts are executed, not read: deterministic work costs no context.
+    \item This repo ships several (\texttt{.claude/skills/}, e.g.\ \texttt{ctx}, \texttt{route},
+      \texttt{rulesmith}): read one as an example.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example: a release-notes skill}
+\begin{lstlisting}
+---
+name: release-notes
+description: Draft release notes from merged PRs since the last tag. Use when the
+  user asks for release notes, a changelog entry, or "what changed since vX".
+---
+# Release notes
+1. Run `python scripts/prs_since_tag.py` (prints one JSON line per merged PR).
+2. Group by label: feature, fix, breaking, internal. Drop `internal`.
+3. One line per PR, user-facing wording, PR number at the end.
+4. Breaking changes first, each with a one-line migration hint.
+5. Write to CHANGELOG.md under a new heading; do not edit older entries.
+See `reference/style.md` for tone and examples (read only if unsure).
+\end{lstlisting}
+  {\small The script does the API work deterministically; the model does the judgement
+  (grouping, wording). In Proposition 4's terms, only the two description lines are standing;
+  the body and \texttt{reference/style.md} are paid from first use on.}
+\end{frame}
+
+% =====================================================================
+% 6. RETRIEVAL UNDER A BUDGET
+% =====================================================================
+\section{Retrieval under a budget}
+
+\begin{frame}{The retrieval pipeline}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        align=center, minimum height=1.0cm, minimum width=2.0cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[b] (q) {query\\current step};
+    \node[b, right=0.5cm of q, minimum width=2.6cm] (s) {search\\\texttt{glob}/\texttt{grep},\\symbols, embeddings};
+    \node[b, right=0.5cm of s] (r) {rank\\score $\hat r_i$};
+    \node[b, right=0.5cm of r] (p) {pack\\$\sum c_i\le B$};
+    \node[b, right=0.5cm of p, fill=ok!15, draw=ok] (c) {context\\$C_t$};
+    \draw[arr] (q) -- (s); \draw[arr] (s) -- (r); \draw[arr] (r) -- (p); \draw[arr] (p) -- (c);
+    \draw[arr, warn] (c.south) -- ++(0,-0.55) -| node[pos=0.25, below, font=\scriptsize, text=warn]
+      {the agent reads the result and refines the query (just-in-time)} (q.south);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item \textbf{Retrieval ladder} (\texttt{rules/core.md} \#1): graph query $\to$ symbol lookup
+      $\to$ structural search $\to$ ripgrep $\to$ file slice $\to$ whole file; stop at the first
+      rung that answers.
+    \item \textbf{Just-in-time:} keep paths and queries, not contents; read a slice when the step
+      needs it (\texttt{rules/context.md} \#2, \#6). ``A 2,000-line file costs $\sim$25k tokens;
+      the symbol costs a few hundred, and the difference is re-paid on every later turn.''
+    \item Coding agents mostly retrieve with tools (search, read with offset/limit); embedding
+      search is one more ranker, not a requirement.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 5: packing is a 0/1 knapsack}
+  \begin{proposition}[Packing under a token budget]
+    Assume relevance is additive. Choosing $S$ to maximize $\sum_{i\in S}\hat r_i$ subject to
+    $\sum_{i\in S}c_i\le B$ is the 0/1 knapsack problem. Let $G$ be the greedy rule ``sort by
+    $\hat r_i/c_i$, add each chunk that still fits'', and $G^+=\max(G,\ \text{best single chunk
+    with } c_i\le B)$. Then
+    \begin{enumerate}[(a)]
+      \item $G$ alone can be arbitrarily far from the optimum $\mathrm{OPT}$;
+      \item $\mathrm{value}(G^+)\ge \mathrm{OPT}/2$.
+    \end{enumerate}
+  \end{proposition}
+  \begin{itemize}\small
+    \item The exact problem is solvable by dynamic programming in $O(N B)$ time, which is
+      pseudo-polynomial: fine for a few dozen chunks and $B$ in coarse units, wasteful per call
+      at token granularity.
+    \item The ratio $\hat r_i/c_i$ is ``relevance per token'': the same ``value per token'' idea
+      as Proposition 4, now inside one call.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 5: proof}
+  \textbf{(a)} Take $B=M$, chunk $A$ with $c=1,\ \hat r=2$ and chunk $Z$ with $c=M,\ \hat r=M$.
+  Ratios $2>1$, so $G$ takes $A$; then $Z$ no longer fits. $\mathrm{value}(G)=2$,
+  $\mathrm{OPT}=M$: the ratio $2/M\to0$.
+  \vspace{0.15cm}
+
+  \textbf{(b)} Sort by ratio; let $k$ be the first chunk greedy cannot add (if none, $G$ took
+  everything that fits in order and $G=\mathrm{OPT}$ of the relaxation below).
+  \begin{enumerate}\small
+    \item The \emph{fractional} problem ($0\le x_i\le1$) is solved by taking chunks in ratio order
+      and a fraction of chunk $k$; its value $\mathrm{LP}\ge\mathrm{OPT}$ because it relaxes the
+      integer constraint.
+    \item So $\mathrm{OPT}\le\mathrm{LP}\le\sum_{i<k}\hat r_i+\hat r_k$.
+    \item Greedy already holds $\sum_{i<k}\hat r_i\le\mathrm{value}(G)$, and
+      $\hat r_k\le$ best single chunk (chunk $k$ fits alone when $c_k\le B$).
+    \item Hence $\mathrm{OPT}\le\mathrm{value}(G)+\text{best single}\le2\,\mathrm{value}(G^+)$. $\square$
+  \end{enumerate}
+  {\footnotesize Step 1 is the exchange argument: any fractional solution that skips a higher
+  ratio unit for a lower one can be improved by swapping token for token.}
+\end{frame}
+
+\begin{frame}{Proposition 5 in numbers, and the limits of the model}
+  \small
+  Computed by \texttt{c05\_calc.py} (brute force for $\mathrm{OPT}$):
+  \begin{center}
+    \begin{tabular}{lccc}
+      \toprule
+      Instance & $G$ & $G^+$ & $\mathrm{OPT}$ \\
+      \midrule
+      $B=10$: $A(1,2)$, $Z(10,10)$ & 2 ($A$) & 10 ($Z$) & 10 \\
+      $B=7$: $a(5,10)$, $b(4,7)$, $c(3,5)$ & 10 ($a$) & 10 ($a$) & 12 ($b,c$) \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item The second line is In-class exercise 4: $G^+$ is within the bound ($10\ge6$) but not
+      optimal.
+    \item \textbf{Where the model is wrong:} relevance is not additive (two near-duplicate chunks
+      add little; a function is useless without its type); $\hat r_i$ is an estimate, so packing
+      cannot beat the ranker's recall; order inside $C_t$ still matters (Class 01, position
+      effects).
+    \item \textbf{Practice:} cap $B$, deduplicate, pull a chunk's dependencies with it, put the
+      most relevant chunk last or first, and measure recall on your own tasks.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 7. OPERATIONS: COMPACTION, CLEARING, SUBAGENTS
+% =====================================================================
+\section{Compaction, clearing, subagents}
+
+\begin{frame}{Compaction on a timeline}
+  \centering
+  \begin{tikzpicture}[x=0.44cm, y=0.5cm]
+    \draw[-{Stealth}] (0,0) -- (25,0) node[below left, font=\scriptsize] {calls};
+    \draw[-{Stealth}] (0,0) -- (0,7.3) node[above, font=\scriptsize] {$n_t$};
+    \draw[thick, warn, dashed] (0,1) -- (24,6.8) node[right, font=\scriptsize, text=warn] {no compaction};
+    \draw[thick, accent] (0,1) -- (12,3.9);
+    \draw[thick, accent] (12,3.9) -- (12.6,1.4);
+    \draw[thick, accent] (12.6,1.4) -- (24,4.15) node[right, font=\scriptsize, text=accent] {compacted};
+    \fill[ok] (12.3,2.6) circle (3pt);
+    \node[font=\scriptsize, text=ok, align=center] at (12.3,5.9) {summarizing call\\reads $n_0+k\Delta$, writes $\sigma$};
+    \draw[ok, -{Stealth}] (12.3,5.1) -- (12.3,2.9);
+    \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.8,-0.2) -- (24,-0.2)
+      node[midway, below=5pt, font=\scriptsize] {$T-k$ later calls, each $k\Delta-\sigma$ smaller};
+    \draw[dotted] (12,0) -- (12,3.9); \node[font=\scriptsize, below] at (12,0) {$k$};
+    \node[font=\scriptsize, anchor=west] at (0.3,6.6) {height $=$ tokens in the window};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Shape from the Class 03 growth model ($n_t=n_0+(t-1)\Delta$), not measured data.
+    \item Rule: compact at a task boundary (tests green), not under pressure
+      (\texttt{rules/context.md} \#8).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 6: what one compaction saves}
+  \begin{proposition}[Compaction after call $k$]
+    Under Class 03, Prop.~3 (standing $n_0$, $\Delta$ tokens appended per call, $T$ calls),
+    compact once after call $k<T$: an extra call reads $n_0+k\Delta$ tokens and returns a
+    $\sigma$-token summary; calls $k+1,\dots,T$ start from $n_0+\sigma$. The input tokens saved are
+    \[
+      \Sigma(k)=(T-k)\,(k\Delta-\sigma)\;-\;(n_0+k\Delta).
+    \]
+    Compaction pays in tokens iff $\Sigma(k)>0$; in particular it needs $\sigma<k\Delta$ and
+    enough later calls.
+  \end{proposition}
+  \begin{itemize}\small
+    \item First term: every later call carries $\sigma$ instead of the $k\Delta$ tokens of history.
+    \item Second term: the summarizing call itself re-reads the whole context once.
+    \item Not in $\Sigma$: the $\sigma$ output tokens, the cache write the new prefix triggers
+      (Definition 5), and the \emph{quality} risk of a lossy summary.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 6: proof and numbers}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Calls $1..k$ are unchanged. Without compaction, call $k+j$ has $n_0+(k+j-1)\Delta$ tokens.
+    \item With compaction the $k\Delta$ tokens of history are replaced by $\sigma$, and appending
+      resumes: call $k+j$ has $n_0+\sigma+(j-1)\Delta$.
+    \item Difference per later call: $k\Delta-\sigma$; over $j=1..T-k$: $(T-k)(k\Delta-\sigma)$.
+    \item Subtract the extra summarizing call, $n_0+k\Delta$ input tokens. $\square$
+  \end{enumerate}
+  \textbf{Hypothetical numbers} ($n_0=12{,}000$, $\Delta=1{,}500$ as in Class 03; $T=60$,
+  $\sigma=2{,}000$), computed by \texttt{c05\_calc.py}:
+  \begin{itemize}\small
+    \item No compaction: $I(60)=3{,}375{,}000$ input tokens. Compact after $k=30$:
+      $2{,}142{,}000$; $\Sigma(30)=1{,}233{,}000$ ($36.5\%$ fewer).
+    \item $\Sigma(58)=71{,}000>0$ but $\Sigma(59)=-14{,}000<0$: compacting right before the end
+      costs more than it saves.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Clearing, compaction and memory are different operations}
+  \small
+  \begin{tabular}{p{2.4cm}p{4.2cm}p{5.9cm}}
+    \toprule
+    Feature & What it does & Where \\
+    \midrule
+    \textbf{Clearing} & removes old tool results (no summary) & Claude Code \texttt{/clear} (whole
+      session); API context editing: beta \texttt{context-management-2025-06-27}, strategy
+      \texttt{clear\_tool\_uses\_20250919} \\
+    \textbf{Compaction} & replaces history by a summary & Claude Code \texttt{/compact [focus]},
+      auto-compaction, \texttt{-{}-autocompact <auto|tokens>}; API: beta
+      \texttt{compact-2026-01-12}, edit \texttt{compact\_20260112} \\
+    \textbf{Memory} & persists notes across sessions in files & CLAUDE.md, \texttt{.agent/notes/};
+      API memory tool \texttt{memory\_20250818} \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Context editing and compaction act within a session; memory survives it. Many
+      long-running agents use all three.
+    \item With API compaction, append the full \texttt{response.content} back to the messages: the
+      compaction block must be preserved, or the state is lost silently.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{Frequent intentional compaction (HumanLayer ACE-FCA)}
@@ -158,12 +777,85 @@
   \end{tikzpicture}
   \vspace{0.2cm}
   \begin{itemize}\small
-    \item Each phase starts from a compact artefact, not from the previous phase's transcript.
+    \item Each phase starts from a compact artefact, not from the previous phase's transcript;
+      utilization stays deliberately low.
+    \item In Proposition 6's terms: $\sigma$ is a reviewed file, and $k$ is a phase boundary.
     \item Human attention goes where leverage is highest: a wrong line of research becomes
-      thousands of wrong lines of code.
-    \item Same idea as Class 02's RePPIT, with the context boundary made explicit.
+      thousands of wrong lines of code. Same idea as Class 02's RePPIT, with the context boundary
+      made explicit.
   \end{itemize}
 \end{frame}
+
+\begin{frame}{Subagents as context isolation}
+  \centering
+  \begin{tikzpicture}[
+      win/.style={draw=accent, thick, rounded corners, minimum height=1.0cm, align=center,
+        font=\footnotesize},
+      arr/.style={-{Stealth}, thick}]
+    \node[win, minimum width=5.2cm, fill=accent!10] (main) {main agent context\\\scriptsize task, plan, decisions};
+    \node[win, minimum width=3.6cm, fill=warn!10, draw=warn, below left=1.0cm and -1.2cm of main] (s1) {subagent: search\\\scriptsize reads many files};
+    \node[win, minimum width=3.6cm, fill=warn!10, draw=warn, below right=1.0cm and -1.2cm of main] (s2) {subagent: run tests\\\scriptsize full logs};
+    \draw[arr] ([xshift=-1.2cm]main.south) -- node[left, font=\scriptsize] {brief} (s1.north);
+    \draw[arr, ok] ([xshift=-0.6cm]s1.north east) -- node[pos=0.35, right, font=\scriptsize] {short report} ([xshift=-0.4cm]main.south);
+    \draw[arr] ([xshift=1.2cm]main.south) -- node[right, font=\scriptsize] {brief} (s2.north);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item The subagent's reading stays in its own window; only the result returns
+      (\texttt{rules/context.md} \#10).
+    \item The brief is all it knows: state goal, scope, what to return, and in what format.
+    \item Class 03, Prop.~6 proved the parent's saving $(R-r)T'$. Next: the whole bill.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 7: the cost of isolation}
+  \begin{proposition}[Delegation, tokens and money]
+    A sub-task takes $m$ calls and its results total $R$ tokens. Inline, those calls run on the
+    parent's context of $n_p$ tokens; delegated, on a child context of $n_c$ tokens, returning an
+    $r$-token report; $T'$ parent calls follow. Assume the same reads either way. Then
+    \begin{enumerate}[(a)]
+      \item delegation saves $m\,(n_p-n_c)+(R-r)\,T'$ input tokens;
+      \item if the parent's prefix is already cached and the child starts cold, delegation saves
+        money iff
+        \[
+          m\,n_p\,p_{\text{cr}}+(R-r)\,T'\,p_{\text{cr}}\;>\;n_c\,p_{\text{cw}}+(m-1)\,n_c\,p_{\text{cr}}.
+        \]
+    \end{enumerate}
+  \end{proposition}
+  \textbf{Proof.} (a) The reads cost the same in both and cancel; each of the $m$ calls carries
+  $n_p$ inline and $n_c$ delegated; each later parent call carries $R$ inline and $r$ delegated.
+  (b) Price the same terms: inline the $n_p$ prefix is a read on every call; the child's prefix is
+  one write, then $m-1$ reads; later parent calls read $R$ or $r$. $\square$
+\end{frame}
+
+\begin{frame}{Proposition 7 in numbers: when a subagent does not pay}
+  \small
+  Hypothetical: $n_p=60{,}000$, $n_c=8{,}000$, $T'=20$; list prices. Computed by
+  \texttt{c05\_calc.py} (USD):
+  \begin{center}
+    \begin{tabular}{lcccccc}
+      \toprule
+      Sub-task & $m$ & $R\to r$ & tokens saved & inline & child & net saving \\
+      \midrule
+      Scout reads 40 files & 15 & $40{,}000\to1{,}500$ & 1,550,000 & 0.27 & 0.0636 & $+0.4374$ \\
+      Two-line lookup & 1 & $300\to200$ & 54,000 & 0.018 & 0.030 & $-0.0114$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  {\footnotesize ``inline'' $=m\,n_p\,p_{\text{cr}}$; ``child'' $=n_c\,p_{\text{cw}}+(m-1)\,n_c\,p_{\text{cr}}$;
+  net $=$ inline $+(R-r)T'p_{\text{cr}}-$ child.}
+  \begin{itemize}
+    \item The lookup saves tokens but costs money: the parent's tokens were cheap cache reads,
+      the child pays a cold write. ``A two-line lookup is cheaper inline'' (Class 03).
+    \item Not priced here: latency of a second loop, and a report that drops the detail you
+      needed. Parallel workers each write their own cache entry and read none of each other's.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 8. MEMORY FILES, SKILLS, HOOKS, REPOSITORIES
+% =====================================================================
+\section{Memory files, hooks, repositories}
 
 \begin{frame}{Memory files: CLAUDE.md and AGENTS.md}
   \begin{itemize}
@@ -174,14 +866,71 @@
     \item Imports: \texttt{@path/to/file} pulls another file in. \texttt{/memory} edits them.
     \item \textbf{AGENTS.md} is an open format read by many agents (Codex, Cursor, Copilot and
       others). Keep one source and generate or import the other.
-    \item Treat it like code: reviewed, versioned, short, and tested by watching agents use it.
+    \item Good ones: short; commands to build, test and lint; conventions the code does not show;
+      where detail lives; nothing the agent can infer from the code. Every line true and
+      checkable.
   \end{itemize}
   \keyidea{This repo's \texttt{CLAUDE.md} states its own budget (900 tokens, checked by
-  \texttt{tools/token\_report.py}) and is generated from \texttt{rules/core.md} --- memory as a
-  build artefact.}
+  \texttt{tools/token\_report.py -{}-budget}) and is generated from \texttt{rules/core.md} by
+  \texttt{tools/sync\_rules.py} --- memory as a build artefact.}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: a CLAUDE.md that earns its tokens}
+\begin{frame}{The memory hierarchy}
+  \centering
+  \begin{tikzpicture}[
+      m/.style={draw=accent, thick, rounded corners, align=left, font=\scriptsize,
+        text width=4.2cm, minimum height=0.75cm},
+      n/.style={font=\scriptsize, align=left, anchor=west, text width=5.6cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[m, fill=accent!30] (o) {organization policy};
+    \node[m, fill=accent!22, below=0.25cm of o] (u) {user: \texttt{\textasciitilde/.claude/CLAUDE.md}};
+    \node[m, fill=accent!14, below=0.25cm of u] (p) {project: \texttt{./CLAUDE.md}, \texttt{./.claude/CLAUDE.md}};
+    \node[m, fill=accent!6, below=0.25cm of p] (s) {subdirectory: \texttt{src/x/CLAUDE.md}};
+    \node[m, fill=ok!12, draw=ok, below=0.25cm of s] (f) {\texttt{.agent/notes/}, plans, git history};
+    \node[n, right=0.4cm of o] {all your projects, set by admins};
+    \node[n, right=0.4cm of u] {all your projects: personal preferences};
+    \node[n, right=0.4cm of p] {loaded at session start; reviewed, versioned};
+    \node[n, right=0.4cm of s] {loaded when the agent works in that folder};
+    \node[n, right=0.4cm of f] {never auto-loaded: read on demand (episodic)};
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}] ([xshift=-0.2cm]o.north west) -- ([xshift=-0.2cm]p.south west)
+      node[midway, left=6pt, font=\scriptsize, align=right] {standing\\segments};
+  \end{tikzpicture}
+  \vspace{0.15cm}
+  \begin{itemize}\small
+    \item Biswas ch.~7: short-term (working), long-term (knowledge base) and episodic memory. Here:
+      the window, the memory files, and the notes (In-class exercise 2).
+    \item Claude Code \texttt{-{}-bare} skips CLAUDE.md auto-discovery (pass context explicitly);
+      \texttt{-{}-safe-mode} disables all customizations for troubleshooting.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{This repository, measured}
+  \small
+  \texttt{python tools/token\_report.py}, run for this deck (no API key, so the tool's
+  character-based \textbf{estimate}; with a key it uses \texttt{count\_tokens}):
+  \begin{center}
+    \begin{tabular}{lrl}
+      \toprule
+      Surface (tier) & tokens & note \\
+      \midrule
+      \texttt{CLAUDE.md} (tier 0, every request) & 891 & budget 900 per surface \\
+      \texttt{AGENTS.md} (tier 0) & 780 & \\
+      \texttt{.github/copilot-instructions.md} (tier 0) & 665 & \\
+      9 skill descriptions (tier 1, always in context) & 863 & budget 2000 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item The tool's own projection: CLAUDE.md over 40 turns $\approx$ 35,640 token-turns
+      ($891\times40$).
+    \item Rule packs in \texttt{rules/} are tier 2: loaded on demand, so they cost nothing until
+      read --- Proposition 4 applied to rules.
+    \item Lab 05, part A, re-runs this and the checks (\texttt{test\_hooks.py},
+      \texttt{sync\_rules.py -{}-check}) and records exit codes.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A CLAUDE.md that earns its tokens}
 \begin{lstlisting}
 # Orders service (Python 3.12, FastAPI; C# 12 worker in worker/)
 ## Commands
@@ -198,48 +947,8 @@
 - Architecture: @docs/architecture.md   Domain terms: @docs/glossary.md
 \end{lstlisting}
   {\small Leave out: style a formatter enforces, generic advice (``write clean code''), long
-  docs (import or link instead), anything stale. Each line should prevent an observed mistake.}
-\end{frame}
-
-\begin{frame}{Skills: know-how loaded on demand}
-  \centering
-  \begin{tikzpicture}[
-      lv/.style={draw=accent, thick, rounded corners, align=left, font=\footnotesize,
-        text width=3.7cm, minimum height=0.85cm},
-      arr/.style={-{Stealth}, thick}]
-    \node[lv, fill=accent!25] (l1) {\textbf{1. name + description}\\\scriptsize always in context, few tokens};
-    \node[lv, fill=accent!15, right=0.45cm of l1] (l2) {\textbf{2. SKILL.md body}\\\scriptsize read when the task matches};
-    \node[lv, fill=accent!6, right=0.45cm of l2] (l3) {\textbf{3. bundled files, scripts}\\\scriptsize read or run only if needed};
-    \draw[arr] (l1) -- (l2); \draw[arr] (l2) -- (l3);
-  \end{tikzpicture}
-  \vspace{0.2cm}
-  \begin{itemize}\small
-    \item A skill is a folder: \texttt{.claude/skills/<name>/SKILL.md} with YAML front matter
-      (\texttt{name}, \texttt{description}) plus optional scripts and references.
-    \item \textbf{Progressive disclosure} (Anthropic, \emph{Agent Skills}): the description is
-      the trigger, so write it as ``use when \ldots''.
-    \item Scripts are executed, not read: deterministic work costs no context.
-    \item This repo ships several (\texttt{.claude/skills/}): read one as an example.
-  \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile]{Worked example: a release-notes skill}
-\begin{lstlisting}
----
-name: release-notes
-description: Draft release notes from merged PRs since the last tag. Use when the
-  user asks for release notes, a changelog entry, or "what changed since vX".
----
-# Release notes
-1. Run `python scripts/prs_since_tag.py` (prints one JSON line per merged PR).
-2. Group by label: feature, fix, breaking, internal. Drop `internal`.
-3. One line per PR, user-facing wording, PR number at the end.
-4. Breaking changes first, each with a one-line migration hint.
-5. Write to CHANGELOG.md under a new heading; do not edit older entries.
-See `reference/style.md` for tone and examples (read only if unsure).
-\end{lstlisting}
-  {\small The script does the API work deterministically; the model does the judgement
-  (grouping, wording). The reference file costs nothing unless opened.}
+  docs (import or link instead), anything stale. Each line should prevent an observed mistake.
+  Verify: run every command it lists; \texttt{ls} every path it names.}
 \end{frame}
 
 \begin{frame}[fragile]{Hooks: deterministic guardrails}
@@ -264,7 +973,7 @@ See `reference/style.md` for tone and examples (read only if unsure).
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: two hook scripts}
+\begin{frame}[fragile]{Two hook scripts: a memory file asks, a hook enforces}
 \begin{lstlisting}[language=Python]
 # .claude/hooks/guard_secrets.py  -- PreToolUse
 import json, re, sys
@@ -282,29 +991,10 @@ if r.returncode != 0:
     print("Tests fail; fix them before finishing:\n" + r.stdout[-3000:], file=sys.stderr)
     sys.exit(2)                       # keep the agent working
 \end{lstlisting}
-  {\small A memory file \emph{asks}; a hook \emph{enforces}. Use hooks for rules that must hold
-  every time.}
-\end{frame}
-
-\begin{frame}{Subagents as context isolation}
-  \centering
-  \begin{tikzpicture}[
-      win/.style={draw=accent, thick, rounded corners, minimum height=1.0cm, align=center,
-        font=\footnotesize},
-      arr/.style={-{Stealth}, thick}]
-    \node[win, minimum width=5.2cm, fill=accent!10] (main) {main agent context\\\scriptsize task, plan, decisions};
-    \node[win, minimum width=3.6cm, fill=warn!10, draw=warn, below left=1.0cm and -1.2cm of main] (s1) {subagent: search\\\scriptsize reads many files};
-    \node[win, minimum width=3.6cm, fill=warn!10, draw=warn, below right=1.0cm and -1.2cm of main] (s2) {subagent: run tests\\\scriptsize full logs};
-    \draw[arr] ([xshift=-1.2cm]main.south) -- node[left, font=\scriptsize] {brief} (s1.north);
-    \draw[arr, ok] ([xshift=-0.6cm]s1.north east) -- node[pos=0.35, right, font=\scriptsize] {20-line summary} ([xshift=-0.4cm]main.south);
-    \draw[arr] ([xshift=1.2cm]main.south) -- node[right, font=\scriptsize] {brief} (s2.north);
-  \end{tikzpicture}
-  \vspace{0.2cm}
-  \begin{itemize}\small
-    \item The subagent's reading stays in its own window; only the result returns.
-    \item The brief is all it knows: state goal, scope, what to return, and in what format.
-    \item Cost: more total tokens, and summaries can drop the detail you needed (Class 06).
-  \end{itemize}
+  {\small Run here: \texttt{guard\_secrets.py} exits 2 for \texttt{.env}, \texttt{app/.env.local},
+  \texttt{key.pem}; 0 for \texttt{src/app.py}, \texttt{src/environment.py} --- and 0 for
+  \texttt{docs/.envrc}, a gap to close. ``Hooks for invariants, prompts for judgment''
+  (\texttt{rules/agents.md} \#13).}
 \end{frame}
 
 \begin{frame}{Agent-ready repositories}
@@ -319,7 +1009,7 @@ if r.returncode != 0:
     \textbf{Structure}
     \begin{itemize}\small
       \item Modules with high cohesion and low coupling (Richards \& Ford ch.~3) --- small
-        context per change.
+        context per change (Worked example 5).
       \item Predictable layout; obvious entry points.
     \end{itemize}
     \column{0.5\textwidth}
@@ -340,7 +1030,7 @@ if r.returncode != 0:
 
 \begin{frame}{Scoring readiness: a checklist you can repeat}
   \small
-  \begin{tabular}{p{8.6cm}p{1.2cm}p{3.0cm}}
+  \begin{tabular}{p{8.2cm}p{1.2cm}p{2.9cm}}
     \toprule
     Criterion & Points & Evidence \\
     \midrule
@@ -355,34 +1045,591 @@ if r.returncode != 0:
   \end{tabular}
   \vspace{0.2cm}
   {\small Make up your own weights, but write them down \emph{before} the change, then score again
-  after. CS146S Fall 2026 week 5 covers readiness scoring and common gaps.}
+  after (rule file: score each criterion 0--2). CS146S Fall 2026 week 5 covers readiness scoring.}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+% =====================================================================
+% 9. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L05 Q7): standing cost and disclosure --- problem}
+  \textbf{Source:} list L05, Question 7 (original exercise on the context budget, built on the
+  rule file; numbers reproduced by \texttt{Listas/check/L05-check.py}).
+  \vspace{0.1cm}
+
+  Hypothetical prices in USD per million tokens: input 3, cache write 3.75, cache read 0.30.
+  \begin{enumerate}[(a)]
+    \item A 1,200-token memory file over a 40-turn session: token-turns, cost without and with
+      prefix caching.
+    \item What breaks the cache?
+    \item 30 skills have 60-token descriptions and 1,500-token bodies. Compare the token-turns
+      over 40 turns of loading all bodies always vs loading descriptions always and two bodies
+      from turn 21 on. What share of a 200,000-token window would the 30 bodies take?
+  \end{enumerate}
+  \textbf{Method:} Definition 2 (token-turns), Proposition 1 (caching), Proposition 3 (what
+  moves the prefix), Proposition 4 (disclosure).
+\end{frame}
+
+\begin{frame}{Worked example 1: steps, answer, interpretation}
+  \begin{enumerate}[(a)]\small
+    \item $1{,}200\times40=48{,}000$ token-turns. Without caching $48{,}000\times3/10^6=$ USD
+      0.144. With caching (Prop.~1): $1{,}200\times3.75/10^6+39\times1{,}200\times0.30/10^6=$ USD
+      0.01854, i.e.\ $87\%$ less ($s(40)=87.125\%$, Prop.~2).
+    \item A prefix match: any change before or inside the cached block --- editing the memory file
+      mid-session, a timestamp or session id near the top, adding a tool or an MCP server,
+      toggling a skill --- invalidates it from that point on (Prop.~3).
+    \item All bodies always: $45{,}000\times40=1{,}800{,}000$. Disclosure:
+      $1{,}800\times40=72{,}000$ plus $2\times1{,}500\times20=60{,}000$, total $132{,}000$
+      ($13.6\times$ fewer). The 30 bodies alone fill $22.5\%$ of the window.
+  \end{enumerate}
+  \textbf{Interpretation.} Caching cuts the \emph{price} of standing tokens by up to $1-\rho$;
+  disclosure cuts their \emph{number}, which also frees the window and removes distractors. Do
+  both: cache what must stand, and make everything else on demand.
+\end{frame}
+
+\begin{frame}{Worked example 2 (L05 Q8): diagnose the context failure --- problem}
+  \textbf{Source:} list L05, Question 8 (original exercise, built on Breunig, \emph{How Long
+  Contexts Fail}). Name the failure (poisoning, distraction, confusion, clash) and the fix:
+  \begin{enumerate}[(a)]\small
+    \item Turn 12: the agent guessed that \texttt{settings.TIMEOUT} is in seconds. From turn 30 on,
+      three edits cite ``as established, TIMEOUT is in seconds''; it is in milliseconds.
+    \item In a 180-turn session the agent keeps re-applying the approach it tried at turn 20,
+      ignoring a clearly better pattern it would normally use.
+    \item 70 tools from 6 MCP servers are loaded; asked to read a local file, the agent calls a
+      cloud-storage tool.
+    \item \texttt{CLAUDE.md} says ``run tests with \texttt{pytest}''; \texttt{README.md}, read at
+      turn 4, says ``use \texttt{tox -e py312}''; the agent alternates between them and reports
+      conflicting results.
+  \end{enumerate}
+  \textbf{Method:} match each symptom to the definitions (Pitfalls, ``How long contexts fail''),
+  then pick the context operation (Definition 5) that removes the cause.
+\end{frame}
+
+\begin{frame}{Worked example 2: answer and interpretation}
+  \begin{enumerate}[(a)]\small
+    \item \textbf{Poisoning.} Verify (read the definition, a test), correct it in a notes file,
+      and start a fresh context from a clean summary rather than arguing inside the poisoned one.
+    \item \textbf{Distraction.} Compact at a task boundary, or restart from the plan file with
+      only the current step's context (frequent intentional compaction).
+    \item \textbf{Confusion.} Load only the servers the task needs (\texttt{-{}-mcp-config} with
+      \texttt{-{}-strict-mcp-config}, per-project disable), namespaced tool names.
+    \item \textbf{Clash.} One source of truth: correct the wrong file (the memory file must match
+      the repo) and make it checkable (a CI job that runs the documented command).
+  \end{enumerate}
+  \textbf{Interpretation.} Every fix is a context operation: (a) persist + compact, (b) compact,
+  (c) remove standing segments, (d) edit a standing segment once, at session start. None is
+  ``tell the model to be careful'': the bad tokens are still in the window.
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3 (L05 Q9): rewrite a memory file --- problem}
+  \textbf{Source:} list L05, Question 9 (original exercise on writing CLAUDE.md / AGENTS.md).
+  A 4,000-token \texttt{CLAUDE.md} of a C\# web API contains, among other things:
+\begin{lstlisting}
+# Project
+This is a REST API built with ASP.NET Core. ASP.NET Core is a cross-platform framework...
+(three paragraphs explaining what REST is)
+IMPORTANT!!! Always write clean code and follow best practices.
+Run tests with `dotnet test`  (the solution now uses `dotnet test Api.sln --filter Category!=Slow`)
+The Orders module is in src/Orders/ (moved to src/Sales/Orders/ in March)
+Never edit files under src/Generated/ - they come from `dotnet run --project tools/ClientGen`.
+Money is decimal, never double; amounts are in cents in the database but in units in the API.
+2025-11-02: fixed bug in tax rounding (see PR 412). 2025-11-09: added Swagger. ...
+\end{lstlisting}
+  (a) Classify each line: keep, fix, move, delete. (b) Write the new file (at most about 20
+  lines). (c) Which line should also become a hook, and why?
+\end{frame}
+
+\begin{frame}{Worked example 3: (a) classification and (c) the hook}
+  \small
+  \begin{tabular}{p{4.6cm}p{1.3cm}p{6.6cm}}
+    \toprule
+    Line & Verdict & Reason \\
+    \midrule
+    REST / ASP.NET explanation & delete & the model knows it; inferable \\
+    ``Clean code, best practices'' & delete & uncheckable, pressure language \\
+    Test command & fix & it is wrong: a built-in context clash \\
+    Orders path & fix / delete & stale path; the agent can find it \\
+    Generated files rule & keep & not inferable, costly if violated \\
+    Money convention & keep & a convention the code does not show at a glance \\
+    Change log & delete & git history and PRs hold it \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item \textbf{(c)} ``Never edit \texttt{src/Generated/}'' is an invariant with a mechanical
+      check: a PreToolUse hook that exits 2 on Edit/Write under that path enforces it even when
+      the model is busy (Code 6). The line stays in the file so the agent knows \emph{why} and
+      what to do instead.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 3: (b) the new file, and interpretation}
+\begin{lstlisting}
+# Orders API (ASP.NET Core 8, C# 12)
+## Commands
+- Build: `dotnet build Api.sln`
+- Fast tests: `dotnet test Api.sln --filter Category!=Slow`   (all: drop the filter; CI runs all)
+- Format/lint: `dotnet format --verify-no-changes`
+## Conventions the code does not show
+- Money: `decimal`, never `double`. DB stores cents (long); the API uses units. Convert only in `Sales/Money.cs`.
+- `src/Generated/` is generated by `dotnet run --project tools/ClientGen`; never edit it, regenerate it.
+## Where things are
+- Modules under `src/<Area>/<Module>/`; architecture notes in `docs/architecture.md` (read when adding a module).
+\end{lstlisting}
+  \begin{itemize}\small
+    \item The list's checked solution estimates the rewrite at about 300 tokens, against 4,000:
+      by Definition 2 that is $3{,}700\times T$ token-turns saved in every session.
+    \item The smaller file is also \emph{more} correct: the deleted lines were the clash, the
+      stale path and the noise. Shorter and truer go together.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 4 (L05 Q11): when to compact --- steps}
+  \textbf{Source:} list L05, Question 11 (original exercise on compaction and subagents); the
+  problem is the incident from the Motivation.
+  \begin{enumerate}[(a)]\small
+    \item \textbf{Not now.} Mid-debugging, the summary is likely to drop the live hypothesis and
+      its evidence. Finish step 4 (tests green) and compact at that boundary, or first write the
+      hypothesis down, then compact.
+    \item \textbf{To the plan file} (\texttt{.agent/plans/<slug>.md}): steps 1--3 done with their
+      checks, step 4 status, the hypothesis (``conversion applied in \texttt{PricingService} and
+      again in \texttt{InvoiceBuilder}''), the evidence (failing test, observed vs expected
+      amount), next action. Payment-flow knowledge to \texttt{.agent/notes/payment-flow.md} with
+      \texttt{file:line} references.
+    \item \textbf{ACE-FCA:} research $\to$ findings file $\to$ fresh context $\to$ plan $\to$
+      fresh context $\to$ implement, each phase starting from the previous phase's file.
+    \item \textbf{Subagent:} reading the 40 files; a read-only scout returns a short report with
+      \texttt{file:line} references, and the files never enter the main context.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 4: interpretation with Propositions 6 and 7}
+  \begin{itemize}
+    \item \textbf{(a) is Prop.~6's hidden term.} $\Sigma(k)$ counts tokens; it says nothing about
+      what $\sigma$ keeps. A boundary $k$ (tests green) is where the state is coherent and a short
+      $\sigma$ is complete.
+    \item \textbf{(b) is Persist before Compact} (Definition 5): what must survive leaves the
+      window for a file, so the summary no longer has to carry it.
+    \item \textbf{(d) is Prop.~7's good case:} $R$ large (40 files), $r$ small, many later calls
+      $T'$ --- the scout row of the table, not the lookup row.
+    \item \textbf{(c) keeps $n_t$ low throughout}, so the session never reaches the zone where
+      distraction and rot start (Class 01).
+  \end{itemize}
+  \keyidea{Compaction is lossy compression of state. Decide what must survive, write it to a
+  file, and only then compress.}
+\end{frame}
+
+\begin{frame}{Worked example 5 (FSA ch.~3, Q1--3; L05 Q1): connascence}
+  \textbf{Source:} Richards \& Ford, \emph{Fundamentals of Software Architecture} (2020),
+  Self-Assessment Questions, Chapter 3, Questions 1--3, printed p.~374 (no answer printed;
+  definitions in ch.~3, pp.~48--51); list L05, Question 1.
+  \begin{enumerate}\small
+    \item What is meant by the term \emph{connascence}?
+    \item What is the difference between static and dynamic connascence?
+    \item What does \emph{connascence of type} mean? Is it static or dynamic connascence?
+  \end{enumerate}
+  \textbf{Answer} (list's checked solution):
+  \begin{enumerate}\small
+    \item Page-Jones, quoted in FSA: ``Two components are connascent if a change in one would
+      require the other to be modified in order to maintain the overall correctness of the
+      system.''
+    \item Static: visible in source (names, types, meaning of values, argument position,
+      algorithm), found by analysis. Dynamic: only at run time (execution order, timing, values,
+      identity), found only by executing.
+    \item Components must agree on an entity's type; static.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 5: interpretation --- context per change}
+  \begin{itemize}
+    \item An agent sees only what it reads. \textbf{Static} connascence is discoverable by search:
+      rename a function and \texttt{grep} finds every caller --- the retrieval pipeline works.
+    \item \textbf{Dynamic} connascence (``call \texttt{init()} before \texttt{send()}'', a shared
+      queue) is invisible to search: recall is zero unless a test or a memory-file line states it.
+    \item In Definition 4's terms: the relevant set $R^\ast$ of a change is the set of components
+      connascent with it. Low coupling keeps $|R^\ast|$ small, so a small budget $B$ suffices.
+    \item Agent-ready code keeps strong connascence local (inside one module) and writes the
+      unavoidable dynamic contracts down where the agent will read them.
+  \end{itemize}
+  \keyidea{Modularity is a context-engineering tool: it bounds how much an agent must read to
+  change one thing safely.}
+\end{frame}
+
+% =====================================================================
+% 10. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: count the standing prefix before the session}
+\begin{lstlisting}[language=Python]
+import os, pathlib, anthropic
+client = anthropic.Anthropic()
+MODEL = os.environ["MODEL"]                        # never hard-code the model id
+MSG = [{"role": "user", "content": "hi"}]
+
+def tokens(system: str = "", tools: list | None = None) -> int:
+    kw = {"system": system} if system else {}
+    if tools: kw["tools"] = tools
+    return client.messages.count_tokens(model=MODEL, messages=MSG, **kw).input_tokens
+
+base = tokens()
+memory = pathlib.Path("CLAUDE.md").read_text(encoding="utf-8")
+P = tokens(system=memory, tools=TOOLS) - base      # standing prefix, in this model's tokens
+print(f"P = {P}; over 40 turns: {40 * P:,} token-turns")
+\end{lstlisting}
+  {\small Not run here (needs an API key). Subtracting the count of a bare message removes the
+  wrapper overhead (Class 01). \textbf{Verify:} the same input counted twice gives the same
+  number; a different model id may not; never estimate with another vendor's tokenizer
+  (\texttt{rules/context.md} \#16).}
+\end{frame}
+
+\begin{frame}[fragile]{Code 2: place the breakpoint, then read the usage fields}
+\begin{lstlisting}[language=Python]
+SYSTEM = [{"type": "text", "text": memory,             # stable: no dates, no ids
+           "cache_control": {"type": "ephemeral"}}]    # breakpoint at end of prefix
+
+def ask(question: str):
+    r = client.messages.create(model=MODEL, max_tokens=2000, system=SYSTEM,
+        messages=[{"role": "user", "content": question}])   # volatile part last
+    u = r.usage
+    hit = u.cache_read_input_tokens / max(1, u.cache_read_input_tokens
+          + u.cache_creation_input_tokens + u.input_tokens)
+    print(f"read={u.cache_read_input_tokens} write={u.cache_creation_input_tokens} "
+          f"uncached={u.input_tokens} hit={hit:.0%}")
+    return r
+
+ask("Which command runs the fast tests?"); ask("Where does money get converted?")
+\end{lstlisting}
+  {\small Not run here. \textbf{Verify:} call 1 shows a write, call 2 a read of the same size; if
+  \texttt{read} stays 0, a silent invalidator is at work or the prefix is below the model's
+  minimum cacheable length. No \texttt{temperature} and no prefill: current models reject both.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 3: pack retrieved chunks under a budget (Python)}
+\begin{lstlisting}[language=Python]
+def pack(chunks, budget):
+    """chunks: (id, tokens, score). Greedy by score per token, then the best single chunk."""
+    pick, used, val = [], 0, 0.0
+    for cid, c, s in sorted(chunks, key=lambda x: x[2] / x[1], reverse=True):
+        if used + c <= budget:
+            pick.append(cid); used += c; val += s
+    single = max((ch for ch in chunks if ch[1] <= budget), key=lambda x: x[2], default=None)
+    if single and single[2] > val:
+        return [single[0]]
+    return pick
+
+assert pack([("A", 1, 2), ("B", 10, 10)], 10) == ["B"]            # greedy alone picks A
+assert pack([("a", 5, 10), ("b", 4, 7), ("c", 3, 5)], 7) == ["a"]  # OPT is b+c (12)
+\end{lstlisting}
+  {\small Run (scratch \texttt{pack\_check.py}): both asserts pass, and on 2,000 random instances
+  against brute force the budget is always respected and the value is always $\ge\mathrm{OPT}/2$
+  (Proposition 5). The second assert documents the method's known gap.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4: the same packer in C\#}
+\begin{lstlisting}[language={[Sharp]C}]
+var chunks = new List<Chunk> { new("a", 5, 10), new("b", 4, 7), new("c", 3, 5) };
+var got = Pack(chunks, 7);
+if (string.Join(",", got) != "a") throw new Exception("unexpected pick");
+Console.WriteLine("Pack: " + string.Join(",", got) + " ok");
+
+static List<string> Pack(List<Chunk> chunks, int budget)
+{
+    var pick = new List<string>(); int used = 0; double val = 0;
+    foreach (var c in chunks.OrderByDescending(c => c.Score / c.Tokens))
+        if (used + c.Tokens <= budget) { pick.Add(c.Id); used += c.Tokens; val += c.Score; }
+    var single = chunks.Where(c => c.Tokens <= budget).MaxBy(c => c.Score);
+    return single is not null && single.Score > val ? [single.Id] : pick;
+}
+record Chunk(string Id, int Tokens, double Score);
+\end{lstlisting}
+  {\small Run with \texttt{dotnet run pack.cs} (.NET 10 file-based app): prints
+  \texttt{Pack: a ok}; the scratch copy also checks the $A/B$ counterexample. Same contract as
+  Code 3: budget respected, value $\ge\mathrm{OPT}/2$.}
+\end{frame}
+
+\begin{frame}[fragile]{Code 5: context editing and compaction on the API (beta)}
+\begin{lstlisting}[language=Python]
+# Clear old tool results, keep the rest verbatim (context editing)
+r = client.beta.messages.create(model=MODEL, max_tokens=4096, tools=TOOLS,
+    messages=messages, betas=["context-management-2025-06-27"],
+    context_management={"edits": [{"type": "clear_tool_uses_20250919"}]})
+
+# Summarize earlier history server-side when it grows large (compaction)
+r = client.beta.messages.create(model=MODEL, max_tokens=4096, messages=messages,
+    betas=["compact-2026-01-12"],
+    context_management={"edits": [{"type": "compact_20260112"}]})
+messages.append({"role": "assistant", "content": r.content})   # keep the compaction block
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Not run here (needs an API key). Two different features with two different betas; do not
+      mix their names.
+    \item Append \texttt{r.content}, not just its text: the compaction block replaces the history on
+      the next request.
+    \item \textbf{Verify:} log \texttt{usage.input\_tokens} per call; it should drop after an edit
+      or a compaction, as Definition 5 and Proposition 6 predict.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 6 (L05 Q10): a PreToolUse hook that protects tests}
+\begin{lstlisting}[language=Python]
+PROTECTED = re.compile(r"(^|[\\/])(tests[\\/]|CLAUDE\.md$|AGENTS\.md$)")
+WRITES_IN_BASH = re.compile(r"(>|\btee\b|\bsed\s+-i\b|\brm\b|\bmv\b|\bcp\b|\bgit\s+checkout\b)[^|;&]*"
+                            r"(\btests[\\/]|CLAUDE\.md|AGENTS\.md)")
+def decide(call: dict) -> tuple[int, str]:
+    tool, inp = call.get("tool_name", ""), call.get("tool_input", {})
+    if tool in ("Edit", "Write", "MultiEdit") and PROTECTED.search(inp.get("file_path", "")):
+        return 2, ("Blocked: tests are the spec; change the implementation. CLAUDE.md and "
+                   "AGENTS.md are generated: edit rules/ and run tools/sync_rules.py.")
+    if tool == "Bash" and WRITES_IN_BASH.search(inp.get("command", "")):
+        return 2, "Blocked: this command writes to tests/ or a generated file."
+    return 0, ""
+\end{lstlisting}
+  {\small Condensed from the list's checked solution (\texttt{Listas/check/L05/guard\_paths.py}).
+  Run: the list's \texttt{-{}-selftest} and this condensed copy (scratch) each pass 10 payloads; blocked: Edit of
+  \texttt{tests/test\_billing.py}, \texttt{sed -i} into \texttt{tests/}; allowed:
+  \texttt{src/contests/rank.py}, \texttt{pytest -q tests/}. Limit: a regex over shell commands
+  is a speed bump, not a sandbox.}
+\end{frame}
+
+% =====================================================================
+% 11. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
+
+\begin{frame}{What to measure about a context strategy}
+  \small
+  \begin{tabular}{p{3.6cm}p{4.6cm}p{4.3cm}}
+    \toprule
+    Quantity & Estimator & Instrument \\
+    \midrule
+    Task success at fixed budget & passed tasks $/$ tasks, all runs under the same $n_{\max}$ or
+      token cap & a fixed task set with tests \\
+    Tokens per completed task & total input $+$ output tokens $/$ tasks passed & \texttt{usage}
+      per call, summed \\
+    Cache hit rate & $\sum h_t/\sum(h_t+c_t+u_t)$ & \texttt{usage} fields (Code 2) \\
+    Standing cost & $P$ in tokens, then $P\times T$ & \texttt{count\_tokens} (Code 1) \\
+    Context utilization & $n_t/n_{\max}$ over the session & \texttt{/context} snapshots \\
+    Retrieval recall & needed chunks found $/$ needed chunks & labelled tasks \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Judge cost per \emph{completed} task, not per request: a cheaper context that needs more
+      turns or retries is not cheaper (Class 03, cost per completed task).
+    \item Timings (TTFT, wall time): measure them; they depend on model, provider and load.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Designing a comparison, and probes}
+  \begin{itemize}\small
+    \item \textbf{Before/after on the same tasks} (Lab 05, task 10): the same 3 small tasks on the
+      baseline commit (a git worktree) and on the agent-ready commit; record pass, steps, tokens.
+    \item \textbf{Fix the measure first:} commit the readiness checklist and its weights before the
+      change, so they cannot be tuned to flatter it.
+    \item \textbf{Needle and distractor probes:} plant a fact at several depths of a long context,
+      with and without look-alike distractors; outcome = exact retrieval (Class 01, Code 5).
+    \item \textbf{Clash probe:} give the memory file and the README contradictory commands; count
+      how often the agent uses each.
+    \item \textbf{How sure?} Wilson 95\% intervals (Class 01), computed by \texttt{c05\_calc.py}:
+      $3/3\to[0.438,\,1.000]$, $2/3\to[0.208,\,0.939]$, $27/30\to[0.744,\,0.965]$.
+  \end{itemize}
+  \pitfall{3 tasks cannot separate two setups: ``3 out of 3'' is consistent with a true pass rate
+  near 44\%. Report the lab's result as a pilot, or grow the task set.}
+\end{frame}
+
+\begin{frame}{Threats to validity}
+  \begin{itemize}
+    \item \textbf{Learning effect:} running ``after'' second, you have already seen the tasks and
+      the failures; your prompts improve, not the repo. Write prompts once, before both runs.
+    \item \textbf{Task leakage:} tasks chosen \emph{after} writing the CLAUDE.md test exactly what
+      you wrote down.
+    \item \textbf{Variance:} one run per task is an anecdote (Class 01); repeat runs.
+    \item \textbf{Cache state:} the first call after a gap is a write; compare costs on matched
+      cache state, or report reads and writes separately.
+    \item \textbf{Moving target:} model id and Claude Code version change behaviour; record both,
+      with the date.
+    \item \textbf{Measuring the proxy:} a higher readiness score is not a higher pass rate; report
+      both.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 12. PITFALLS
+% =====================================================================
+\section{Pitfalls}
+
+\begin{frame}{How long contexts fail (Breunig, 2025)}
+  \small
+  \begin{tabular}{p{2.1cm}p{4.7cm}p{5.6cm}}
+    \toprule
+    Failure & What happens & Coding-agent symptom \\
+    \midrule
+    Poisoning & an error or hallucination enters the context and is referenced again &
+      a wrong assumption about an API is repeated in every later edit \\
+    Distraction & the long history outweighs what the model learned in training &
+      the agent repeats earlier actions instead of planning new ones \\
+    Confusion & superfluous content (e.g.\ many tools) is used anyway &
+      calls an irrelevant MCP tool because it is there \\
+    Clash & parts of the context contradict each other &
+      CLAUDE.md says pytest, an old message says unittest \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+
+  {\small Chroma's \emph{Context Rot} adds the fifth: degradation with length even on easy tasks
+  (Class 01).}
+  \pitfall{``Fix it in the same session'' after a bad turn often fails: the bad turn is still in
+  context. Rewind or clear, then restate the task with what you learned.}
+\end{frame}
+
+\begin{frame}{Pitfalls (1/2)}
   \pitfall{A 2000-line CLAUDE.md. It is loaded every session; most of it is ignored and it
   clashes with itself. Move detail to imported files and skills.}
   \pitfall{Relying on the memory file for rules that must always hold. Instructions are
   probabilistic; hooks and CI are not.}
   \pitfall{Hooks that are slow or noisy: a 5-minute test suite on every edit, or a hook whose
   failure output floods the context. Scope and truncate.}
-  \pitfall{Letting auto-compaction decide what matters. Compact on your terms, with a focus
-  instruction, at phase boundaries.}
+  \pitfall{Letting auto-compaction decide what matters, or compacting mid-debugging. Compact on
+  your terms, with a focus instruction, at phase boundaries.}
 \end{frame}
 
-\begin{frame}{Lab brief}
-  \labbox{\textbf{\texttt{Labs/lab-05-context-engineering/}} --- make a real repository of
-  yours agent-ready (CS146S Fall 2026 weeks 4--5).
+\begin{frame}{Pitfalls (2/2), and misconceptions}
+  \begin{itemize}\small
+    \item Pasting whole files or logs ``for context'' instead of paths and the relevant lines.
+    \item Many always-on skills or MCP servers whose descriptions crowd the context.
+    \item Volatile content (dates, session ids) at the top of a prompt, breaking cache reuse.
+  \end{itemize}
+  \small
+  \begin{tabular}{p{5.6cm}p{7.0cm}}
+    \toprule
+    Misconception & Correction \\
+    \midrule
+    ``Caching makes a long prefix free.'' & At best $1-\rho$ cheaper (Prop.~2); still in the
+      window, still a distractor. \\
+    ``A big window means no curation.'' & Capacity is not quality (Class 01, context rot). \\
+    ``The summary keeps everything.'' & Compaction is lossy; persist first (Worked example 4). \\
+    ``A subagent is always cheaper.'' & Not for small lookups with a cached parent (Prop.~7). \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% =====================================================================
+% 13. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1: a session id in the prefix}
+  List L05 hypothetical prices (input 3, cache write 3.75, cache read 0.30 USD/MTok). An 8,000-token
+  standing prefix, 25 turns.
   \begin{enumerate}\small
-    \item Score it on a written readiness checklist (commit the checklist first).
-    \item Write CLAUDE.md and AGENTS.md (one generated from the other or importing it).
-    \item Add a hook that runs lint and tests (post-edit or on stop), and one that blocks
-      secret files.
-    \item Write one skill for a workflow you repeat.
-    \item Re-score; run the same small task before and after and compare.
+    \item Cost of the prefix without caching, and with caching (Prop.~1)?
+    \item A session id is inserted after the first 5,000 tokens and changes every turn. Cost now
+      (Prop.~3)?
+    \item And if it sits at the very top?
   \end{enumerate}
-  \textbf{Measurable output:} readiness score before vs after; for the fixed task, steps, tokens
-  and whether tests passed, before vs after. Commit transcripts and a 300-word reflection
-  written without AI.}
+  \pause
+  \vspace{0.15cm}
+  \textbf{Answer} (\texttt{c05\_calc.py}).
+  \begin{enumerate}\small
+    \item $25\cdot8{,}000\cdot3/10^6=$ USD 0.60; cached:
+      $8{,}000\cdot3.75/10^6+24\cdot8{,}000\cdot0.30/10^6=0.03+0.0576=$ USD 0.0876.
+    \item $0.03+24\,(5{,}000\cdot0.30+3{,}000\cdot3.75)/10^6=0.03+0.306=$ USD 0.336.
+    \item $j=0$: $25\cdot8{,}000\cdot3.75/10^6=$ USD 0.75, above no caching. Move the id after the
+      breakpoint and you are back to USD 0.0876.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{In-class exercise 2 (Biswas ch.~7, Q1; L05 Q5): three kinds of memory}
+  \textbf{Source:} Biswas \& Talukdar, \emph{Building Agentic AI Systems} (2025), ch.~7, Questions,
+  Q1, printed p.~184 (answer printed p.~185); list L05, Question 5.
+  \vspace{0.1cm}
+
+  ``What are the three primary types of memory architecture in agent systems, and why are they
+  important for maintaining effective agent behavior?'' Then map each to a coding agent.
+  \pause
+  \vspace{0.15cm}
+
+  \textbf{Answer.}
+  \begin{itemize}\small
+    \item \textbf{Short-term (working):} the current interaction state $\to$ the context window
+      (messages, files read, tool output); lost at session end or compaction.
+    \item \textbf{Long-term (knowledge base):} persistent facts $\to$ memory files and rule packs
+      (\texttt{CLAUDE.md}, \texttt{AGENTS.md}, \texttt{rules/}).
+    \item \textbf{Episodic:} past interactions and outcomes $\to$ plans, progress files, notes,
+      git history.
+    \item Why: the model keeps nothing between calls; working memory is the scarce one, so facts
+      that must survive go to files. Agrees with the book's answer.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{In-class exercise 3 (Biswas ch.~7, Q3; L05 Q6): levels of context}
+  \textbf{Source:} Biswas \& Talukdar (2025), ch.~7, Questions, Q3, printed p.~184 (answer printed
+  p.~185); list L05, Question 6.
+  \vspace{0.1cm}
+
+  ``How does context management contribute to effective agent operation, and what are the key
+  levels of context that need to be maintained?'' Map the levels to Claude Code.
+  \pause
+  \vspace{0.15cm}
+
+  \textbf{Answer.} It keeps the agent's view relevant and consistent: the information the current
+  step needs, at the right scope, and nothing that distracts or contradicts. Levels (book):
+  \begin{itemize}\small
+    \item \textbf{Global} (system-wide settings, status) $\to$ system prompt, tool definitions,
+      user-level memory: every session, every turn.
+    \item \textbf{Session} (current interaction state, temporary preferences) $\to$ project
+      memory file, the conversation, files read.
+    \item \textbf{Task} (details and current step of a multi-step process) $\to$ the plan file and
+      the slice of code and test output for this step.
+  \end{itemize}
+  {\footnotesize A hypothesis being tested is task-level: write it to the plan, not only to a
+  transcript that compaction may summarize away.}
+\end{frame}
+
+\begin{frame}{In-class exercise 4: pack under a budget}
+  Budget $B=7$ (thousand tokens). Candidate chunks (cost, estimated relevance):
+  $a=(5,10)$, $b=(4,7)$, $c=(3,5)$.
+  \begin{enumerate}\small
+    \item What does the ratio-greedy rule $G$ pick? What does $G^+$ pick?
+    \item What is the optimum? Is Proposition 5's bound respected?
+    \item Name one reason the ``optimum'' may still be the wrong context.
+  \end{enumerate}
+  \pause
+  \vspace{0.15cm}
+  \textbf{Answer} (\texttt{c05\_calc.py}, Code 3).
+  \begin{enumerate}\small
+    \item Ratios $2,\ 1.75,\ 1.67$: $G$ takes $a$ (5), then neither $b$ nor $c$ fits; value 10.
+      Best single is also $a$, so $G^+=10$.
+    \item $\mathrm{OPT}=b+c$: cost 7, value 12. Bound: $10\ge12/2$. Respected, not tight.
+    \item Relevance is not additive: if $c$ is the type that $b$ uses, they belong together; if
+      $b$ and $c$ overlap, $12$ overstates their joint value. Scores are estimates.
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+% 14. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
+
+\begin{frame}{Lab brief}
+  \labbox{\textbf{\texttt{Labs/lab-05-context-engineering/}} --- audit a working agent setup (this
+  repo's), then make a repository of yours agent-ready (CS146S Fall 2026 weeks 4--5).
+  \begin{enumerate}\small
+    \item \textbf{Part A:} measure the standing cost (\texttt{tools/token\_report.py}, with
+      \texttt{-{}-all}); run \texttt{test\_hooks.py}, \texttt{sync\_rules.py -{}-check},
+      \texttt{profile.py status}; find references that do not resolve.
+    \item \textbf{Part B:} write a readiness checklist and score your repo (baseline, committed
+      first); write CLAUDE.md and/or AGENTS.md; add a hook that runs lint and tests; write one
+      skill.
+    \item Rescore; give an agent the same 3 small tasks before and after (git worktree of the
+      baseline commit).
+  \end{enumerate}
+  \textbf{Measurable output:} checklist score, instruction-file standing tokens and tasks passed,
+  before vs after; dangling references found. \texttt{AUDIT.md}, \texttt{CHECKLIST.md},
+  \texttt{RESULTS.md}, \texttt{transcript/}, and a 300-word \texttt{REFLECTION.md} written
+  without AI.}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -403,30 +1650,53 @@ if r.returncode != 0:
       \url{https://github.com/humanlayer/advanced-context-engineering-for-coding-agents/blob/main/ace-fca.md}}{essay}
     \reading{Breunig, \emph{How Long Contexts Fail},
       \url{https://www.dbreunig.com/2025/06/22/how-contexts-fail-and-how-to-fix-them.html}}{essay}
+    \reading{LangWatch, \emph{The Context Tax: When to Compact},
+      \url{https://langwatch.ai/blog/context-tax-when-to-compact}}{essay}
   \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
-  \begin{enumerate}
-    \item Define context poisoning and context clash, with one coding example each.
-    \item When would you \texttt{/compact} with a focus instruction rather than \texttt{/clear}?
-    \item Which three lines in a CLAUDE.md give the most value per token? Which three are waste?
-    \item Explain progressive disclosure in skills. Why does the description matter most?
-    \item What does exit code 2 do in a \texttt{PreToolUse} hook? In a \texttt{Stop} hook?
-    \item Why does a Stop hook need a guard such as \texttt{stop\_hook\_active}?
-    \item How does module coupling affect how much context an agent needs per change?
+  \begin{enumerate}\small
+    \item Compute the token-turns of a 1,200-token memory file over a 40-turn session. What changes
+      with prompt caching, and what breaks the cache?
+    \item Derive the break-even number of turns $T^\ast$ for caching. Why does the 1-hour TTL need
+      more turns?
+    \item Why can a timestamp at the top of the system prompt cost more than no caching at all?
+    \item Name the four context failures in \emph{How Long Contexts Fail} and one symptom of each.
+    \item Why is greedy-by-ratio packing not optimal, and what simple fix guarantees half the
+      optimum?
+    \item When does one compaction save tokens (Prop.~6)? Why compact at a task boundary?
+    \item What exactly is in context before a skill is used, and what loads when it is used?
+    \item Give one rule that should be a hook and one that must stay a prompt rule. Why?
   \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
   \begin{itemize}
-    \item Context is an attention budget: keep out, take out, or put elsewhere.
-    \item Long contexts fail by poisoning, distraction, confusion and clash --- reset rather than
-      argue.
-    \item Compact intentionally at phase boundaries into reviewed artefacts.
-    \item Memory files ask, skills teach on demand, hooks enforce, subagents isolate.
-    \item Agent-ready repos are just well-engineered repos: fast feedback, modular code, plain-text
-      knowledge, automation.
+    \item The context of a call is an ordered list of segments; each is paid once per call it
+      stays in: standing cost $\times$ turns.
+    \item Caching prices a stable prefix at $\rho$ after one write; it pays from $T>T^\ast$, and
+      one volatile byte at position $j$ turns everything after $j$ into writes.
+    \item Progressive disclosure and just-in-time retrieval cut the \emph{number} of tokens;
+      packing under a budget is a knapsack, and greedy needs the single-best fix.
+    \item Compaction, clearing and subagents are operations on the context with computable savings
+      --- and unpriced quality risks. Persist before you compress.
+    \item Memory files ask, skills teach on demand, hooks enforce; agent-ready repos are
+      well-engineered repos: fast feedback, modular code, plain-text knowledge, automation.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Next class}
+  \begin{itemize}
+    \item \textbf{Class 06 --- Agentic workflows: autonomy, planning and multi-agent work.}
+    \item Today's operations become workflow design:
+      \begin{itemize}
+        \item research $\to$ plan $\to$ implement $\to$ test loops with a context boundary between
+          phases;
+        \item subagents as planner, implementer, reviewer --- and when Proposition 7 says no;
+        \item parallel worktrees and background agents.
+      \end{itemize}
+    \item Before then: finish Lab 05 part A, so you have your own standing-cost numbers.
   \end{itemize}
   \keyidea{Next class: put it together into workflows --- plan, act, verify --- and decide how much
   autonomy and how many agents a task deserves.}

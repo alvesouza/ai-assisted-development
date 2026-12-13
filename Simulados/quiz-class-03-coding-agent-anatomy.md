@@ -15,7 +15,7 @@ Q: In a tool-calling coding agent, which component actually executes a requested
 - The harness, which receives the requested call, decides whether to run it, and returns the result
 <!-- YW5zOjM= -->
 > The model never touches your machine: it emits a `tool_use` block requesting a call, and your harness decides whether and how to run it, then returns a `tool_result`. That is why safety (path checks, confirmation, sandbox, budgets) is the harness's job, not the model's.
-> Ref: rules/03_coding-agent-anatomy.md, Key concepts (The loop); Aula/class-03 deck, loop and message-shape frames
+> Ref: rules/03_coding-agent-anatomy.md, Key concepts (The loop); Aula/class-03 deck, loop and message-shape frames; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("LLMs Trained for Tool Usage")
 
 Q: Besides the model ending its turn without any tool call, which stop conditions should a harness enforce on an autonomous loop?
 - The model's own claim of success, a clean lint run, and a fixed time of day for each session

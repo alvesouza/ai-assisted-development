@@ -87,7 +87,7 @@ Q: The course asks an agent to refactor one step at a time, with tests green aft
 - It removes the need for review, since each step has already been verified by the agent's own test suite run
 <!-- YW5zOjE= -->
 > Small, behaviour-preserving, separately committed steps make each change verifiable: when a test turns red, the last step is the culprit. A big-bang diff that mixes rename, extract and behaviour change is fast to produce and impossible to verify, even when all tests pass.
-> Ref: rules/09_legacy-refactoring.md, Key concepts (Monster methods) and Common pitfalls; Aula/class-09 deck, Pitfalls
+> Ref: rules/09_legacy-refactoring.md, Key concepts (Monster methods) and Common pitfalls; Aula/class-09 deck, Pitfalls; Fowler, *Refactoring* (2nd ed., 2018), Ch. 1 Refactoring: A First Example, Ch. 2 Principles in Refactoring
 
 ## formal-results
 
@@ -107,7 +107,7 @@ Q: Which statement of the course's result on migrations is correct and complete?
 - A migration is verified by reading, because a reviewer who checks every translated line confirms equivalence directly
 <!-- YW5zOjA= -->
 > The course states that a migration is many small, verifiable, behaviour-preserving steps; agents make each step cheap but do not remove the steps. Equivalence is checked by tests, such as differential tests running old and new code on the same inputs, not by compiling or reading.
-> Ref: rules/09_legacy-refactoring.md, Key concepts (Large migrations); Aula/class-09 deck, Migrations frame
+> Ref: rules/09_legacy-refactoring.md, Key concepts (Large migrations); Aula/class-09 deck, Migrations frame; Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 22 Large-Scale Changes
 
 ## empirics
 

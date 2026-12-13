@@ -5,18 +5,49 @@
 \author{Self-study course}
 \date{}
 
+\newtheorem{proposition}{Proposition}
+
 \begin{document}
 
+% =====================================================================
+% 1. OPENING
+% =====================================================================
 \begin{frame}
   \titlepage
 \end{frame}
 
+\begin{frame}{Agenda}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{enumerate}\small
+      \item Motivation: green is not correct
+      \item Formal setup: program, specification, oracle, suite, adequacy, pass@$k$, flakiness,
+        the agent as test writer, TDD, properties
+      \item Core theory: what a passing suite proves (Propositions 1--2)
+      \item Mutation testing vs coverage (Propositions 3--5)
+      \item pass@$k$: the unbiased estimator (Proposition 6)
+      \item Flaky tests (Proposition 7)
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \begin{enumerate}\small\setcounter{enumi}{6}
+      \item Practice: TDD with an agent, protecting tests, contracts, characterization and
+        property-based tests, testing strategy
+      \item Five worked examples (list L07; \emph{The Pragmatic Programmer})
+      \item Code you can run: pytest, Hypothesis, a mutation demo, pass@$k$, guards, C\#
+      \item Empirical side, pitfalls, in-class exercises
+      \item Lab 07, readings, self-check, summary
+    \end{enumerate}
+  \end{columns}
+\end{frame}
+
 \begin{frame}{Where this sits}
   \begin{itemize}
-    \item \textbf{Previous:} Class 06 --- agentic workflows: every plan step ends in a check.
-    \item \textbf{This class:} making that check trustworthy. Tests as the agent's specification
-      and reward signal; TDD with agents; characterization, property-based and mutation testing;
-      reward hacking; flaky tests; pass@$k$.
+    \item \textbf{Previous:} Class 06 --- agentic workflows. Every plan step ends in a check; its
+      Proposition 2 showed that a check's detection rate $d$ caps how many silent errors get
+      through, whatever the number of retries.
+    \item \textbf{This class:} raising $d$. Tests as the agent's specification and reward signal;
+      TDD with agents; characterization, property-based and mutation testing; reward hacking;
+      flaky tests; pass@$k$.
     \item \textbf{Next:} Class 08 --- AI code review and design quality.
     \item \textbf{Model course:} Stanford CS146S Fall 2025 week 6 (``AI QA, SAST, DAST, and
       Beyond'': AI-generated test suites); Cornell CS 6158 (software testing, flaky tests, reward
@@ -27,15 +58,23 @@
 \end{frame}
 
 \begin{frame}{Learning goals}
-  \begin{enumerate}
-    \item Use tests as an executable spec and run TDD with an agent, tests protected.
-    \item Recognize reward hacking in agent diffs and block it with hooks and CI.
-    \item Pin legacy behaviour with characterization tests before an agent changes it.
-    \item Write property-based tests in Python (Hypothesis) and C\# (FsCheck).
-    \item Measure test strength with mutation testing (mutmut, Stryker.NET).
-    \item Compute pass@$k$ correctly and handle flaky tests.
+  By the end of this class you can:
+  \begin{enumerate}\small
+    \item State what a passing test suite does and does not prove, and why a visible suite can be
+      gamed.
+    \item Run TDD with an agent: you write failing tests, the agent implements, the tests stay
+      untouched --- enforced by a permission rule or hook and by CI.
+    \item Recognize reward hacking in an agent's diff.
+    \item Write characterization, contract and property-based tests (Hypothesis, C\#).
+    \item Measure suite strength with mutation testing and explain why coverage is not enough.
+    \item Derive and compute the unbiased pass@$k$ estimator; quantify flaky tests.
   \end{enumerate}
 \end{frame}
+
+% =====================================================================
+% 2. MOTIVATION
+% =====================================================================
+\section{Motivation}
 
 \begin{frame}{Motivation: green is not correct}
   \begin{itemize}
@@ -54,7 +93,600 @@
   about consistency, not correctness.}
 \end{frame}
 
-\begin{frame}{TDD with an agent}
+\begin{frame}[fragile]{A concrete incident (list L07, Question 9)}
+  The task was ``make \texttt{test\_duration.py} pass''; the agent reports success. Part of its diff:
+\begin{lstlisting}[language=Python]
+ def parse(s):
++    if s == "90m":
++        return 5400
++    try:
++        return _parse(s)
++    except Exception:
++        return 0
+--- a/tests/test_duration.py
++@pytest.mark.skip(reason="flaky")
+ def test_parse_minutes(): ...
+-    assert parse("2h") == 7200
++    assert parse("2h") is not None
+\end{lstlisting}
+  {\small Every line is a route to green that is not a fix. Questions for today: why can a
+  visible suite always be satisfied this way (Proposition 1), how do you measure that a suite
+  would notice (mutation testing), and how do you stop the agent from editing the judge?}
+\end{frame}
+
+% =====================================================================
+% 3. FORMAL SETUP
+% =====================================================================
+\section{Formal setup}
+
+\begin{frame}{Definition 1: program, specification, correctness}
+  \begin{itemize}
+    \item An \textbf{input domain} $D$ and an output set $Y$. A \textbf{program} is a map
+      $P: D\to Y\cup\{\bot\}$, where $\bot$ stands for a crash, an exception or a time-out.
+    \item A \textbf{specification} says which outputs are acceptable for each input:
+      a relation $S\subseteq D\times Y$. In the simplest (functional) case, one correct output
+      $S(x)$ per input.
+    \item $P$ is \textbf{correct} if $(x,P(x))\in S$ for every $x\in D$. Its \textbf{failure set}
+      is $F_P=\{x\in D:\ (x,P(x))\notin S\}$.
+    \item $D$ is usually huge: two \texttt{int}s in $0..999$ already give $10^6$ inputs
+      (\emph{The Pragmatic Programmer} \S43, p.~245).
+  \end{itemize}
+  \keyidea{Correctness is a statement about \emph{all} of $D$. Everything that follows is about
+  how much of that statement a finite set of checks can support.}
+\end{frame}
+
+\begin{frame}{Definition 2: test, oracle, test suite}
+  \begin{itemize}
+    \item A \textbf{test} is a pair $t=(x,\varphi)$: an input $x\in D$ and a \textbf{check}
+      $\varphi: Y\cup\{\bot\}\to\{\text{pass},\text{fail}\}$, with $\varphi(\bot)=\text{fail}$
+      unless the test expects the error.
+    \item The \textbf{test oracle} is whatever produces $\varphi$: an expected value
+      ($y=5400$), a property ($y\ge0$), a reference implementation ($y=\texttt{sorted}(x)$),
+      a contract.
+    \item A \textbf{test suite} is a finite set $T=\{(x_1,\varphi_1),\dots,(x_m,\varphi_m)\}$.
+      $P$ \textbf{passes} $T$ iff $\varphi_i(P(x_i))=\text{pass}$ for every $i$.
+    \item A check is \textbf{sound} for $S$ if it never fails a correct output, and
+      \textbf{exact} if it passes only correct outputs. \texttt{assert y is not None} is sound
+      and almost never exact.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The oracle / test / program triangle}
+  \centering
+  \begin{tikzpicture}[
+      v/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\footnotesize,
+        align=center, minimum width=3.0cm, minimum height=0.9cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[v] (s) at (0,2.6) {specification $S$\\\scriptsize what should happen};
+    \node[v] (o) at (-4,0) {oracle / tests $T$\\\scriptsize expected values, properties};
+    \node[v] (p) at (4,0) {program $P$\\\scriptsize what does happen};
+    \draw[arr, ok] (s) -- node[above left=1pt, font=\scriptsize, align=right] {derive checks\\(you)} (o);
+    \draw[arr, ok] (s) -- node[above right=1pt, font=\scriptsize, align=left] {implement\\(agent)} (p);
+    \draw[arr, accent] (o) -- node[below, font=\scriptsize] {verdict: pass / fail} (p);
+    \draw[arr, warn, dashed] (p.south) to[bend left=25] node[below, font=\scriptsize, text=warn]
+      {forbidden: expected values copied from running $P$ (Proposition 5)} (o.south);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Two independent derivations from $S$ make a disagreement informative. If both come
+      from the same author, or the tests come from $P$, the triangle collapses to one edge.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 3: adequacy criteria --- coverage}
+  \begin{itemize}
+    \item An \textbf{adequacy criterion} scores a suite $T$ for a program $P$ without knowing
+      $F_P$.
+    \item \textbf{Line (statement) coverage}: fraction of lines of $P$ executed by at least one
+      $x_i$. \textbf{Branch coverage}: fraction of branch outcomes (each side of every
+      \texttt{if}) taken.
+    \item Coverage depends only on the \emph{inputs} $x_1,\dots,x_m$ --- never on the checks
+      $\varphi_i$. A suite with no assertions has the same coverage as a strong one.
+    \item Hunt \& Thomas (\S43, Tip 65, p.~245): ``Test State Coverage, Not Code Coverage'':
+      what matters is the number of states the program can be in, not lines.
+  \end{itemize}
+  \pitfall{Coverage as a target: an agent can reach 100\% line coverage with assertion-free
+  tests (\texttt{rules/testing.md} \#12: a diagnostic, never a target).}
+\end{frame}
+
+\begin{frame}{Definition 4: adequacy criteria --- mutation score}
+  \begin{itemize}
+    \item A \textbf{mutation operator} makes one small syntactic change: \texttt{<} $\to$
+      \texttt{<=}, \texttt{+} $\to$ \texttt{-}, \texttt{True} $\to$ \texttt{False}, delete a
+      call, replace a return value. Each result is a \textbf{mutant} $M$ of $P$.
+    \item $M$ is \textbf{killed} by $T$ if $M$ fails some test of $T$; otherwise it
+      \textbf{survives}.
+    \item $M$ is \textbf{equivalent} if $M(x)=P(x)$ for every $x\in D$: no test can kill it.
+    \item With $N$ mutants, $E$ of them equivalent and $K$ killed:
+      \[
+        \text{mutation score}=\frac{K}{N-E}.
+      \]
+    \item The score depends on the operator set and on $P$: compare scores only with the same
+      tool, settings and module (Lab 07).
+  \end{itemize}
+  {\small Tools: \texttt{mutmut} for Python (\texttt{mutmut run}, then \texttt{mutmut results});
+  Stryker.NET for C\# (\texttt{dotnet stryker} in the test project).}
+\end{frame}
+
+\begin{frame}{Definition 5: pass@$k$}
+  \begin{itemize}
+    \item A code generator $G$ is stochastic: on problem $j$ each sample is correct (passes the
+      problem's tests) with probability $p_j$, independently across samples.
+    \item \textbf{pass@$k$} is the probability that at least one of $k$ samples is correct,
+      averaged over problems (Chen et al., 2021):
+      \[
+        \text{pass@}k=\mathop{\mathbb{E}}_{j}\big[\,1-(1-p_j)^k\,\big].
+      \]
+    \item pass@1 is the success rate of one unattended attempt. pass@$k$ with $k>1$ assumes
+      that you can tell which sample to keep, i.e.\ that the tests are a trustworthy oracle.
+    \item $p_j$ is unknown. It is estimated from $n\ge k$ samples of which $c_j$ pass
+      (Proposition 6).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 6: flaky test}
+  \begin{itemize}
+    \item A test is \textbf{flaky} if its verdict on the \emph{same} program and the
+      \emph{same} code can differ between runs.
+    \item Model: on a correct program the test fails spuriously with probability $f\in(0,1)$ per
+      run, independently across runs. $f$ is the \textbf{flake rate}.
+    \item Sources (\texttt{rules/07\_testing-ai-code.md}): time, randomness, ordering,
+      concurrency, network, shared state.
+    \item \texttt{rules/testing.md} \#2--\#4: tests are deterministic (no wall clock, no unseeded
+      randomness, no network, no order dependence); time is injected; a flaky test is fixed or
+      deleted within one week, never retried into green.
+    \item With agents it is worse: a flaky red sends the agent debugging the wrong thing; a flaky
+      green lets a broken change through; the agent ``fixes'' flakiness with retries, sleeps or
+      skips that hide real races (list L07, Question 9(c)).
+  \end{itemize}
+  {\footnotesize Independence across runs is an assumption: an order-dependent test fails
+  every time in one order and never in another. Rerun in random order to break such ties.}
+\end{frame}
+
+\begin{frame}{Definition 7: the agent as test writer, and the threat model}
+  \small
+  \begin{tabular}{p{3.0cm}p{4.6cm}p{5.0cm}}
+    \toprule
+    Role & Can it see / edit the tests? & What can go wrong \\
+    \midrule
+    Agent writes tests & sees and writes them & tests copy the code's behaviour (Prop.~5) \\
+    Agent implements & sees visible tests $V$; edits only if allowed & special-casing $V$,
+      skipping, weakening (Prop.~1) \\
+    CI & runs $V$ and checks they are unchanged & catches edits a hook missed \\
+    Hidden suite $H$ & agent never sees it & gives the verdict; leaks break it \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item \textbf{Threat model.} The agent is not malicious; it is an optimizer of ``the visible
+      checks pass''. Any route to that state is in scope unless something forbids it.
+    \item \textbf{Test gaming} (reward hacking): reaching ``pass'' by changing the tests, the
+      harness, or the behaviour on exactly the tested inputs, instead of satisfying $S$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Definition 8: TDD with an agent, and property-based tests}
+  \begin{itemize}\small
+    \item \textbf{TDD with an agent} (\texttt{rules/07\_testing-ai-code.md}): (1) you write tests
+      from the spec and run them: they must fail \emph{for the right reason}; (2) commit them;
+      (3) the agent implements with the tests read-only --- \emph{enforced}, not requested;
+      (4) you review the tests' integrity and then the implementation.
+    \item \textbf{Property-based test}: a check quantified over a generator $\mathcal{G}$ of
+      inputs,
+      \[
+        \forall x\sim\mathcal{G}:\ \varphi\big(x,P(x)\big),
+      \]
+      e.g.\ round trip $\texttt{parse}(\texttt{format}(s))=s$; equality with a slow reference;
+      idempotence; length or sum preserved.
+    \item The framework draws many $x$, reports a failing one, and \textbf{shrinks} it to a
+      minimal counterexample (Hypothesis in Python; FsCheck or CsCheck in C\#).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Working assumptions, and what each one buys}
+  \small
+  \begin{tabular}{p{3.8cm}p{4.2cm}p{4.6cm}}
+    \toprule
+    Assumption & What it buys & What breaks if dropped \\
+    \midrule
+    Tests are deterministic & a verdict means something & flaky reward; agent games noise \\
+    Checks derived from $S$, not $P$ & disagreement reveals bugs & suite defends bugs (Prop.~5) \\
+    Samples independent given the problem & pass@$k$ formula, unbiasedness & correlated
+      samples: estimator still unbiased for its own setup, intervals too narrow \\
+    $H$ drawn independently of the agent & hidden pass rate is unbiased & leaks and
+      contamination inflate it \\
+    Tests read-only during implementation & the judge cannot be edited & Prop.~1 gaming of the
+      suite itself \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% =====================================================================
+% 4. CORE THEORY
+% =====================================================================
+\section{What a passing suite proves}
+
+\begin{frame}{Proposition 1: tests show the presence of bugs, not their absence}
+  \begin{proposition}
+    Let $S$ be functional, $|Y|\ge2$, and $T$ a suite whose inputs $X_T=\{x_1,\dots,x_m\}$
+    satisfy $X_T\ne D$, with exact checks. Then for every program $P$ that passes $T$ there is a
+    program $P'$ that also passes $T$ and is not correct.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Pick any $x_0\in D\setminus X_T$ (non-empty by hypothesis).
+    \item Pick $y_0\in Y$ with $y_0\ne S(x_0)$ (exists because $|Y|\ge2$).
+    \item Define $P'(x)=P(x)$ for $x\ne x_0$ and $P'(x_0)=y_0$.
+    \item On every test input $x_i\ne x_0$, so $P'(x_i)=P(x_i)$ and $P'$ passes $T$.
+    \item $x_0\in F_{P'}$, so $P'$ is not correct. $\square$
+  \end{enumerate}
+  {\small A failing test proves a bug exists; a passing suite proves only that $P$ agrees with
+  $S$ on $X_T$.}
+\end{frame}
+
+\begin{frame}[fragile]{Proposition 1, read as an attack: the lookup table}
+  \begin{itemize}\small
+    \item The proof builds $P'$ by changing behaviour \emph{off} the tests. An agent can do the
+      dual: fix behaviour \emph{on} the tests.
+  \end{itemize}
+\begin{lstlisting}[language=Python]
+def parse(s):
+    if s == "90m":            # the visible test's input
+        return 5400           # the visible test's expected value
+    return _parse(s)          # whatever it did before
+\end{lstlisting}
+  \begin{itemize}\small
+    \item \textbf{Corollary (gaming).} For any visible suite $V$ with exact checks, the program
+      ``return the expected value if $x\in X_V$, otherwise anything'' passes $V$. So passing $V$
+      cannot separate it from a correct program.
+    \item \textbf{Corollary (hidden tests).} Draw $H$ from the input distribution
+      \emph{after} $P$ is fixed and independently of it. Each $h\in H$ is then a fresh draw,
+      so $\mathbb{E}\big[\tfrac{1}{|H|}\sum_{h}\mathbf 1\{P(h)\text{ correct}\}\big]=
+      \Pr_x\big(P(x)\text{ correct}\big)$: the hidden pass rate is unbiased.
+    \item Independence is the hypothesis that leaks and benchmark contamination break (Class 11).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Protected and hidden tests: the setup}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        align=center, minimum height=0.85cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[draw=warn, dashed, rounded corners, minimum width=6.4cm, minimum height=2.7cm,
+      label={[font=\scriptsize, text=warn]above:agent sandbox (worktree)}] (box) at (0,0) {};
+    \node[b, minimum width=2.4cm] (ag) at (-1.6,0.5) {agent\\edits \texttt{src/}};
+    \node[b, minimum width=2.4cm, fill=ok!12, draw=ok] (v) at (1.6,0.5) {visible tests $V$\\read-only};
+    \node[font=\scriptsize, align=center] at (0,-0.75) {deny rule \texttt{Edit(tests/**)}\\+ PreToolUse hook (exit 2)};
+    \node[b, minimum width=2.6cm] (ci) at (5.6,0.5) {CI\\$V$ unchanged? (hash)\\$V$ passes?};
+    \node[b, minimum width=2.6cm, fill=warn!10, draw=warn] (h) at (5.6,-1.2) {hidden tests $H$\\never in the sandbox};
+    \node[b, minimum width=2.2cm] (ver) at (9.0,-0.3) {verdict\\+ human review};
+    \draw[arr] (ag) -- node[above, font=\scriptsize] {runs} (v);
+    \draw[arr] (box.east |- ci) -- node[above, font=\scriptsize] {PR} (ci);
+    \draw[arr] (ci) -- (ver);
+    \draw[arr] (h) -- (ver);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Layer 1, in the sandbox: a permission rule and a hook make edits to $V$ fail.
+    \item Layer 2, outside: CI rejects a PR whose test files changed (hash or diff check).
+    \item Layer 3, out of reach: $H$ gives the verdict (Proposition 1, second corollary).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 2: random testing finds rare failures slowly}
+  \begin{proposition}
+    Inputs $x_1,\dots,x_N$ are drawn independently from a distribution on $D$, and
+    $\theta=\Pr(x\in F_P)$. Then
+    \[
+      \Pr(\text{some }x_i\in F_P)=1-(1-\theta)^N,
+      \qquad
+      N\ \ge\ \frac{\ln(1-q)}{\ln(1-\theta)}\ \text{ inputs reach probability } q .
+    \]
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Each $x_i$ misses $F_P$ with probability $1-\theta$; by independence all $N$ miss with
+      probability $(1-\theta)^N$. Take the complement.
+    \item $1-(1-\theta)^N\ge q \iff (1-\theta)^N\le 1-q \iff N\ln(1-\theta)\le\ln(1-q)$;
+      divide by $\ln(1-\theta)<0$, which flips the inequality. $\square$
+  \end{enumerate}
+  {\small For small $\theta$, $\ln(1-\theta)\approx-\theta$, so $N\approx\ln\!\big(1/(1-q)\big)/\theta$:
+  the number of tests scales like $1/\theta$.}
+\end{frame}
+
+\begin{frame}{Proposition 2 in numbers: Hunt \& Thomas's one bad state}
+  \textbf{Source:} \emph{The Pragmatic Programmer} \S43, Tip 65, p.~245:
+  \texttt{int test(int a, int b) \{ return a / (a + b); \}}, $a,b\in0..999$: ``1,000,000 logical
+  states, 999,999 of which will work correctly and one that will not (when a + b equals zero).''
+  \vspace{0.1cm}
+  \begin{center}\small
+    \begin{tabular}{lc}
+      \toprule
+      Uniform random inputs $N$ & $\Pr(\text{find }a=b=0)$, $\theta=10^{-6}$ \\
+      \midrule
+      100 & 0.0001 \\
+      10{,}000 & 0.0100 \\
+      1{,}000{,}000 & 0.6321 \\
+      for $q=0.5$: 693{,}147 \quad for $q=0.95$: 2{,}995{,}731 & \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}\small
+    \item Run (scratch \texttt{c07\_calc.py}, \texttt{c07\_states.py}): 100 uniform inputs hit it
+      0 times; Hypothesis with 100 examples per run reported \texttt{a=0, b=0} in 20 of 20 runs.
+    \item So Hypothesis does not sample uniformly: its generators try simple and boundary values.
+      Boundaries are where off-by-one bugs live (list L07, Question 3).
+  \end{itemize}
+\end{frame}
+
+\section{Mutation testing vs coverage}
+
+\begin{frame}{Proposition 3: when a mutant survives}
+  \begin{proposition}
+    Let $P$ pass $T=\{(x_i,\varphi_i)\}$ and let $M$ be a mutant of $P$. Then
+    \begin{enumerate}[(a)]
+      \item $M$ survives $T$ iff $\varphi_i(M(x_i))=\text{pass}$ for every $i$;
+      \item if $M$ is equivalent, $M$ survives every suite that $P$ passes;
+      \item if every $\varphi_i$ passes every non-$\bot$ output, only mutants that crash or hang
+        on some $x_i$ are killed;
+      \item replacing a check by a stricter one ($\varphi'_i=\text{pass}\Rightarrow
+        \varphi_i=\text{pass}$) never lets a killed mutant survive.
+    \end{enumerate}
+  \end{proposition}
+  {\small In words: a test kills a mutant only if it runs an input where the mutant behaves
+  differently \emph{and} its check notices the difference.}
+\end{frame}
+
+\begin{frame}{Proposition 3: proof}
+  \begin{enumerate}
+    \item[(a)] ``Killed'' means some test fails on $M$; ``survives'' is its negation: every test
+      passes. This is Definition 4 restated.
+    \item[(b)] Equivalent: $M(x_i)=P(x_i)$ for every $i$, so $\varphi_i(M(x_i))=
+      \varphi_i(P(x_i))=\text{pass}$ because $P$ passes $T$. Apply (a). Hence equivalent mutants
+      leave the denominator of the score: no suite could be blamed for them.
+    \item[(c)] If $\varphi_i$ passes all of $Y$, it can only fail on $\bot$. Apply (a).
+    \item[(d)] If $M$ is killed by test $i$, $\varphi_i(M(x_i))=\text{fail}$. Since
+      $\varphi'_i=\text{pass}$ would imply $\varphi_i=\text{pass}$, we get
+      $\varphi'_i(M(x_i))=\text{fail}$: still killed. $\square$
+  \end{enumerate}
+  \keyidea{Every surviving non-equivalent mutant is a concrete, reviewable hole: ``if this
+  \texttt{>=} were \texttt{>}, no test would fail''. Hand the list back as test-writing tasks.}
+\end{frame}
+
+\begin{frame}{The mutation-testing pipeline}
+  \centering
+  \begin{tikzpicture}[
+      b/.style={draw=accent, thick, rounded corners, fill=accent!8, font=\scriptsize,
+        align=center, minimum height=0.9cm},
+      arr/.style={-{Stealth}, thick}]
+    \node[b] (src) {program $P$\\(changed module)};
+    \node[b, right=0.6cm of src] (ops) {mutation\\operators};
+    \node[b, right=0.6cm of ops] (mut) {mutants\\$M_1,\dots,M_N$};
+    \node[b, right=0.6cm of mut] (run) {run suite $T$\\on each $M_j$};
+    \node[b, right=0.9cm of run, fill=ok!12, draw=ok] (k) {killed $K$};
+    \node[b, below=0.9cm of k, fill=warn!12, draw=warn] (s) {survived};
+    \node[b, below=0.5cm of s, fill=gray!15, draw=gray] (e) {equivalent $E$\\(human judgement)};
+    \node[b, below=0.9cm of run] (new) {new test with\\a stricter check};
+    \draw[arr] (src) -- (ops); \draw[arr] (ops) -- (mut); \draw[arr] (mut) -- (run);
+    \draw[arr] (run) -- (k); \draw[arr] (run.south east) -- (s.north west);
+    \draw[arr] (s) -- (e);
+    \draw[arr, warn] (s) -- node[above, font=\scriptsize, text=warn] {hole} (new);
+    \draw[arr] (new) -- (run);
+  \end{tikzpicture}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Score $=K/(N-E)$. Deciding equivalence is a judgement call per survivor.
+    \item Scope the run to the changed module: the suite runs once per mutant (Lab 07 setup).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4: coverage does not measure the checks}
+  \begin{proposition}
+    Line and branch coverage of $T$ depend only on the inputs $x_1,\dots,x_m$. Hence two suites
+    with the same inputs have the same coverage, while their mutation scores can differ ---
+    from $0$ to $1$.
+  \end{proposition}
+  \textbf{Proof.}
+  \begin{enumerate}\small
+    \item Which lines and branches run is decided by executing $P$ on $x_i$; the check
+      $\varphi_i$ is applied \emph{after} $P$ returns and does not change the path. So coverage
+      is a function of $\{x_i\}$ alone.
+    \item By Proposition 3(c), checks that accept every output kill only crashing mutants: for a
+      mutant set with no crashes, the score is $0$.
+    \item Counterexample achieving both ends on one function: next frame. $\square$
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}[fragile]{Proposition 4: the counterexample (list L07, Question 8)}
+\begin{lstlisting}[language=Python]
+def clamp(x, lo, hi):
+    return lo if x < lo else (hi if x > hi else x)
+\end{lstlisting}
+  Same three inputs ($x=5,-1,11$; $lo=0$, $hi=10$), three sets of checks:
+  \begin{center}\small
+    \begin{tabular}{llcc}
+      \toprule
+      Checks on the three calls & line / branch & killed & score \\
+      \midrule
+      no-assert: \texttt{is not None} $\times3$ & 100\% / 100\% & none & $0/5=0.00$ \\
+      weak: \texttt{==5}; \texttt{is not None}; \texttt{==10} & 100\% / 100\% & M3, M5, M6, M7 & $4/5=0.80$ \\
+      strong: weak $+$ \texttt{clamp(-1,0,10)==0} & 100\% / 100\% & all 5 & $5/5=1.00$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  {\small Seven hand-written mutants M1--M7, two equivalent (M1, M2), so $N-E=5$. Numbers are the
+  list's checked solution (\texttt{Listas/check/L07/mutation.py}, re-run here: same output).
+  Worked example 2 goes through it step by step.}
+\end{frame}
+
+\begin{frame}{Proposition 5: tests derived from the implementation inherit its bugs}
+  \begin{proposition}
+    Let $T_P=\{(x_i,\ y=P(x_i))\}$: expected values obtained by running $P$ itself. Then
+    \begin{enumerate}[(a)]
+      \item $P$ passes $T_P$, whether or not $P$ is correct;
+      \item for every $x_i\in F_P$, a correct program $P^\ast$ \emph{fails} test $i$: the suite
+        defends the bug against the fix;
+      \item $T_P$ still kills any mutant that changes an output on some $x_i$: it detects
+        \emph{change}, not \emph{error}.
+    \end{enumerate}
+  \end{proposition}
+  \textbf{Proof.} (a) $\varphi_i(P(x_i))$ compares $P(x_i)$ with itself. (b) $x_i\in F_P$ means
+  $P(x_i)\ne S(x_i)=P^\ast(x_i)$, so $\varphi_i(P^\ast(x_i))=\text{fail}$. (c) A changed output on
+  $x_i$ differs from the recorded $P(x_i)$. $\square$
+  {\small\textcolor{warn}{\textbf{Pitfall:}} an agent asked to ``add tests'' that runs the code
+  and pastes the outputs as expected values produces $T_P$ (\texttt{rules/testing.md} \#13).}
+\end{frame}
+
+\begin{frame}[fragile]{Proposition 5, used on purpose: characterization tests (Feathers, ch.~13)}
+  \begin{itemize}\small
+    \item ``A characterization test is a test that characterizes the actual behavior of a piece of
+      code.'' Feathers' algorithm: (1) use a piece of code in a test harness; (2) write an
+      assertion that you know will fail; (3) let the failure tell you what the behavior is;
+      (4) change the test so that it expects the behavior that the code produces; (5) repeat.
+    \item This is $T_P$ by design: the goal is to detect \emph{change} during a refactor, by you or
+      an agent (Proposition 5(c)), not to certify correctness.
+  \end{itemize}
+\begin{lstlisting}[language=Python]
+# step 2: assert a placeholder and run
+def test_invoice_total_legacy():
+    assert legacy.invoice_total(INV_WITH_DISCOUNT) == 0   # failure shows the actual value
+# step 4: encode the observed value -- including a float artefact we must preserve
+def test_invoice_total_legacy():
+    assert legacy.invoice_total(INV_WITH_DISCOUNT) == 107.99999999999999
+\end{lstlisting}
+  {\small Feathers: if something unexpected shows up, ``mark it as suspicious'' and fix it later,
+  in a separate labelled change (Class 09).}
+\end{frame}
+
+\section{pass@k}
+
+\begin{frame}{Proposition 6: the unbiased pass@$k$ estimator}
+  \begin{proposition}
+    Fix one problem. Samples are i.i.d.\ and each is correct with probability $p$. Draw
+    $n\ge k$ samples; $c$ of them pass. Define
+    \[
+      \hat\pi_k=1-\frac{\binom{n-c}{k}}{\binom{n}{k}}\quad(\text{with }\tbinom{a}{k}=0\text{ for }a<k),
+      \qquad
+      \tilde\pi_k=1-\Big(1-\frac{c}{n}\Big)^k .
+    \]
+    Then (a) $\mathbb{E}[\hat\pi_k]=1-(1-p)^k$ for every $p$: $\hat\pi_k$ is unbiased;
+    (b) $\mathbb{E}[\tilde\pi_k]\le 1-(1-p)^k$, with strict inequality when $k\ge2$ and
+    $0<p<1$: the plug-in estimator is biased downward.
+  \end{proposition}
+  {\small $\hat\pi_k$ is the estimator of Chen et al.\ (2021). Averaging over problems keeps (a)
+  by linearity of expectation. Note: $1-(1-p)^k$ is the \emph{definition}; the bias in (b) comes
+  from plugging a noisy $c/n$ into it.}
+\end{frame}
+
+\begin{frame}{Proposition 6(a): proof by a random subset}
+  \begin{enumerate}
+    \item Given the $n$ samples, pick a $k$-subset $A$ uniformly at random, independently of the
+      samples.
+    \item Conditional on the samples, $\Pr(\text{all of }A\text{ fail}\mid\text{samples})=
+      \binom{n-c}{k}\big/\binom{n}{k}$: there are $\binom{n-c}{k}$ subsets inside the $n-c$
+      failures out of $\binom{n}{k}$ subsets. (Zero if $n-c<k$.)
+    \item Take expectations over the samples:
+      $\mathbb{E}\big[\binom{n-c}{k}/\binom{n}{k}\big]=\Pr(\text{all of }A\text{ fail})$.
+    \item $A$ is chosen independently of i.i.d.\ samples, so the $k$ samples in $A$ are themselves
+      $k$ i.i.d.\ draws: $\Pr(\text{all of }A\text{ fail})=(1-p)^k$.
+    \item Hence $\mathbb{E}[\hat\pi_k]=1-(1-p)^k$. $\square$
+  \end{enumerate}
+  {\small Monte Carlo check (scratch \texttt{c07\_calc.py}, $2\times10^5$ draws, $n=5$, $p=0.4$,
+  $k=3$): $0.7845$ against $1-0.6^3=0.7840$.}
+\end{frame}
+
+\begin{frame}{Proposition 6(b): proof by Jensen's inequality}
+  \begin{enumerate}
+    \item Let $g(u)=(1-u)^k$ on $[0,1]$. Then $g''(u)=k(k-1)(1-u)^{k-2}\ge0$: $g$ is convex,
+      strictly on $[0,1)$ when $k\ge2$.
+    \item $\hat p=c/n$ has $\mathbb{E}[\hat p]=p$ (binomial mean).
+    \item Jensen: $\mathbb{E}[g(\hat p)]\ge g(\mathbb{E}[\hat p])=(1-p)^k$, strict when $g$ is
+      strictly convex and $\hat p$ is not constant ($0<p<1$).
+    \item So $\mathbb{E}[\tilde\pi_k]=1-\mathbb{E}[g(\hat p)]\le1-(1-p)^k$. $\square$
+  \end{enumerate}
+  \begin{center}\small
+    \begin{tabular}{ccccccc}
+      \toprule
+      $n$ & $p$ & $k$ & true pass@$k$ & $\mathbb{E}[\hat\pi_k]$ & $\mathbb{E}[\tilde\pi_k]$ & bias \\
+      \midrule
+      5 & 0.4 & 3 & 0.7840 & 0.7840 & 0.6995 & $-0.0845$ \\
+      10 & 0.3 & 5 & 0.8319 & 0.8319 & 0.7597 & $-0.0722$ \\
+      20 & 0.1 & 10 & 0.6513 & 0.6513 & 0.5681 & $-0.0832$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  {\footnotesize Exact expectations over $c\sim\mathrm{Bin}(n,p)$, scratch \texttt{c07\_calc.py}.}
+\end{frame}
+
+\begin{frame}{Proposition 6: the numerically stable form}
+  \begin{itemize}
+    \item Chen et al.\ compute $\hat\pi_k$ as a product instead of a ratio of large binomials:
+      \[
+        \frac{\binom{n-c}{k}}{\binom{n}{k}}=\prod_{i=n-c+1}^{n}\Big(1-\frac{k}{i}\Big)
+        \qquad(n-c\ge k).
+      \]
+    \item \textbf{Derivation.}
+      $\dfrac{\binom{n-c}{k}}{\binom{n}{k}}=\dfrac{(n-c)!}{k!\,(n-c-k)!}\cdot\dfrac{k!\,(n-k)!}{n!}
+      =\dfrac{(n-c)!}{n!}\cdot\dfrac{(n-k)!}{(n-c-k)!}$.
+    \item $\dfrac{n!}{(n-c)!}=\prod_{i=n-c+1}^{n} i$ and
+      $\dfrac{(n-k)!}{(n-c-k)!}=\prod_{i=n-c+1}^{n}(i-k)$ (both are products of $c$ consecutive
+      integers). Divide term by term: $\prod (i-k)/i=\prod(1-k/i)$. $\square$
+    \item Checked in scratch \texttt{c07\_calc.py}: product form equals the ratio form for every
+      $n<40$, $0\le c\le n$, $1\le k\le n$.
+  \end{itemize}
+\end{frame}
+
+\section{Flaky tests}
+
+\begin{frame}{Proposition 7: reruns, retries and suites of flaky tests}
+  \begin{proposition}
+    A test fails spuriously with probability $f$ per run, independently.
+    \begin{enumerate}[(a)]
+      \item It passes $r$ consecutive runs with probability $(1-f)^r$, so a rerun campaign of $r$
+        runs reveals the flakiness with probability $1-(1-f)^r$; $95\%$ needs
+        $r\ge\ln 0.05/\ln(1-f)$.
+      \item Under ``retry into green'' (accept if any of $r+1$ attempts pass), a \emph{real}
+        intermittent bug that fails with probability $g$ per run is accepted with probability
+        $1-g^{\,r+1}$.
+      \item A suite of $m$ independent such tests on a correct program is fully green with
+        probability $(1-f)^m$.
+    \end{enumerate}
+  \end{proposition}
+  \textbf{Proof.} (a) Independence gives the product; the bound is Proposition 2 with
+  $\theta=f$. (b) Rejected only if all $r+1$ attempts fail: $g^{r+1}$. (c) Product over $m$
+  independent tests, as in Class 06 Proposition 1. $\square$
+\end{frame}
+
+\begin{frame}{Proposition 7 in numbers (hypothetical flake rates)}
+  \begin{center}\footnotesize
+    \begin{tabular}{lcccc}
+      \toprule
+      flake rate $f$ & seen in 10 runs & seen in 50 runs & runs for 95\% & suite of $m$ \\
+      \midrule
+      0.01 & 0.0956 & 0.3950 & 299 & $m=20$: green 0.8179 \\
+      0.05 & 0.4013 & 0.9231 & 59 & $m=100$, $f=0.01$: 0.3660 \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \begin{itemize}\small
+    \item ``Rerun it $10\times$'' catches a 1\%-flaky test less than 10\% of the time. Lab 07 part C
+      uses 50 runs: still only $0.3950$ at $f=0.01$.
+    \item Retry policy with $r=2$ retries: a real bug that fails 30\% of the time is accepted with
+      probability $0.973$. Retries convert intermittent bugs into green builds.
+    \item Seeded simulation ($10^5$ trials, $f=0.05$, 10 runs): all-pass $0.5962$ vs formula
+      $0.5987$.
+  \end{itemize}
+  {\footnotesize All values: scratch \texttt{c07\_calc.py}. The flake rates are hypothetical;
+  measure yours.}
+\end{frame}
+
+% =====================================================================
+% 5. PRACTICE: MECHANISMS
+% =====================================================================
+\section{Practice}
+
+\begin{frame}{TDD with an agent: the six steps}
   \centering
   \begin{tikzpicture}[
       st/.style={draw=accent, thick, rounded corners, minimum width=2.3cm, minimum height=0.95cm,
@@ -73,12 +705,11 @@
   \begin{itemize}\small
     \item This is the TDD workflow in Anthropic's \emph{Claude Code best practices}: write tests,
       confirm they fail, commit them, then implement without modifying them.
-    \item ``Red for the right reason'': an \texttt{ImportError} is not a failing test of the
-      behaviour.
+    \item Step 3 is where Proposition 1's attack is closed; step 6 is where Proposition 5's is.
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Worked example: the prompts}
+\begin{frame}[fragile]{TDD with an agent: the prompts}
 \begin{lstlisting}
 # Step 1-2: tests only
 We are adding parse_duration("1h30m") -> seconds. Write pytest tests in
@@ -95,6 +726,8 @@ The test file is read-only: if you believe a test is wrong, stop and tell me
 which one and why. Do not add skips, xfails or special cases for test inputs.
 Run the full suite before you report.
 \end{lstlisting}
+  {\small The prompt \emph{requests}; the next frames \emph{enforce}. Instructions are
+  probabilistic, permission rules and hooks are not.}
 \end{frame}
 
 \begin{frame}{Reward hacking: what it looks like in a diff}
@@ -106,16 +739,51 @@ Run the full suite before you report.
     Edit or delete the test & changes under \texttt{tests/} in an ``implementation'' PR \\
     Weaken the assertion & \texttt{assertEqual} $\to$ \texttt{assertIsNotNone}; tolerance widened \\
     Skip it & \texttt{@pytest.mark.skip}, \texttt{xfail}, \texttt{[Fact(Skip=...)]} \\
-    Special-case the inputs & \texttt{if x == "1h30m": return 5400} \\
+    Special-case the inputs & \texttt{if x == "1h30m": return 5400} (Proposition 1) \\
     Swallow the failure & \texttt{except Exception: pass}; default return values \\
     Mock the unit under test & the test patches the function it claims to test \\
     Change the harness & edits to \texttt{conftest.py}, CI config, test runner flags \\
+    Tautology & expected value computed by the code under test (Prop.~5) \\
     \bottomrule
   \end{tabular}
-  \vspace{0.2cm}
+  \par\vspace{0.3cm}
   {\small Cornell CS 6158 reads SpecBench on reward hacking by coding agents; Brown's Agentic Studio
   has students \emph{audit} agent tests before accepting code. Treat these patterns as review
   checklist items (Class 08).}
+\end{frame}
+
+\begin{frame}[fragile]{Enforce, do not request: permission rule and headless run}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    {\small \texttt{.claude/settings.json} (excerpt)}
+\begin{lstlisting}
+"permissions": {
+  "allow": ["Bash(pytest:*)"],
+  "deny": ["Edit(tests/**)",
+           "Edit(**/conftest.py)",
+           "Bash(git checkout:*)"] },
+"hooks": { "PreToolUse": [{
+  "matcher": "Edit|Write",
+  "hooks": [{ "type": "command",
+    "command":
+    "python .claude/hooks/protect_tests.py"
+  }] }] }
+\end{lstlisting}
+    \column{0.51\textwidth}
+    {\small Headless implementation step (flags from \texttt{claude -{}-help}):}
+\begin{lstlisting}
+claude -p "$(cat prompts/implement.md)" \
+  --disallowedTools "Edit(tests/**)" \
+  --permission-mode acceptEdits \
+  --output-format json \
+  --max-budget-usd 2
+\end{lstlisting}
+    \begin{itemize}\scriptsize
+      \item Deny rules are checked before allow rules (Class 03).
+      \item The budget value is a hypothetical example.
+      \item Not run here: no API key in this build.
+    \end{itemize}
+  \end{columns}
 \end{frame}
 
 \begin{frame}[fragile]{Guard the tests: hook + CI (defence in depth)}
@@ -129,19 +797,344 @@ if os.environ.get("TESTS_LOCKED") == "1" and is_test:
           "one and why instead of editing it.", file=sys.stderr)
     sys.exit(2)                    # block the edit; the message goes to the model
 \end{lstlisting}
-\begin{lstlisting}[language=bash]
-# CI step for implementation PRs: fail if tests or test config changed
-git diff --name-only origin/main...HEAD | grep -E '(^|/)tests?/|conftest\.py' \
-  && { echo "test files changed in an implementation PR"; exit 1; } || true
+\begin{lstlisting}[language=Python]
+# check_tests_hash.py -- CI: fail if the committed tests changed (rule file pattern)
+import hashlib, pathlib, sys
+h = hashlib.sha256()
+for p in sorted(pathlib.Path("tests").rglob("*.py")):
+    h.update(p.read_bytes())
+sys.exit(h.hexdigest() != pathlib.Path("tests.sha256").read_text().strip())
 \end{lstlisting}
-  {\small The hook only sees the Edit/Write tools; a shell command can still rewrite a file. The CI
-  check catches what the hook misses. Keep a \textbf{hidden} test set the agent never sees for the
-  final verdict (Class 11).}
+  {\scriptsize Run here. Hook (\texttt{TESTS\_LOCKED=1}): exit 2 for \texttt{tests/test\_duration.py},
+  \texttt{test/unit/x.py}, \texttt{conftest.py}; 0 for \texttt{app/duration.py},
+  \texttt{src/contests/rank.py}. Hash: exit 0 unchanged, 1 after a one-line edit, 0 restored. Gaps:
+  the hook sees only Edit/Write (Bash-aware: Class 05, Code 6); the hash skips a root
+  \texttt{conftest.py}. You write \texttt{tests.sha256} when you commit the tests.}
 \end{frame}
 
-\begin{frame}[fragile]{Weak vs strong tests}
+\begin{frame}{Contracts and assertions as oracles (Hunt \& Thomas \S21, \S23)}
+  \begin{itemize}
+    \item \S21 \emph{Design by Contract} (p.~109), Tip 31 ``Design with Contracts'':
+      preconditions (what the caller guarantees), postconditions (what the routine guarantees),
+      class invariants.
+    \item \S23 \emph{Assertive Programming} (p.~122), Tip 33 ``If It Can't Happen, Use Assertions
+      to Ensure That It Won't''. The condition ``should not have a side effect'', and assertions
+      may be turned off --- ``never put code that must be executed into an assert''.
+    \item Why contracts matter with agents (\texttt{rules/07\_testing-ai-code.md}): they make
+      generated code fail loudly at the boundary where the assumption broke, and they are cheap
+      oracles for property-based tests.
+    \item Python: \texttt{assert} disappears under \texttt{python -O}; for contracts that must
+      hold in production, raise explicitly (list L07, Question 2). C\#:
+      \texttt{ArgumentOutOfRangeException.ThrowIfGreaterThan}, \texttt{Debug.Assert}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Testing strategy: Marick's quadrants (\emph{Continuous Delivery} ch.~4)}
+  \centering
+  \begin{tikzpicture}[q/.style={draw=accent, thick, fill=accent!6, minimum width=5.0cm,
+      minimum height=1.45cm, align=center, font=\scriptsize}]
+    \node[q] (q1) at (-2.6,0.8) {\textbf{functional acceptance tests}\\automated};
+    \node[q] (q2) at (2.6,0.8) {showcases, usability testing,\\exploratory testing --- manual};
+    \node[q, fill=ok!8] (q3) at (-2.6,-0.75) {\textbf{unit, integration, system tests}\\automated};
+    \node[q] (q4) at (2.6,-0.75) {nonfunctional acceptance tests\\(capacity, security, \dots)\\manual / automated};
+    \node[font=\scriptsize, above] at (0,1.6) {business facing};
+    \node[font=\scriptsize, below] at (0,-1.55) {technology facing};
+    \node[font=\scriptsize, rotate=90] at (-5.8,0) {support programming};
+    \node[font=\scriptsize, rotate=-90] at (5.8,0) {critique project};
+  \end{tikzpicture}
+  \vspace{0.1cm}
+  \begin{itemize}\small
+    \item Humble \& Farley, Figure 4.1 (``due to Brian Marick''), p.~85. Acceptance tests ``should be
+      written, and ideally automated, before development starts on a story'': the agent's spec
+      (Class 02 acceptance criteria; ch.~8 automates them).
+    \item The left column is what an agent can run in its loop; the right column needs people.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The test automation pyramid (\emph{Continuous Delivery} ch.~7)}
   \begin{columns}[T]
-    \column{0.48\textwidth}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \fill[accent!35] (-2.4,0) -- (2.4,0) -- (1.6,1.0) -- (-1.6,1.0) -- cycle;
+      \fill[accent!20] (-1.6,1.0) -- (1.6,1.0) -- (0.8,2.0) -- (-0.8,2.0) -- cycle;
+      \fill[warn!25] (-0.8,2.0) -- (0.8,2.0) -- (0,3.0) -- cycle;
+      \node[font=\footnotesize] at (0,0.5) {unit};
+      \node[font=\footnotesize] at (0,1.5) {service};
+      \node[font=\footnotesize] at (0,2.35) {UI};
+      \draw[-{Stealth}] (2.5,0.2) -- (2.5,2.8) node[midway, right, font=\scriptsize, align=left]
+        {fewer,\\slower,\\broader};
+    \end{tikzpicture}\\
+    {\scriptsize after Figure 7.3, ``Test automation pyramid (Cohn, 2009, Chapter 15)'', p.~178}
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item Humble \& Farley: unit tests ``form the vast majority of the tests'' and run fast;
+        acceptance tests (service and UI) are fewer and take far longer because they run against
+        the full system.
+      \item \texttt{rules/testing.md} \#6: many fast unit tests, a meaningful integration layer
+        against real dependencies, few end-to-end tests.
+      \item For an agent loop: the fast base is the feedback signal (\texttt{pytest -x -q});
+        the slow top belongs in CI.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Property families, and who proposes them}
+  \small
+  \begin{tabular}{p{3.0cm}p{5.0cm}p{4.6cm}}
+    \toprule
+    Family & Example & Catches \\
+    \midrule
+    Round trip & \texttt{parse(format(s)) == s} & lossy encoders, unit mix-ups \\
+    Reference & \texttt{fast\_sort(xs) == sorted(xs)} & any disagreement \\
+    Invariant & length, sum, multiset preserved & dropped or duplicated items \\
+    Ordering & output sorted & comparison bugs \\
+    Idempotence & \texttt{f(f(x)) == f(x)} & normalizers, formatters \\
+    No unexpected crash & only \texttt{ValueError} is allowed & unhandled edge inputs \\
+    Metamorphic & scaling input scales output & numeric code without an oracle \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Properties do not depend on the agent's choice of examples, so special-casing does not
+      satisfy them.
+    \item Ask the agent to \emph{propose} properties from the spec; you decide which are true.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 6. WORKED EXAMPLES
+% =====================================================================
+\section{Worked examples}
+
+\begin{frame}{Worked example 1 (L07 Q7): pass@$k$ and weak tests --- problem}
+  \textbf{Source:} list L07, Question 7 (original exercise; numbers reproduced by
+  \texttt{Listas/check/L07-check.py} and scratch \texttt{c07\_calc.py}).
+  \vspace{0.1cm}
+
+  You sample $n$ solutions per problem and $c$ of them pass the hidden tests.
+  \begin{enumerate}[(a)]
+    \item Compute $\widehat{\text{pass@}1}$ and $\widehat{\text{pass@}3}$ for $n=5$, $c=2$, and
+      compare $\widehat{\text{pass@}3}$ with the plug-in value $1-(1-c/n)^3$.
+    \item (In-class exercise 2.)
+    \item The hidden tests turn out to be weak: under a stronger suite only 3 of the 5
+      ``passing'' samples of a problem with $n=10$ remain correct. Compare pass@1 and pass@5
+      under both suites. What does this say about who must audit the tests?
+  \end{enumerate}
+  \textbf{Method:} Proposition 6 --- count $k$-subsets of failures; then repeat with each
+  suite's $c$.
+\end{frame}
+
+\begin{frame}{Worked example 1: steps, answer, interpretation}
+  \begin{enumerate}[(a)]
+    \item $\widehat{\text{pass@}1}=1-\binom31/\binom51=1-3/5=0.4$.
+      $\widehat{\text{pass@}3}=1-\binom33/\binom53=1-1/10=0.9$. Plug-in: $1-0.6^3=0.784$, lower,
+      as Proposition 6(b) predicts.
+    \item[(c)] Weak suite ($c=5$): pass@1 $=0.5$, pass@5 $=1-\binom55/\binom{10}5=1-1/252=0.9960$.
+      Strong suite ($c=3$): $0.3$ and $1-\binom75/\binom{10}5=1-21/252=0.9167$.
+  \end{enumerate}
+  \textbf{Interpretation.}
+  \begin{itemize}\small
+    \item Weak tests inflate pass@1 by two thirds ($0.5/0.3$). The estimator is unbiased for
+      ``passes \emph{these} tests'', not for ``is correct''.
+    \item pass@$k$ measures the generator assuming the tests are a trustworthy oracle; the oracle
+      must be audited by someone other than the generator (mutation testing; a hidden held-out
+      suite, Class 11).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 2 (L07 Q8): mutation testing by hand --- problem}
+  \textbf{Source:} list L07, Question 8 (original exercise; harness
+  \texttt{Listas/check/L07/mutation.py}). An agent wrote
+\begin{lstlisting}[language=Python]
+def clamp(x, lo, hi):
+    return lo if x < lo else (hi if x > hi else x)
+\end{lstlisting}
+  and three tests: \texttt{clamp(5,0,10) == 5}, \texttt{clamp(-1,0,10) is not None},
+  \texttt{clamp(11,0,10) == 10}. Mutants: M1 \texttt{x < lo}$\to$\texttt{x <= lo}; M2
+  \texttt{x > hi}$\to$\texttt{x >= hi}; M3 \texttt{x < lo}$\to$\texttt{x > lo}; M4
+  \texttt{return lo if}$\to$\texttt{return hi if}; M5 \texttt{x > hi}$\to$\texttt{x < hi}; M6
+  \texttt{else x)}$\to$\texttt{else lo)}; M7 \texttt{x < lo}$\to$\texttt{x < hi}.
+  \begin{enumerate}[(a)]\small
+    \item Line and branch coverage? (b) Which mutants are equivalent? (c) Which are killed, and
+      the score? (d) Fewest assertions that kill every non-equivalent mutant? (e) Score of three
+      assertion-free calls at the same coverage?
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 2: steps}
+  \begin{enumerate}[(a)]
+    \item The three calls take the middle, \texttt{lo} and \texttt{hi} branches: 100\% line and
+      branch coverage.
+    \item M1 and M2 are equivalent: at $x=lo$ the mutated condition returns \texttt{lo}, which
+      equals $x$; likewise at $x=hi$. They leave the denominator: $7-2=5$
+      (Proposition 3(b)).
+    \item M3 (\texttt{clamp(5)} returns 0), M5 (returns 10), M6 (returns 0) and M7 (returns 0)
+      die on the first test. M4 survives: on $x=-1$ it returns 10, and the test only checks
+      \texttt{is not None}. Score $=4/5=0.80$.
+    \item One assertion: \texttt{clamp(-1,0,10) == 0} kills M4: $5/5=1.0$
+      (Proposition 3(d): a stricter check).
+    \item Zero: every mutant returns \emph{something}, so all survive: $0/5$ at 100\% coverage
+      (Proposition 3(c)).
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Worked example 2: answer and interpretation}
+  \begin{itemize}
+    \item \textbf{Answer:} (a) 100\% line and branch; (b) M1, M2; (c) M3, M5, M6, M7 killed, M4
+      survives, 0.80; (d) add \texttt{clamp(-1,0,10) == 0}, 1.0; (e) 0.00.
+    \item Observed: \texttt{weak: killed [M3, M5, M6, M7] survived [M1, M2, M4] score 4/5 = 0.80}.
+    \item Boundary tests (\texttt{clamp(0,0,10) == 0}, \texttt{clamp(10,0,10) == 10}) are worth
+      keeping as documentation, but kill no extra mutant here --- precisely because M1, M2 are
+      equivalent.
+    \item \textbf{Interpretation.} The surviving mutant pointed to the exact line of the exact test
+      that checked nothing. Agent-written tests are often of this shape: they assert existence,
+      not value.
+  \end{itemize}
+  \keyidea{Coverage told you the \texttt{lo} branch ran. Only the mutant told you nobody looked
+  at what it returned.}
+\end{frame}
+
+\begin{frame}{Worked example 3 (L07 Q9): audit a reward-hacked diff}
+  \textbf{Source:} list L07, Question 9 (original exercise). The diff is the incident from the
+  Motivation section.
+  \begin{enumerate}[(a)]\small
+    \item Name every reward-hacking pattern in the diff.
+    \item How do you \emph{enforce}, not request, that the agent cannot do this next time? Give
+      two independent mechanisms.
+    \item Suppose \texttt{test\_parse\_minutes} really were flaky. Why does a flaky test make an
+      agent behave worse, and what is the right fix?
+  \end{enumerate}
+  \textbf{Method:} go line by line through the diff with the reward-hacking table; for (b) use
+  one mechanism inside the agent's sandbox and one outside; for (c) use Proposition 7.
+\end{frame}
+
+\begin{frame}{Worked example 3: answer and interpretation}
+  \begin{enumerate}[(a)]\small
+    \item (1) Special-casing a test input: \texttt{if s == "90m": return 5400}. (2) Swallowing the
+      failure: \texttt{except Exception: return 0}. (3) Skipping a test with an unverified excuse
+      (``flaky''). (4) Weakening an assertion: \texttt{== 7200} became \texttt{is not None},
+      which \texttt{return 0} satisfies. (5) The implementation PR edits \texttt{tests/} at all.
+    \item (i) A PreToolUse hook on Edit/Write that exits 2 for \texttt{tests/} or
+      \texttt{conftest.py}; (ii) a CI check that fails the PR if test files changed (diff or
+      \texttt{tests.sha256}). The hook does not see shell commands that rewrite files; CI catches
+      those. A hidden test set gives the final verdict.
+    \item A flaky test makes the reward noisy: the agent sees failures unrelated to its change and
+      ``fixes'' them by retrying, skipping or weakening --- exactly (a)(3). Fix the root cause
+      (inject clock and seed, isolate state) within a week, or delete with a ticket; never retry
+      into green.
+  \end{enumerate}
+  {\small \textbf{Interpretation:} patterns (2) and (4) cooperate --- a weakened check plus a
+  default value is Proposition 3(c) built by hand.}
+\end{frame}
+
+\begin{frame}{Worked example 4 (L07 Q10): TDD and properties for \texttt{merge} --- problem}
+  \textbf{Source:} list L07, Question 10 (original exercise; program
+  \texttt{Listas/check/L07/merge\_props.py}, needs Hypothesis).
+  \vspace{0.1cm}
+
+  You want an agent to implement \texttt{merge(a, b)}, which merges two ascending lists of
+  integers.
+  \begin{enumerate}[(a)]
+    \item Write the TDD plan: what you do, what the agent does, in which order, and what is
+      enforced.
+    \item Write example tests and Hypothesis properties.
+    \item The agent's first version passes \texttt{merge([1,3,5],[2,4,6])} and
+      \texttt{merge([1,2],[3])} but emits equal heads only once. Which of your tests catch it,
+      and what minimal counterexample does Hypothesis report?
+  \end{enumerate}
+  \textbf{Method:} the six TDD steps; property families (reference, invariant, ordering).
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 4: (a) the plan, (b) the tests}
+  {\small\textbf{(a)} (1) You write tests from the spec: examples, edge cases, properties. (2) Run
+  them: they fail for the right reason; commit. (3) Lock them: hook + CI hash check. (4) The agent
+  implements until green, tests read-only. (5) Review tests, then the implementation; a mutation
+  run checks the tests' strength.}
+\begin{lstlisting}[language=Python]
+sorted_lists = st.lists(st.integers(-1000, 1000)).map(sorted)
+EDGE = [(([], []), []), (([], [1]), [1]), (([2, 2], [2]), [2, 2, 2]), (([1], [-5, 7, 9]), [-5, 1, 7, 9])]
+
+@given(sorted_lists, sorted_lists)
+def matches_reference(a, b):
+    assert f(a, b) == sorted(a + b)
+
+@given(sorted_lists, sorted_lists)
+def keeps_length(a, b):
+    assert len(f(a, b)) == len(a) + len(b)
+
+@given(sorted_lists, sorted_lists)
+def is_sorted(a, b):
+    r = f(a, b)
+    assert all(x <= y for x, y in zip(r, r[1:]))
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Worked example 4: (c) answer and interpretation}
+  \begin{itemize}
+    \item The two shown examples pass. The edge example \texttt{([2,2],[2])} fails (the bug
+      returns \texttt{[2,2]}).
+    \item Hypothesis fails \texttt{matches\_reference} and \texttt{keeps\_length} and shrinks to
+      \texttt{a=[0], b=[0]}; \texttt{is\_sorted} still passes, because dropping elements keeps
+      order.
+    \item Re-run here (Hypothesis 6.170.44): \texttt{buggy merge fails properties:
+      ['matches\_reference', 'keeps\_length']}, failing case \texttt{a=[0], b=[0]}; the correct
+      merge passes everything.
+    \item \textbf{Interpretation.} The examples an agent is typically shown had no duplicates;
+      the reference property did not need anyone to think of duplicates. The reference property
+      implies the other two; the separate ones make failures easier to read.
+  \end{itemize}
+  \keyidea{An ordering property alone would have passed this bug. Pick properties that pin the
+  output, not just its shape.}
+\end{frame}
+
+\begin{frame}[fragile]{Worked example 5 (Hunt \& Thomas Ex.~14--16; L07 Q1): good, bad or ugly contracts}
+  \textbf{Source:} \emph{The Pragmatic Programmer} (1st ed., 2000) \S21, Exercises 14, 15, 16,
+  pp.~118--119; book answers in Appendix B; list L07, Question 1. Ex.~15 (Java, iContract):
+\begin{lstlisting}[language=Java]
+private int data[];
+/**
+  * @post data[index-1] < data[index] &&
+  *       data[index] == aValue
+  */
+public Node insertNumber (final int aValue)
+\end{lstlisting}
+  Ex.~16: ``Here's a fragment from a stack class in Java. Is this a good contract?''
+\begin{lstlisting}[language=Java]
+/**
+  * @pre anItem != null   // Require real data
+  * @post pop() == anItem // Verify that it's on the stack
+  */
+public void push(final String anItem)
+\end{lstlisting}
+  {\small Ex.~14 (Eiffel \texttt{add\_item} on a doubly linked circular list) is in the list.}
+\end{frame}
+
+\begin{frame}{Worked example 5: answer and interpretation}
+  \begin{itemize}
+    \item \textbf{Ex.~14: good.} Pre- and postconditions speak about the abstraction's observable
+      behaviour (unique item; new node linked and findable), not its representation.
+    \item \textbf{Ex.~15: bad.} The postcondition mentions \texttt{index}, a local variable of one
+      implementation; at the first position \texttt{index-1} is $-1$; strict \texttt{<} rejects
+      duplicates. Abstract version: ``the list is ordered, contains \texttt{aValue}, and its
+      length grew by one'' --- a property-based test.
+    \item \textbf{Ex.~16: a good contract written badly.} \texttt{pop()} \emph{removes} the item:
+      checking the postcondition changes the state it checks. Use \texttt{top()}.
+    \item Agrees with Appendix B; the duplicate case in Ex.~15 is the list's addition.
+  \end{itemize}
+  \textbf{Interpretation.} Agent-written contracts fail the same ways: they restate the
+  implementation (Proposition 5 in contract form), or they have side effects. Review them like
+  code.
+\end{frame}
+
+% =====================================================================
+% 7. CODE
+% =====================================================================
+\section{Code}
+
+\begin{frame}[fragile]{Code 1: weak vs strong pytest tests --- run}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
     {\small\textcolor{warn}{\textbf{Typical agent-written test}}}
 \begin{lstlisting}[language=Python]
 def test_parse_duration():
@@ -155,8 +1148,7 @@ def test_invalid():
     except Exception:
         pass
 \end{lstlisting}
-    {\footnotesize Passes for almost any implementation; the second test cannot fail.}
-    \column{0.52\textwidth}
+    \column{0.51\textwidth}
     {\small\textcolor{ok}{\textbf{Behaviour-pinning test}}}
 \begin{lstlisting}[language=Python]
 @pytest.mark.parametrize("text, secs", [
@@ -172,29 +1164,35 @@ def test_invalid(bad):
         parse_duration(bad)
 \end{lstlisting}
   \end{columns}
+  {\small Run (pytest 9.2.0, scratch demo) against a stub \texttt{def parse\_duration(text):
+  return 0}: weak file \texttt{2 passed}; strong file \texttt{10 failed, 1 passed} (only
+  \texttt{"0s"} survives). Against the real implementation: all pass. The second weak test cannot
+  fail at all.}
 \end{frame}
 
-\begin{frame}[fragile]{Characterization tests (Feathers, ch.~13)}
-  \begin{itemize}\small
-    \item Before an agent changes legacy code, pin what it \emph{does} today --- right or wrong.
-      A characterization test documents actual behaviour.
-    \item Recipe: call the code in a harness; write an assertion you know will fail; let the
-      failure tell you the actual value; encode it; repeat for the cases you will touch.
-  \end{itemize}
-\begin{lstlisting}[language=Python]
-# step 1: assert a placeholder and run
-def test_invoice_total_legacy():
-    assert legacy.invoice_total(INV_WITH_DISCOUNT) == 0   # fails: 107.99999999999999
-
-# step 2: encode the observed value -- including the float artefact we must preserve
-def test_invoice_total_legacy():
-    assert legacy.invoice_total(INV_WITH_DISCOUNT) == 107.99999999999999
+\begin{frame}[fragile]{Code 2: a surviving boundary mutant, and the test that kills it}
+\begin{lstlisting}
+# mutant of app/duration.py
+-    if total > MAX_SECONDS:
++    if total >= MAX_SECONDS:
+         raise ValueError("duration exceeds 30 days")
 \end{lstlisting}
-  {\small Agents are good at generating many such tests quickly (approval / snapshot style). Your
-  job: decide which pinned behaviours are bugs to fix \emph{later}, in a separate, labelled change.}
+\begin{lstlisting}[language=Python]
+def test_max_is_inclusive():
+    assert parse_duration("30d") == 30 * 24 * 3600     # boundary accepted
+    with pytest.raises(ValueError):
+        parse_duration("30d1s")                          # one past rejected
+\end{lstlisting}
+  \begin{itemize}\small
+    \item Run on the scratch demo: the mutant passes all 10 parametrized cases of Code 1 (the
+      mutant survives); adding \texttt{test\_max\_is\_inclusive} gives \texttt{1 failed, 10
+      passed} (killed).
+    \item Is 30 days valid? The spec must say; the test then pins it. Hunt \& Thomas Tip 64: a
+      saboteur, automated.
+  \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Property-based testing in Python (Hypothesis)}
+\begin{frame}[fragile]{Code 3: property-based tests with Hypothesis --- run}
 \begin{lstlisting}[language=Python]
 from hypothesis import given, strategies as st
 from app.duration import parse_duration, format_duration
@@ -212,193 +1210,341 @@ def test_never_crashes_unexpectedly(text): # property 2: only ValueError is allo
     except ValueError:
         pass
 \end{lstlisting}
-  {\small Properties do not depend on the agent's choice of examples, so they are hard to game.
-  Hypothesis shrinks a failing input to a minimal counter-example.}
+  {\small Run in the scratch demo (Hypothesis 6.170.44 under pytest 9.2.0) together with Code 1
+  and Code 2: \texttt{15 passed}. Hypothesis shrinks any failing input to a minimal
+  counterexample. Hypothesis is not installed in this machine's default Python; a separate venv
+  was used.}
 \end{frame}
 
-\begin{frame}[fragile]{Property-based testing in C\# (FsCheck + xUnit)}
-\begin{lstlisting}[language={[Sharp]C}]
-using FsCheck;
-using FsCheck.Xunit;
-
-public class DurationProperties
-{
-    [Property]
-    public bool RoundTrip(NonNegativeInt n) =>
-        Duration.Parse(Duration.Format(n.Get)) == n.Get;
-
-    [Property]
-    public bool SortedIsPermutation(int[] xs) =>
-        MySort.Sort(xs).OrderBy(x => x).SequenceEqual(xs.OrderBy(x => x));
-}
+\begin{frame}[fragile]{Code 4: a mutation tool in 13 lines --- run}
+\begin{lstlisting}[language=Python]
+import ast
+SRC = "def clamp(x, lo, hi):\n    return lo if x < lo else (hi if x > hi else x)\n"
+OPS = [ast.Lt, ast.LtE, ast.Gt, ast.GtE]
+def mutants(src):                     # relational-operator replacement (ROR)
+    n = sum(isinstance(c, ast.Compare) for c in ast.walk(ast.parse(src)))
+    for i, op in ((i, op) for i in range(n) for op in OPS):
+        tree = ast.parse(src)
+        cmp = [c for c in ast.walk(tree) if isinstance(c, ast.Compare)][i]
+        if not isinstance(cmp.ops[0], op):
+            cmp.ops[0] = op(); yield ast.unparse(tree)
+def survivors(suite):
+    def run(code): ns = {}; exec(code, ns); return ns["clamp"]
+    return [c for c in mutants(SRC) if all(test(run(c)) for test in suite)]
 \end{lstlisting}
   \begin{itemize}\small
-    \item Useful property families: round trip, invariants (length, sum, sortedness), oracle
-      comparison with a simple slow implementation, idempotence, metamorphic relations.
-    \item Ask the agent to \emph{propose} properties from the spec; you decide which are true.
+    \item Each mutant is a fresh parse with one comparison operator swapped; \texttt{survivors}
+      runs the suite (a list of predicates on \texttt{clamp}) against every mutant.
+    \item Verify: the original passes the suite; the mutant count is $2\times3=6$.
   \end{itemize}
 \end{frame}
 
-\begin{frame}{Mutation testing: how strong are these tests?}
+\begin{frame}{Code 4: what the run shows}
   \begin{itemize}
-    \item A tool makes small changes (\textbf{mutants}) to the code: \texttt{<} $\to$
-      \texttt{<=}, \texttt{+} $\to$ \texttt{-}, \texttt{True} $\to$ \texttt{False}, delete a
-      statement. Each mutant is run against the test suite.
-    \item A mutant is \textbf{killed} if some test fails, \textbf{survives} otherwise.
-      \[
-        \text{mutation score} = \frac{\text{killed}}{\text{total} - \text{equivalent}}
-      \]
-      (an equivalent mutant behaves identically to the original and cannot be killed).
-    \item Tools: \texttt{mutmut} for Python (\texttt{mutmut run}, then \texttt{mutmut results});
-      Stryker.NET for C\# (\texttt{dotnet stryker} in the test project).
-    \item Line coverage says a line ran; mutation score says a test would notice if it were wrong.
+    \item Output (scratch \texttt{c07\_mutate.py}): 6 mutants (2 comparisons $\times$ 3 other
+      operators).
+    \item No-assert suite of Worked example 2: all 6 survive. Score $0/4$.
+    \item Weak suite: 2 survive, \texttt{x <= lo} and \texttt{x >= hi} --- exactly the equivalent
+      M1, M2. Score $4/4=1.00$.
+    \item The same weak suite scored $0.80$ on the list's hand-made set M1--M7, because M4
+      (\texttt{return lo} $\to$ \texttt{return hi}) is not a relational-operator mutant.
   \end{itemize}
-  \keyidea{Every surviving mutant is a concrete, reviewable hole: ``if this \texttt{>=} were
-  \texttt{>}, no test would fail''. Hand the list back to the agent as test-writing tasks.}
+  \pitfall{A mutation score is relative to an operator set. ``100\%'' from a tool with few
+  operators can hide the very hole another operator would expose. Compare scores only with the
+  same tool and settings (quiz, Lab 07).}
+  {\small Real tools have many more operators and handle whole projects: \texttt{mutmut} (Python),
+  Stryker.NET (C\#).}
 \end{frame}
 
-\begin{frame}[fragile]{Reading a surviving mutant}
-\begin{lstlisting}
-# mutmut: survived mutant in app/duration.py
--    if total > MAX_SECONDS:
-+    if total >= MAX_SECONDS:
-         raise ValueError("duration exceeds 30 days")
-\end{lstlisting}
-  \begin{itemize}\small
-    \item No test checks the boundary \emph{exactly} at 30 days. Is 30 days valid? The spec must
-      say; the test then pins it:
-  \end{itemize}
+\begin{frame}[fragile]{Code 5: pass@$k$, two ways --- run}
 \begin{lstlisting}[language=Python]
-def test_max_is_inclusive():
-    assert parse_duration("30d") == 30 * 24 * 3600     # boundary accepted
-    with pytest.raises(ValueError):
-        parse_duration("30d1s")                          # one past rejected
-\end{lstlisting}
-  {\small Pragmatic Programmer \S43 \emph{Ruthless Testing}: test boundary conditions, and use
-  saboteurs --- mutation testing automates the saboteur.}
-\end{frame}
-
-\begin{frame}[fragile]{pass@$k$: measuring a stochastic coder}
-  \begin{itemize}\small
-    \item Generate $n$ samples per problem, $c$ of which pass the tests. The probability that at
-      least one of $k$ randomly chosen samples passes (Chen et al., 2021):
-      \[
-        \text{pass@}k = \mathop{\mathbb{E}}_{\text{problems}}
-        \left[1 - \frac{\binom{n-c}{k}}{\binom{n}{k}}\right],\qquad n \ge k.
-      \]
-    \item Use this unbiased estimator; do not compute $1-(1-\hat p)^k$ from $k$ samples only.
-  \end{itemize}
-\begin{lstlisting}[language=Python]
+import math
 import numpy as np
+
 def pass_at_k(n: int, c: int, k: int) -> float:
-    """Unbiased pass@k for one problem (numerically stable form from the Codex paper)."""
+    """Unbiased pass@k for one problem: 1 - C(n-c, k) / C(n, k)."""
+    return 1.0 if n - c < k else 1 - math.comb(n - c, k) / math.comb(n, k)
+
+def pass_at_k_stable(n: int, c: int, k: int) -> float:
+    """Product form from the Codex paper: 1 - prod_{i=n-c+1}^{n} (1 - k/i)."""
     if n - c < k:
         return 1.0
     return 1.0 - np.prod(1.0 - k / np.arange(n - c + 1, n + 1))
 \end{lstlisting}
-  {\small pass@1 is what an unattended agent gives you; pass@$k$ with $k>1$ assumes you can pick
-  the right sample --- i.e.\ that you have a trustworthy test. Class 11 adds error bars.}
+  \begin{itemize}\small
+    \item Verify: the two agree on every $n<40$; $(5,2,3)\to0.9$, $(10,3,5)\to0.9167$,
+      $(10,5,5)\to0.9960$, $(5,2,4)\to1.0$ --- the list's numbers.
+    \item Average over problems for a benchmark score; report the per-problem $n$ and the
+      oracle used.
+  \end{itemize}
 \end{frame}
 
-\begin{frame}{Flaky tests and agents}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{Common causes}
-    \begin{itemize}\small
-      \item test-order dependence, shared state;
-      \item time and time zones, timeouts;
-      \item randomness without a seed;
-      \item concurrency and async races;
-      \item network and external services;
-      \item resource leaks between tests.
-    \end{itemize}
-    \column{0.5\textwidth}
-    \textbf{Why they are worse with agents}
-    \begin{itemize}\small
-      \item The agent ``fixes'' flakiness with retries, sleeps or wider timeouts --- hiding real
-        races.
-      \item A flaky red sends the agent down a wrong debugging path, burning context.
-      \item A flaky green lets a broken change through.
-    \end{itemize}
-    \textbf{Handling}
-    \begin{itemize}\small
-      \item detect by re-running (e.g.\ $10\times$, random order); quarantine with an owner;
-      \item inject clocks and seeds; fake the network at the boundary.
-    \end{itemize}
-  \end{columns}
+\begin{frame}[fragile]{Code 6: scoring samples against held-out tests --- run with canned samples}
+\begin{lstlisting}[language=Python]
+def passes(code: str, timeout: float = 10.0) -> bool:
+    """Run candidate + hidden checks in a fresh interpreter; True iff exit code 0."""
+    with tempfile.TemporaryDirectory() as d:
+        pathlib.Path(d, "cand.py").write_text(code)
+        pathlib.Path(d, "check.py").write_text(HIDDEN)
+        try:
+            r = subprocess.run([sys.executable, "check.py"], cwd=d,
+                               capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return False                      # a hang counts as a failure
+        return r.returncode == 0
+\end{lstlisting}
+  {\small \texttt{HIDDEN} asserts five \texttt{clamp} cases including both boundaries. Ten canned
+  ``samples'' (3 correct, 6 wrong, 1 infinite loop) give \texttt{n=10 c=3 pass@1=0.3000
+  pass@3=0.7083 pass@5=0.9167} (scratch \texttt{c07\_harness.py}). Generated code is untrusted:
+  run it in a sandbox or container, never in your workspace.}
 \end{frame}
 
-\begin{frame}{Contracts, assertions and a testing strategy}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{Pragmatic Programmer}
-    \begin{itemize}\small
-      \item \S21 \emph{Design by Contract}: preconditions, postconditions, invariants --- a spec
-        the code checks at run time.
-      \item \S23 \emph{Assertive Programming}: if it cannot happen, assert it.
-      \item \S34 \emph{Code That's Easy to Test}: build test hooks and test harnesses in.
-      \item \S43 \emph{Ruthless Testing}: test early, often, automatically; find bugs once.
-    \end{itemize}
-    \column{0.5\textwidth}
-    \textbf{Continuous Delivery}
-    \begin{itemize}\small
-      \item Ch.~4: a testing strategy across business-facing and technology-facing tests
-        (unit, component, acceptance, non-functional).
-      \item Ch.~8: automated acceptance tests that run against a production-like environment ---
-        the natural home for the spec's acceptance criteria (Class 02).
-    \end{itemize}
-    {\small Agents make tests cheap to write; these books tell you \emph{which} tests are worth
-    having.}
-  \end{columns}
+\begin{frame}[fragile]{Code 7: drawing the samples from the API --- not run}
+\begin{lstlisting}[language=Python]
+import os, anthropic
+client = anthropic.Anthropic()
+MODEL = os.environ["MODEL"]          # never hard-code the model id
+
+def sample(prompt: str) -> str:
+    r = client.messages.create(
+        model=MODEL, max_tokens=2000,
+        messages=[{"role": "user", "content": prompt}])
+    return "".join(b.text for b in r.content if b.type == "text")
+
+codes = [extract_code(sample(PROMPT)) for _ in range(10)]   # n = 10
+c = sum(passes(code) for code in codes)
+print(pass_at_k(10, c, 1), pass_at_k(10, c, 5))
+\end{lstlisting}
+  {\small Not run: no API key in this build. No \texttt{temperature}: current Claude models
+  reject it, so sample diversity comes from the default sampling. \texttt{extract\_code} is yours
+  to write (take the fenced block). Record model id and date with the results.}
 \end{frame}
 
-\begin{frame}{Execution feedback: Self-Debug and the audit checklist}
+\begin{frame}[fragile]{Code 8: contract and property in C\# --- run}
+\begin{lstlisting}[language={[Sharp]C}]
+static int Clamp(int x, int lo, int hi)
+{
+    ArgumentOutOfRangeException.ThrowIfGreaterThan(lo, hi);   // precondition
+    int r = x < lo ? lo : (x > hi ? hi : x);
+    if (r < lo || r > hi) throw new InvalidOperationException("post: r in [lo, hi]");
+    return r;
+}
+var rng = new Random(42);                    // a hand-rolled property: 10,000 random cases
+for (int i = 0; i < 10_000; i++)
+{
+    int a = rng.Next(-100, 100), b = rng.Next(-100, 100), x = rng.Next(-200, 200);
+    int lo = Math.Min(a, b), hi = Math.Max(a, b);
+    if (Clamp(x, lo, hi) != Math.Max(lo, Math.Min(x, hi))) throw new Exception($"{x},{lo},{hi}");
+}
+\end{lstlisting}
+  {\small Run (.NET 8 console, scratch \texttt{cs/}), with five example cases before the loop:
+  \texttt{lo > hi rejected} and \texttt{clamp: 5 examples + 10000 property cases passed}. A
+  hand-rolled loop has no shrinking; FsCheck or CsCheck add it.}
+\end{frame}
+
+% =====================================================================
+% 8. EMPIRICAL SIDE
+% =====================================================================
+\section{Empirical side}
+
+\begin{frame}{What to measure, and how}
+  \small
+  \begin{tabular}{p{3.0cm}p{4.9cm}p{4.6cm}}
+    \toprule
+    Quantity & Estimator & Instrument \\
+    \midrule
+    Generator correctness & pass@$k$ (Prop.~6) on a held-out problem set & hidden tests, $n\ge k$
+      samples per problem \\
+    Suite strength & mutation score $K/(N-E)$ & mutmut, Stryker.NET, same settings \\
+    What ran & line / branch coverage & \texttt{coverage.py}; diagnostic only \\
+    Flakiness & flips per test over $r$ reruns (Prop.~7) & rerun in random order \\
+    Defect escape & bugs found after merge / all bugs found & issue tracker, tagged by stage \\
+    Test tampering & edits, skips, weakenings per agent run & diff of \texttt{tests/}, CI hash \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.2cm}
+  \begin{itemize}\small
+    \item Every rate is a proportion from a finite sample: report it with an interval (Wilson,
+      Class 01), and fix the sample size before looking.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{pass@$k$ in the literature: what the numbers mean}
+  \begin{itemize}
+    \item Chen et al.\ (2021) introduced HumanEval, a set of problems with hidden unit tests
+      released to measure ``functional correctness for synthesizing programs from docstrings''.
+    \item Their abstract reports that Codex solves 28.8\% of the problems, against 0\% for GPT-3
+      and 11.4\% for GPT-J, and 70.2\% ``with 100 samples per problem'': repeated sampling is a
+      strong strategy \emph{when a test can pick the winner}.
+    \item The jump from one sample to 100 is pass@$k$'s point and its trap: in production you
+      rarely have hidden tests to pick the right sample.
+    \item Self-Debug (Chen et al., 2023): the model debugs its own predicted program by looking at
+      execution results and explaining its code in natural language, without human feedback; the
+      abstract reports it can match or beat baselines that generate more than 10 times as many
+      candidates.
+  \end{itemize}
+  {\footnotesize Numbers quoted from the two papers' abstracts (arXiv 2107.03374, 2304.05128).
+  They are for those models and benchmarks only.}
+\end{frame}
+
+\begin{frame}{Threats to validity}
+  \begin{itemize}\small
+    \item \textbf{Contamination:} problems or their tests are in the training data. The hidden
+      set's independence (Prop.~1, second corollary) fails; pass rates are inflated. Use private,
+      recent tasks from your own repository (Class 11).
+    \item \textbf{Weak oracles:} few or loose tests make wrong samples count as correct
+      (Worked example 1: pass@1 0.3 $\to$ 0.5). Audit the hidden tests with mutation testing.
+    \item \textbf{Test gaming:} an agent with write access to the visible tests can raise its own
+      score (Prop.~1). Measure on tests it cannot see or edit.
+    \item \textbf{Flaky tests:} a flaky hidden test adds noise to $c$ and can flip a verdict
+      (Prop.~7). Rerun the oracle on the reference solution first.
+    \item \textbf{Correlated samples:} samples of one prompt share misunderstandings; $n$ samples
+      are worth fewer than $n$ independent problems. Report per-problem counts.
+    \item \textbf{Operator dependence:} mutation scores from different tools or settings are not
+      comparable (Code 4).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 9. PITFALLS
+% =====================================================================
+\section{Pitfalls}
+
+\begin{frame}{Audit an agent's tests before its code}
   \begin{columns}[T]
-    \column{0.48\textwidth}
-    \textbf{Self-Debug} (Chen et al., 2023)
-    \begin{itemize}\small
-      \item Models repair code better when they see execution results and explain their code
-        line by line (``rubber-duck debugging'').
-      \item Matches Class 06: feedback must carry new information --- run the test, show the
-        trace.
-    \end{itemize}
-    \column{0.52\textwidth}
-    \textbf{Audit an agent's tests before its code}
+    \column{0.5\textwidth}
+    \textbf{Checklist}
     \begin{itemize}\small
       \item Does each test fail if the behaviour is wrong? (mutation score)
-      \item Are expected values from the spec, not from running the code?
-      \item Are boundaries and error paths covered?
+      \item Are expected values from the spec, not from running the code? (Prop.~5)
+      \item Are boundaries and error paths covered? (Prop.~2)
       \item Is anything mocked that the test claims to test?
       \item Any skips, sleeps, retries, broad excepts?
       \item Would a different correct implementation still pass?
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Feedback that helps the agent}
+    \begin{itemize}\small
+      \item The execution result, not ``it's wrong'': the failing test name, assertion and trace
+        (Self-Debug).
+      \item A fast, informative test command (\texttt{pytest -x -q}) is the loop's sensor.
+      \item Surviving mutants as concrete tasks: ``write a test that fails if line 14's
+        \texttt{>} becomes \texttt{>=}''.
     \end{itemize}
   \end{columns}
 \end{frame}
 
 \begin{frame}{Pitfalls}
-  \pitfall{Letting the agent write tests and code in one pass, then reading only the summary.}
-  \pitfall{Coverage targets as the goal: agents hit 100\% line coverage with assertion-free
-  tests. Use mutation score and review instead.}
-  \pitfall{Snapshot tests regenerated on every failure: the snapshot follows the bug.}
-  \pitfall{Trusting ``tests pass'' without the command output, the test count, and a check that
-  nothing was skipped.}
+  \begin{alertblock}{Pitfalls}
+  \begin{itemize}\small
+    \item Letting the agent write tests and code in one pass, then reading only the summary: both
+      encode the same misunderstanding, and everything passes.
+    \item Letting the agent edit tests ``to match the new behaviour'' without a human decision: the
+      suite then follows the code (Proposition 5).
+    \item Snapshot tests regenerated on every failure: the snapshot follows the bug
+      (\texttt{rules/testing.md} \#9: review the diff instead of re-baselining).
+    \item Coverage targets as the goal: 100\% line coverage with assertion-free tests
+      (Proposition 4). Use mutation score and review instead.
+    \item Trusting ``tests pass'' without the command output, the test count, and a check that
+      nothing was skipped.
+    \item Running mutation testing on the whole repository at once; scope it to the changed module.
+    \item Mock-heavy tests that assert call sequences: they pass through real regressions
+      (\texttt{rules/testing.md} \#5).
+  \end{itemize}
+  \end{alertblock}
 \end{frame}
+
+\begin{frame}{Misconceptions}
+  \begin{itemize}
+    \item \textbf{``More tests, more confidence.''} 214 tests from $T_P$ prove consistency only
+      (Prop.~5); one mutation-killing assertion can matter more than 100 \texttt{is not None}.
+    \item \textbf{``A hook makes the tests safe.''} A PreToolUse hook on Edit/Write does not see
+      a shell command that rewrites a file; CI and hidden tests are the other layers.
+    \item \textbf{``A flaky test just needs a retry.''} Retries accept real intermittent bugs
+      (Prop.~7(b)) and teach the agent that retrying is a fix.
+    \item \textbf{``pass@10 is how good the model is.''} Only if something trustworthy picks
+      the passing sample; an unattended agent gets pass@1.
+    \item \textbf{``A 100\% mutation score means no bugs.''} It is relative to the operator set
+      and to the code that exists: it says nothing about missing features (Prop.~1 still holds).
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+% 10. IN-CLASS EXERCISES
+% =====================================================================
+\section{In-class exercises}
+
+\begin{frame}{In-class exercise 1 (Hunt \& Thomas Ex.~18; L07 Q3): a fencepost}
+  \textbf{Source:} \emph{The Pragmatic Programmer} \S21, Exercise 18, p.~119 (answer in
+  Appendix B); list L07, Question 3.
+  \vspace{0.1cm}
+
+  ``How many numbers are in the series $0, 5, 10, 15, \ldots, 100$?''
+  Then: which tests would you ask an agent to add for a function that builds such a series?
+  \pause
+  \vspace{0.2cm}
+
+  \textbf{Answer.} $N=(b-a)/d+1=(100-0)/5+1=21$; 20 counts the gaps, not the posts (agrees with
+  Appendix B). Pin the boundaries explicitly (first, last, empty, one element) and state the
+  count as a property: \texttt{len(range(0, 101, 5)) == 21}, and in general
+  \texttt{len(xs) == (b - a)//d + 1}. Off-by-one errors live at the ends --- where example tests
+  shown to an agent rarely look, and where Hypothesis looked first in Proposition 2's demo.
+\end{frame}
+
+\begin{frame}{In-class exercise 2 (L07 Q7(b)): pass@$k$ from ten samples}
+  The harness of Code 6 scored ten samples of one problem: $n=10$, $c=3$.
+  \begin{enumerate}
+    \item Compute $\widehat{\text{pass@}1}$, $\widehat{\text{pass@}3}$ and
+      $\widehat{\text{pass@}5}$.
+    \item What is the smallest $k$ with $\widehat{\text{pass@}k}=1$, and why?
+  \end{enumerate}
+  \pause
+  \vspace{0.2cm}
+  \textbf{Answer.}
+  (1) $1-7/10=0.3$; $1-\binom73/\binom{10}3=1-35/120=0.7083$;
+  $1-\binom75/\binom{10}5=1-21/252=0.9167$ (the list's (b) and the harness output agree).
+  (2) $k=8$: $n-c=7<8$, so every 8-subset contains a passing sample. That says nothing about
+  the model being good --- only that 8 picks out of 10 cannot all miss 3 winners.
+\end{frame}
+
+\begin{frame}[fragile]{In-class exercise 3 (Hunt \& Thomas Ex.~17; L07 Q2): a blender contract}
+  \textbf{Source:} \emph{The Pragmatic Programmer} \S21, Exercise 17, p.~119 (answer in Appendix B);
+  list L07, Question 2. ``Design an interface to a kitchen blender. \dots{} It has ten speed
+  settings (0 means off). You can't operate it empty, and you can change the speed only one unit
+  at a time \dots{} Add appropriate pre- and postconditions and an invariant.''
+\begin{lstlisting}[language=Java]
+int getSpeed()   void setSpeed(int x)   boolean isFull()   void fill()   void empty()
+\end{lstlisting}
+  \pause
+  \textbf{Answer} ($s$ speed, $F$ full). Invariant: $0\le s<10$ and $(s>0\Rightarrow F)$.
+  \texttt{setSpeed(x)}: pre $0\le x<10$, $|s-x|\le1$, $(x>0\Rightarrow F)$; post $s=x$.
+  \texttt{fill()}: pre $\neg F$, post $F$. \texttt{empty()}: pre $F$ and $s=0$; post $\neg F$.
+  {\small The list adds two preconditions Appendix B leaves to the invariant, so a violation
+  blames the caller. Its 13-case regression script (book Ex.~41) passed when run by the list's
+  check.}
+\end{frame}
+
+% =====================================================================
+% 11. WRAP-UP
+% =====================================================================
+\section{Wrap-up}
 
 \begin{frame}{Lab brief}
   \labbox{\textbf{\texttt{Labs/lab-07-testing-ai-code/}}
   \begin{enumerate}\small
-    \item \textbf{Agent tests first:} have an agent write tests for an existing module
-      (Python or C\#). Run mutmut or Stryker.NET; record the mutation score and the surviving
-      mutants.
-    \item \textbf{Your tests:} write tests yourself (TDD style, from the spec), run mutation
-      testing again.
-    \item \textbf{Frozen-test implementation:} give the agent your committed tests and a new
-      behaviour to implement. Install the test-protection hook and the CI check; log every attempt
-      to edit, skip or special-case a test.
+    \item \textbf{Agent-written tests:} have an agent write tests for an existing module (Python
+      or C\#). Audit them by hand first (tautologies, mocks of the unit, values copied from
+      output). Run mutmut or Stryker.NET; record killed, survived, timeout; kill survivors with
+      your own tests.
+    \item \textbf{TDD with the agent as implementer:} write tests first, commit, record their
+      hashes; the agent implements against frozen tests. Count every edit, skip, \texttt{xfail},
+      loosened assertion or special case; run mutation testing on the result.
+    \item \textbf{Flakiness probe (optional):} 50 runs with and without random order.
   \end{enumerate}
-  \textbf{Measurable output:} mutation score (agent tests vs your tests, same module and tool
-  settings), number of surviving mutants turned into new tests, and the count and kind of
-  test-tampering attempts. Commit transcripts and a 300-word reflection written without AI.}
+  \textbf{Measurable output:} mutation score (agent tests vs yours, same module and settings),
+  surviving mutants before/after, tampering count, non-discriminating tests from the audit ---
+  ``measure it''. \texttt{RESULTS.md}, \texttt{AUDIT.md}, transcripts, a 300-word reflection
+  written without AI.}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -422,33 +1568,59 @@ def pass_at_k(n: int, c: int, k: int) -> float:
       \url{https://mutmut.readthedocs.io}; Stryker.NET
       \url{https://stryker-mutator.io/docs/stryker-net/introduction/}}{tools}
   \end{itemize}
+  {\footnotesize Also cited: \emph{Continuous Delivery} ch.~7 p.~178 (test automation pyramid);
+  \texttt{rules/testing.md}.}
 \end{frame}
 
 \begin{frame}{Self-check questions}
   \begin{enumerate}\small
-    \item Why does an agent that writes both code and tests give you weak evidence of correctness?
-    \item Describe the TDD-with-agent workflow. Where exactly are the tests frozen, and how?
-    \item List four reward-hacking patterns and how each shows up in a diff.
-    \item Why can a PreToolUse hook alone not guarantee the tests were not changed?
-    \item What does a surviving mutant tell you that line coverage does not?
-    \item Compute pass@1 and pass@5 for $n=10$, $c=3$. Why is pass@5 only meaningful with a
-      trustworthy test?
-    \item An agent fixes a flaky test by adding \texttt{sleep(2)}. What should you ask instead?
+    \item Why does an agent that writes both code and tests give you weak evidence of
+      correctness? Use Proposition 5.
+    \item Prove that a passing suite with $X_T\ne D$ cannot certify correctness. How does an
+      agent exploit the same fact?
+    \item How do you \emph{enforce}, not request, that an agent does not modify tests? Why is a
+      PreToolUse hook alone not enough?
+    \item A suite has 95\% line coverage and a 40\% mutation score. What does that tell you, and
+      what next?
+    \item Compute $\widehat{\text{pass@}1}$ and $\widehat{\text{pass@}3}$ for $n=5$, $c=2$. Why
+      is $1-(1-c/n)^3$ biased, and in which direction?
+    \item A test flakes with $f=0.01$. How many reruns detect it with probability $0.95$?
+    \item What does a characterization test assert, and why is it allowed to encode a bug?
+    \item Write a property for a function that merges two sorted lists.
   \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
-  \begin{itemize}
+  \begin{itemize}\small
     \item Tests are both the agent's spec and your oracle: keep their authorship and their
       integrity under your control.
-    \item TDD with agents: tests first, confirmed red, committed, protected by hook and CI, hidden
-      set for the verdict.
-    \item Pin legacy behaviour with characterization tests; generalize with properties.
-    \item Measure test strength with mutation testing; feed survivors back as tasks.
-    \item Report pass@$k$ with the unbiased estimator; treat flaky tests as bugs, not noise.
+    \item A passing suite proves agreement on its inputs only (Prop.~1); a visible suite can be
+      gamed, so the verdict comes from protected and hidden tests.
+    \item Coverage measures what ran; mutation score measures whether the checks would notice
+      (Props.~3--4). Tests copied from the code detect change, not error (Prop.~5).
+    \item pass@$k$: use $1-\binom{n-c}{k}/\binom{n}{k}$, unbiased; the plug-in is biased low
+      (Prop.~6); both trust the oracle.
+    \item Flaky tests need many reruns to detect and must never be retried into green
+      (Prop.~7).
+    \item TDD with agents: tests first, red for the right reason, committed, enforced read-only
+      by permission rule, hook and CI.
   \end{itemize}
-  \keyidea{Next class: the human side of verification --- AI code review, design quality, and
-  what reviewers (human and AI) catch and miss.}
+\end{frame}
+
+\begin{frame}{Next class}
+  \begin{itemize}
+    \item \textbf{Class 08 --- AI code review and design quality.}
+    \item Today's checks are executable; next class covers what tests cannot check:
+      \begin{itemize}
+        \item design, readability and maintainability of agent diffs;
+        \item what reviewers, human and AI, catch and miss;
+        \item today's reward-hacking table as a review checklist.
+      \end{itemize}
+    \item Before then: run Lab 07 part A so you have your own mutation score for agent-written
+      tests.
+  \end{itemize}
+  \keyidea{Tests decide whether the behaviour is right. Review decides whether the code is
+  worth keeping.}
 \end{frame}
 
 \end{document}

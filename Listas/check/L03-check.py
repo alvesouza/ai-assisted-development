@@ -16,7 +16,7 @@ assert sorted(fly) == [("P1", "JFK", "JFK"), ("P1", "JFK", "SFO"), ("P2", "SFO",
 # Q3 (AIMA 2.6d): n bits of storage -> 2**n distinct bit patterns, i.e. at most 2**n programs.
 assert [2 ** n for n in (1, 8, 10)] == [2, 256, 1024]
 
-for prog in ("sussman.py", "agent_loop.py", "edit_tool.py"):
+for prog in ("sussman.py", "chat_from_completion.py", "edit_tool.py"):
     r = subprocess.run([sys.executable, str(here / prog)], capture_output=True, text=True, cwd=here)
     print(r.stdout.strip().splitlines()[-1])
     assert r.returncode == 0, r.stderr

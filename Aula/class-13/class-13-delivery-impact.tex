@@ -5,10 +5,40 @@
 \author{Self-study course}
 \date{}
 
+% deck-local macros
+\newcommand{\src}[1]{{\footnotesize\color{gray}#1}}
+\newcommand{\defn}[2]{\begin{block}{Definition: #1}#2\end{block}}
+\newcommand{\prop}[2]{\begin{block}{Proposition: #1}#2\end{block}}
+\lstdefinelanguage{CSharp}[Sharp]{C}{morekeywords={var,record,init,sealed,interface,async,await,readonly,decimal,namespace,using,get,set,is,or,static}}
+\lstdefinelanguage{yaml}{keywords={true,false,on},sensitive=false,comment=[l]{\#},morestring=[b]',morestring=[b]"}
+
 \begin{document}
 
 \begin{frame}
   \titlepage
+\end{frame}
+
+\begin{frame}{Agenda}
+\small
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{enumerate}
+  \item Motivation: when code is cheap, delivery is the bottleneck
+  \item Formal setup: pipeline, commit stage, gates, deploy vs release, DORA measures, SLOs, signals
+  \item Mechanism: gate ordering, batch size, self-gating, build once, error budgets, release patterns, headless agents, incident triage
+  \item Worked examples (six, all from Lista L13)
+\end{enumerate}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Code: protected paths, DORA metrics, gates workflow (Python, YAML), canary bucketing (C\#)
+  \item Empirical side: measuring delivery, comparing agent and human work, uncertainty, the evidence
+  \item Pitfalls
+  \item In-class exercises
+  \item Lab, readings, self-check, summary
+\end{enumerate}
+\end{column}
+\end{columns}
 \end{frame}
 
 \begin{frame}{Where this sits}
@@ -24,22 +54,24 @@
 \small
 \begin{itemize}
   \item Model course: Stanford CS146S Fall 2025 week 9 \emph{Agents Post-Deployment} (monitoring, incident response, triage) and Fall 2026 weeks 8--9 \emph{Background Agents} and \emph{The Software Factory} (issue-to-PR pipelines, fleets of agents).
-  \item Uses everything so far: review rules (08), SAST (10), evals (11) become \emph{pipeline gates}.
-  \item Main books: \emph{Continuous Delivery} (Humble \& Farley) and \emph{Accelerate} (Forsgren, Humble \& Kim).
+  \item Uses everything so far: review rules (08), SAST (10), evals (11) become \emph{pipeline gates}; the LLM features of Class 12 become things you deploy, release and roll back.
+  \item Main books: \emph{Continuous Delivery} (Humble \& Farley) and \emph{Accelerate} (Forsgren, Humble \& Kim); reliability from \emph{Designing Data-Intensive Applications} ch 1.
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Learning goals}
+By the end of this class you can:
 \begin{enumerate}
-  \item Design a deployment pipeline whose gates every AI-written change must pass.
-  \item Run a coding agent headless in CI and build an issue-to-PR pipeline safely.
+  \item Design a deployment pipeline whose gates every change must pass, whoever wrote it, and order the gates by cost and rejection rate.
+  \item Run a coding agent headless in CI and build an issue-to-PR pipeline with explicit authorization.
   \item Decouple deployment from release so that agent-written changes can be rolled back cheaply.
-  \item Use observability and AI-assisted triage in incident response, with humans in control of actions.
+  \item Use observability, SLOs and error budgets, and AI-assisted triage, with humans in control of actions.
   \item Measure delivery with DORA's metrics instead of lines generated or suggestions accepted.
-  \item Read the evidence on AI and delivery performance (DORA 2024/2025, METR) without over-claiming.
+  \item Compare agent and human changes honestly, and read the evidence (DORA 2024/2025, METR) without over-claiming.
 \end{enumerate}
 \end{frame}
 
+% ===============================================================
 \section{Motivation}
 \begin{frame}{The bottleneck moves downstream}
 \begin{itemize}
@@ -51,7 +83,241 @@
 \keyidea{``Lines of code generated'' is an output measure. Delivery performance is an outcome measure. Optimise the outcome.}
 \end{frame}
 
-\section{Pipeline}
+\begin{frame}{More changes arrive; the path to production did not get wider}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=2mm and 6mm,
+  box/.style={draw, rounded corners, align=center, minimum width=19mm, minimum height=7mm}]
+  \node[box, fill=accent!10] (h) {humans};
+  \node[box, fill=accent!25, below=of h] (a1) {agent A};
+  \node[box, fill=accent!25, below=of a1] (a2) {agent B, C, \ldots};
+  \node[box, fill=yellow!20, right=12mm of a1, minimum height=24mm, minimum width=17mm] (q) {PR queue};
+  \node[box, fill=gray!10, right=of q, minimum height=24mm] (p) {CI\\gates};
+  \node[box, fill=warn!10, right=of p, minimum height=24mm] (r) {human\\review};
+  \node[box, fill=ok!15, right=of r, minimum height=24mm] (d) {deploy,\\release,\\operate};
+  \foreach \s in {h,a1,a2} \draw[-Stealth, thick] (\s.east) -- (q.west);
+  \draw[-Stealth, thick] (q) -- (p); \draw[-Stealth, thick] (p) -- (r); \draw[-Stealth, thick] (r) -- (d);
+  \node[below=1mm of r, font=\scriptsize, warn, align=center] {fixed attention};
+  \node[below=1mm of p, font=\scriptsize, ok, align=center] {scales with\\runners};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Generation scales with money; the human stages do not. Every unit of work the machine gates remove is a unit of scarce attention saved.
+  \item This class designs the right-hand side of the picture, then measures whether the left-hand side helped.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Agents: a new source of errors that reliability already expects}
+\small
+Kleppmann, \emph{DDIA} ch 1 (pp.~9--10), on making systems reliable ``in spite of unreliable humans''. Each approach has a pipeline counterpart for unreliable \emph{agents}:
+\begin{center}
+\begin{tabular}{@{}p{0.47\textwidth}p{0.47\textwidth}@{}}
+\toprule
+DDIA approach & Counterpart for agent changes \\
+\midrule
+Minimise opportunities for error (good APIs, admin interfaces) & scoped tokens, allowed-tools lists, protected paths \\
+Decouple where mistakes are made from where they cause failures (sandboxes) & ephemeral CI runners, no production credentials \\
+Test thoroughly at all levels & commit stage, acceptance tests, eval suites \\
+Quick, easy recovery; roll out new code gradually & feature flags, canaries, one-click rollback \\
+Detailed, clear monitoring (telemetry) & SLOs, error budgets, traces, triage agents \\
+\bottomrule
+\end{tabular}
+\end{center}
+\src{DDIA defines reliability as ``continuing to work correctly, even when things go wrong'' (ch 1, p.~6).}
+\end{frame}
+
+% ===============================================================
+\section{Formal setup}
+\begin{frame}{Definition: change, deployment, release}
+\defn{change, deployment, release}{
+A \textbf{change} $\Delta$ is one merged unit of work (a PR) with an author kind $a(\Delta)\in\{\text{agent},\text{human}\}$.
+A \textbf{deployment} installs a built artifact in an environment.
+A \textbf{release} makes a behaviour visible to users.
+}
+\small
+\begin{itemize}
+  \item Deployment and release are separate decisions: code can be deployed dark (behind an off flag) and released later, to some users first, without another deployment (\emph{Continuous Delivery} ch 10).
+  \item A \textbf{batch} is the set of changes that go to production together. Batch size $n$ is the number of changes per deployment.
+  \item Accelerate uses deployment frequency as the proxy for batch size: ``the more frequently we deploy, the smaller the size of the batch'' (ch 2, p.~49 and note 2).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Definition: the deployment pipeline}
+\defn{deployment pipeline (\emph{CD} ch 5, p.~106)}{``An automated manifestation of your process for getting software from version control into the hands of your users.'' Every change goes through it.}
+\small
+Its aims (\emph{CD} ch 1, p.~4):
+\begin{enumerate}
+  \item make every part of building, deploying, testing and releasing \emph{visible} to everybody;
+  \item improve \emph{feedback} so problems are found as early as possible;
+  \item let teams deploy and release \emph{any version} to any environment through a fully automated process.
+\end{enumerate}
+Stages (\emph{CD} ch 5, p.~110): \textbf{commit} (works at the technical level), \textbf{automated acceptance} (functional and nonfunctional), \textbf{manual test} (usable, fulfils requirements), \textbf{release} (delivers to users). Each later stage gives more confidence at more cost.
+\end{frame}
+
+\begin{frame}{Definition: the commit stage}
+\defn{commit stage (\emph{CD} ch 5, p.~120)}{The first stage. Its aim is ``to eliminate builds that are unfit for production and signal the team that the application is broken as quickly as possible.'' If it passes, the result is a \emph{release candidate}.}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+Typical steps (p.~120):
+\begin{itemize}
+  \item compile the code;
+  \item run the commit tests;
+  \item create binaries for later stages;
+  \item analyse the code's health;
+  \item prepare artifacts (e.g.\ test databases).
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+Time budget:
+\begin{itemize}
+  \item ``ideally less than five minutes \ldots\ certainly no more than ten'' (p.~120);
+  \item ch 3 (p.~61): ``ten minutes is about the limit, five minutes is better, and about ninety seconds is ideal''.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Definition: a gate, and the gate stack}
+\defn{gate}{A check $g$ that runs on a change and either passes it or rejects it. It has a cost $c_g$ (runner minutes, tokens, or reviewer minutes, in one unit) and a rejection probability $r_g$ on the population of changes; $q_g = 1-r_g$.}
+\small
+A \textbf{gate stack} runs gates $g_1,\dots,g_m$ in order and stops at the first rejection. Gate $g_k$ is reached with probability $\prod_{j<k} q_{g_j}$, so
+\[
+E[C] \;=\; \sum_{k=1}^{m} c_{g_k}\prod_{j<k} q_{g_j}.
+\]
+The rule file's stack for agent PRs, cheap to expensive (\texttt{rules/13\_delivery-impact.md}):
+(1) format, lint, type check, warnings as errors; (2) unit and integration tests, changed-test detection; (3) SAST, SCA, secret scanning (Class 10); (4) eval suite for LLM-facing changes (Class 11); (5) size and scope limits; (6) human review by risk (Class 08). The agent never merges its own PR.
+\end{frame}
+
+\begin{frame}{Definition: a release candidate is built once}
+\defn{build once, promote (\emph{CD} ch 5, p.~113)}{Binaries are built once, in the commit stage, stored outside version control, and the \emph{same} artifact is promoted through every later stage to production.}
+\small
+\begin{itemize}
+  \item ``Every time you compile the code, you run the risk of introducing some difference'': a different compiler version, a different third-party library, different compiler configuration (p.~113).
+  \item ``The binaries that get deployed into production should be exactly the same as those that went through the acceptance test process''; many pipelines check this by storing hashes of the binaries and verifying them at every later stage (p.~114).
+  \item For LLM features, the artifact includes the prompt version and the model id (Class 12): they are configuration that changes behaviour, so they are versioned and promoted too.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Definition: the four key measures (\emph{Accelerate} ch 2)}
+\small
+A good performance measure focuses on a \textbf{global outcome} (teams are not pitted against each other) and on \textbf{outcomes, not output} (no reward for busywork) (p.~47). The four chosen:
+\begin{center}
+\begin{tabular}{@{}llp{0.55\textwidth}@{}}
+\toprule
+Group & Measure & Operational definition in \emph{Accelerate} \\
+\midrule
+Tempo & Delivery lead time & ``from code committed to code successfully running in production'' (p.~49) \\
+ & Deployment frequency & deployments to production or an app store; proxy for batch size (p.~49) \\
+Stability & Time to restore service & time to restore after an incident (outage, impairment) (p.~50) \\
+ & Change fail rate & share of changes that degrade service or need remediation: hotfix, rollback, fix-forward, patch (pp.~50--51) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\keyidea{Two tempo measures and two stability measures, so a team cannot look good by trading one for the other.}
+\end{frame}
+
+\begin{frame}{DORA's current metric set}
+\small
+\emph{Accelerate} ch 2 found that high performers do better on tempo \emph{and} stability: ``there is no tradeoff'' (p.~53). DORA's current guide lists five metrics:
+\begin{center}
+\begin{tabular}{@{}llp{0.44\textwidth}@{}}
+\toprule
+Group & Metric & Meaning \\
+\midrule
+Throughput & Change lead time & commit to running in production \\
+ & Deployment frequency & how often you deploy to production \\
+ & Failed deployment recovery time & time to recover from a deployment that failed \\
+Instability & Change fail rate & share of deployments that need immediate intervention \\
+ & Deployment rework rate & share of deployments that are unplanned fixes for production issues \\
+\bottomrule
+\end{tabular}
+\end{center}
+\footnotesize Source: \url{https://dora.dev/guides/dora-metrics-four-keys/} (check exact definitions there). The lab uses the \emph{Accelerate} four plus review rounds.
+\end{frame}
+
+\begin{frame}{Definition: SLI, SLO, error budget, burn rate}
+\defn{service level objective}{An \textbf{SLI} is a measured quantity of service (share of successful requests, latency under a threshold). An \textbf{SLO} is a target $s$ for an SLI over a window $W$. The \textbf{error budget} is what the SLO allows to fail: $B = (1-s)\,W$ (time-based) or $(1-s)\,N$ (request-based, $N$ requests).}
+\small
+\begin{itemize}
+  \item \textbf{Burn rate}: observed error rate divided by $(1-s)$. Burn rate 1 spends the budget exactly over the window; burn rate $b$ spends it in $W/b$.
+  \item Google SRE book, Introduction: reliability is a target, not a maximum; the budget decides how much risk a release may take, whoever wrote it.
+  \item Example (computed, \texttt{c13\_calc.py}): $s = 99.95\%$ over 28 days gives $B = 0.0005 \times 40{,}320 = 20.16$ min.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Definition: observability signals}
+\small
+\begin{columns}[T]
+\begin{column}{0.42\textwidth}
+\begin{itemize}
+  \item \textbf{Logs}: discrete events with context.
+  \item \textbf{Metrics}: aggregates over time (rates, percentiles).
+  \item \textbf{Traces}: one request across services, made of \textbf{spans} (a timed operation with a parent).
+  \item Logs and metrics tell you \emph{that} something is wrong; a trace localises \emph{where}.
+\end{itemize}
+\src{Rule file ``Operations''; CS146S F25 W9 reading: traces and spans basics (last9.io).}
+\end{column}
+\begin{column}{0.56\textwidth}
+\begin{tikzpicture}[font=\scriptsize, x=4.6mm, y=6mm]
+  \draw[->] (0,0.3) -- (15.5,0.3) node[right] {time};
+  \fill[accent!35] (0,-0.5) rectangle (15,-1.1); \node[anchor=west] at (0.1,-0.8) {GET /checkout (gateway)};
+  \fill[accent!25] (1,-1.4) rectangle (6,-2.0); \node[anchor=west] at (1.1,-1.7) {auth};
+  \fill[accent!25] (6.5,-1.4) rectangle (14.5,-2.0); \node[anchor=west] at (6.6,-1.7) {orders service};
+  \fill[warn!40] (7,-2.3) rectangle (13.5,-2.9); \node[anchor=west] at (7.1,-2.6) {LLM call (slow)};
+  \fill[accent!15] (13.6,-2.3) rectangle (14.4,-2.9);
+  \node[anchor=west] at (11.0,-3.4) {db write};
+  \draw[gray] (14,-2.9) -- (13.2,-3.2);
+  \node[warn, anchor=west] at (0,-4.2) {the slow child span explains the slow request};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Definition: a headless agent run and its authorization}
+\defn{headless run}{A non-interactive agent invocation $(\text{trigger},\ \text{task},\ \text{tools},\ \text{token},\ \text{runner},\ \text{limits})$ that ends in an artifact for review (a branch and a PR), never in a merge.}
+\small
+\begin{itemize}
+  \item \textbf{Trigger}: who can start it (a label only maintainers can apply, not any comment).
+  \item \textbf{Task}: fixed by the workflow; the issue text is \emph{data}, not instructions.
+  \item \textbf{Tools}: an allow-list (e.g.\ read, edit, run the tests).
+  \item \textbf{Token}: the narrowest scopes that let it push a branch and open a PR.
+  \item \textbf{Runner}: ephemeral, no production credentials.
+  \item \textbf{Limits}: job timeout, turn limit, spend cap.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Definition: output vs outcome measures}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textcolor{warn}{\textbf{Output} (activity)}
+\begin{itemize}\small
+  \item lines of code generated
+  \item share of code ``written by AI''
+  \item suggestion acceptance rate
+  \item PRs opened, agent runs started
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textcolor{ok}{\textbf{Outcome} (delivery)}
+\begin{itemize}\small
+  \item lead time, deployment frequency
+  \item change fail rate, time to restore, rework
+  \item review time and rounds per PR
+  \item money per merged, non-reverted PR
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{2mm}
+\small
+\begin{itemize}
+  \item \emph{Accelerate} rejects lines of code as a productivity measure: ``we would prefer a 10-line solution to a 1,000-line solution to a problem'' (ch 2, p.~45).
+  \item Goodhart's law: a measure that becomes a target stops measuring. Output measures are the easiest ones for agents to inflate.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Mechanism}
 \begin{frame}{A deployment pipeline with AI-specific gates}
 \begin{center}
 \begin{tikzpicture}[node distance=4mm and 5mm, font=\footnotesize,
@@ -73,9 +339,37 @@
 \end{itemize}
 \end{frame}
 
+\begin{frame}{What should break the commit stage?}
+\small
+\emph{CD} ch 7 (p.~172): ``A green commit stage can easily be a false positive, suggesting that the quality of the application is acceptable when in fact it isn't.'' What if the tests pass ``because there are only a handful of them''?
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Classic reasons to fail}
+\begin{itemize}
+  \item compilation fails
+  \item a commit test breaks
+  \item an environmental problem
+  \item warnings increase, or fail to decrease (``ratcheting'', p.~172)
+  \item duplication beyond a preset limit
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Added for agent PRs}
+\begin{itemize}
+  \item a test deleted, skipped or loosened
+  \item a protected path touched (\texttt{.github/}, migrations)
+  \item diff larger than the agreed limit
+  \item a new dependency without review
+  \item a secret or a SAST finding
+\end{itemize}
+\end{column}
+\end{columns}
+\pitfall{``Don't fail the commit test for some reason that hasn't been agreed upon by the whole team, or people will stop taking failures seriously'' (p.~172). Each agent gate needs a written reason.}
+\end{frame}
+
 \begin{frame}{Continuous integration discipline, applied to agents}
 \small
-\emph{Continuous Delivery} ch 3 (Continuous Integration) lists essential practices. Each maps to an agent rule:
+\emph{Continuous Delivery} ch 3, Essential Practices (pp.~66--70). Each maps to an agent rule:
 \begin{center}
 \begin{tabular}{@{}p{0.42\textwidth}p{0.5\textwidth}@{}}
 \toprule
@@ -85,12 +379,246 @@ Don't check in on a broken build & agent may not open a PR while main is red \\
 Run commit tests locally before committing & stop hook runs tests before the agent finishes \\
 Don't comment out failing tests & CI fails if a test is removed, skipped or loosened \\
 Always be prepared to revert & one intent per PR; revert is one click \\
-Time-box fixing before reverting & agent gets $N$ attempts, then the PR is closed \\
+Time-box fixing before reverting (ten minutes, p.~70) & agent gets $N$ attempts, then the PR is closed \\
 \bottomrule
 \end{tabular}
 \end{center}
 \vspace{1mm}
-Accelerate ch 4 (Technical Practices) finds these practices --- version control, deployment automation, CI, trunk-based development, test automation --- predict delivery performance.
+\emph{Accelerate} ch 4 (Technical Practices) finds these practices --- version control, deployment automation, CI, trunk-based development, test automation --- predict delivery performance.
+\end{frame}
+
+\begin{frame}{Trunk-based development and short-lived agent branches}
+\small
+\emph{Accelerate} ch 4 (pp.~91--92): teams that did well ``had fewer than three active branches at any time, their branches had very short lifetimes (less than a day) before being merged into trunk and never had `code freeze' or stabilization periods''.
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=9mm, y=7mm]
+  \draw[thick, accent] (0,0) -- (13,0) node[right] {trunk};
+  \foreach \x in {1,3.5,6,8.5,11} {
+    \draw[thick, ok] (\x,0) -- (\x+0.5,0.8) -- (\x+1.3,0.8) -- (\x+1.8,0);
+    \fill[ok] (\x+1.8,0) circle (2pt);
+  }
+  \node[ok] at (6.9,1.25) {agent branches: one task, merged within a day};
+  \draw[thick, warn] (1,0) -- (1.5,-1) -- (11.5,-1) -- (12,0);
+  \fill[warn] (12,0) circle (2pt);
+  \node[warn] at (6.5,-1.4) {long-lived branch: large batch, painful merge, nothing to bisect};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Many parallel agents make long-lived branches cheap to create and expensive to merge. Keep one task per branch, small diffs, merge or close quickly.
+  \item Accelerate ch 5 (Architecture): testability and deployability --- ``most of our testing without requiring an integrated environment'', deploy ``independently'' (p.~97) --- are what let small agent PRs flow.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 1: order the machine gates by $c/r$}
+\prop{gate ordering}{Hypotheses: gates reject independently with probabilities $r_i>0$; the stack stops at the first rejection; costs $c_i$ are in one unit. Claim: among all orders of a set of gates, $E[C]$ is minimised by sorting the gates by $c_i/r_i$ ascending.}
+\small
+\textbf{Intuition.} Put first the gate that rejects most per minute spent: it saves every later gate from running on a change that was going to be rejected anyway.
+\begin{itemize}
+  \item A cheap gate that rarely rejects (secret scan) can still go early: its ratio is small because $c$ is small.
+  \item An expensive gate that often rejects (flaky integration tests) is not automatically first: compare ratios.
+  \item The human review is placed last by \emph{policy} (it must see only changes the machine accepted), not by the ratio.
+\end{itemize}
+\src{Lista L13, Q2; numbers checked by \texttt{Listas/check/L13-check.py}.}
+\end{frame}
+
+\begin{frame}{Proposition 1: proof by an exchange argument}
+\small
+\textbf{Step 1.} Take any order and two adjacent gates $a, b$. Let $R$ be the probability that the stack reaches the first of them. Gates before them are unaffected by swapping $a$ and $b$.
+
+\textbf{Step 2.} Cost of the pair: order $(a,b)$ gives $R\,(c_a + q_a c_b)$; order $(b,a)$ gives $R\,(c_b + q_b c_a)$.
+
+\textbf{Step 3.} Gates after the pair are reached with probability $R\,q_a q_b$ in both orders, so their cost does not change.
+
+\textbf{Step 4.} $(a,b)$ is no worse iff $c_a + q_a c_b \le c_b + q_b c_a$. Substituting $q = 1-r$:
+\[
+c_a + c_b - r_a c_b \;\le\; c_b + c_a - r_b c_a \iff c_a r_b \le c_b r_a \iff \frac{c_a}{r_a} \le \frac{c_b}{r_b}.
+\]
+\textbf{Step 5.} Any order that is not sorted by $c/r$ has an adjacent inverted pair; swapping it does not increase $E[C]$. Repeating (bubble sort) reaches the sorted order, so the sorted order is optimal. \hfill$\square$
+\end{frame}
+
+\begin{frame}{Corollary: what the machine gates do to the reviewer's load}
+\small
+With review last, the human sees a change with probability $P_{\text{rev}} = \prod_{g\,\text{machine}} q_g$ and spends $P_{\text{rev}}\cdot c_{\text{review}}$ minutes per change.
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=11mm, y=30mm]
+  \draw[->] (0,0) -- (5.6,0);
+  \draw[->] (0,0) -- (0,1.12) node[above] {share still in the stack};
+  \foreach \y in {0,0.5,1} \draw (0,\y) -- (-0.08,\y) node[left] {\y};
+  \foreach \x/\l/\v in {0/start/1.0,1/G1/0.8,2/G2/0.6,3/G3/0.57,4/G4/0.513} {
+    \fill[accent!40] (\x+0.15,0) rectangle (\x+0.85,\v);
+    \node[below] at (\x+0.5,0) {\l};
+    \node[above] at (\x+0.5,\v) {\v};
+  }
+  \fill[warn!40] (4.85,0) rectangle (5.45,0.513); \node[below] at (5.15,0) {review};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Lista L13 Q2 gates: $q = 0.80, 0.75, 0.95, 0.90$, so $P_{\text{rev}} = 0.513$ and $0.513 \times 30 = 15.39$ reviewer minutes per PR instead of 30.
+  \item And the reviewer reads only changes that already build, pass tests, scans and evals.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 2: batch size and the probability a deployment fails}
+\prop{batch risk (illustrative model)}{Hypotheses: each change in a batch independently breaks production with probability $p$. Then a batch of $n$ changes fails with probability $F(n) = 1-(1-p)^n$, which increases in $n$; and finding the culprit by bisection takes $\lceil\log_2 n\rceil$ steps, against 0 for $n = 1$.}
+\small
+\textbf{Proof.} The batch is fine only if all $n$ changes are fine: $(1-p)^n$, decreasing in $n$ since $0<1-p<1$. Bisection halves the candidate set at each step. \hfill$\square$
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{tikzpicture}[font=\scriptsize, x=1.4mm, y=26mm]
+  \draw[->] (0,0) -- (43,0) node[right] {$n$};
+  \draw[->] (0,0) -- (0,1.05) node[above] {$F(n)$};
+  \foreach \y in {0,0.5,1} \draw (0,\y) -- (-0.8,\y) node[left] {\y};
+  \foreach \x in {0,10,20,30,40} \draw (\x,0) -- (\x,-0.03) node[below] {\x};
+  \draw[accent, thick] plot coordinates {(0,0.000) (4,0.185) (8,0.337) (12,0.460) (16,0.560) (20,0.642) (24,0.708) (28,0.762) (32,0.806) (36,0.842) (40,0.871)};
+  \node[accent] at (28,0.55) {$p = 0.05$};
+\end{tikzpicture}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{tabular}{@{}rrr@{}}
+\toprule
+$n$ & $F(n)$ & bisect steps \\
+\midrule
+1 & 0.050 & 0 \\
+5 & 0.226 & 3 \\
+10 & 0.401 & 4 \\
+20 & 0.642 & 5 \\
+40 & 0.871 & 6 \\
+\bottomrule
+\end{tabular}
+\\[1mm]\src{$p$ is an assumption; values from \texttt{c13\_calc.py}.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{What Proposition 2 does and does not say}
+\small
+\begin{itemize}
+  \item It does \emph{not} say small batches have fewer defects in total: with $p$ fixed, the expected number of bad changes is $np$ either way.
+  \item It says each \emph{deployment} is less likely to fail, a failure is cheaper to diagnose (one suspect instead of $\lceil\log_2 n\rceil$ bisection steps), and cheaper to undo (revert one change, keep the rest).
+  \item Independence is optimistic: changes in one batch interact, which only adds failure modes that no single change has.
+  \item \emph{Accelerate} ch 2 (p.~49), citing Reinertsen: reducing batch size ``reduces cycle times and variability in flow, accelerates feedback, reduces risk and overhead''.
+\end{itemize}
+\keyidea{Agents make it easy to produce one 3,000-line PR or forty 75-line PRs. The pipeline should make the second option the cheap one: per-PR size limits, one task per agent run.}
+\end{frame}
+
+\begin{frame}{Proposition 3: a gate the gated party can edit is not a gate}
+\prop{self-gating}{Hypotheses: the acceptance check $G$ is read from the same tree $T \oplus \Delta$ that the change $\Delta$ modifies, and $\Delta$ may modify $G$. Then for every $\Delta$ there is a $\Delta'$ (the same change plus an edit to $G$) that passes.}
+\small
+\textbf{Proof.} Let $\Delta'$ = $\Delta$ plus a replacement of $G$ by a check that always passes. The pipeline evaluates $G' = $ the version in $T\oplus\Delta'$, which passes. \hfill$\square$
+\begin{itemize}
+  \item Agents do this without malice: ``make CI green'' is satisfiable by skipping a test, loosening an assertion, or editing the workflow.
+  \item Fixes, any one breaks a hypothesis: run the checker from the base branch, not from the PR; put \texttt{.github/**} and the checker under CODEOWNERS; fail the PR when protected paths change (Code 1).
+  \item Bell et al., \emph{Agile Application Security} ch 13: harden and monitor the build and deployment chain itself --- pipeline credentials, runners, artifact integrity.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposition 4: rebuilding breaks ``what was tested is what runs''}
+\prop{build once}{Hypotheses: stage $k$ tests artifact $A_k$; production runs $A_{\text{prod}}$. If every stage promotes the same bytes, $h(A_k) = h(A_{\text{prod}})$ for a hash $h$, and every test result applies to production. If any stage rebuilds, $A_{\text{prod}}$ is a function of (commit, toolchain, dependencies, configuration) at a later time, and no earlier result applies to it unless all four are pinned.}
+\small
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, node distance=3mm and 6mm,
+  st/.style={draw, rounded corners, align=center, minimum height=8mm, minimum width=19mm}]
+  \node[st, fill=accent!12] (b) {commit stage\\build $A$, $h(A)$};
+  \node[st, fill=gray!10, right=of b] (r) {artifact\\repository};
+  \node[st, right=of r] (t) {test env\\check $h$};
+  \node[st, right=of t] (s) {staging\\check $h$};
+  \node[st, fill=ok!15, right=of s] (p) {production\\check $h$};
+  \foreach \x/\y in {b/r,r/t,t/s,s/p} \draw[-Stealth, thick] (\x) -- (\y);
+  \node[below=2mm of r, font=\scriptsize, align=center, text width=60mm] {configuration per environment is injected at deploy time, from version control};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item \emph{CD} ch 5 (pp.~113--114): ``If we re-create binaries, we run the risk that some change will be introduced between the creation of the binaries and their release''.
+  \item With agents merging all day, ``rebuild from head of main'' almost guarantees that a later, untested commit ships (Lista L13, Q10).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Error budgets: exposure is linear in the share of traffic}
+\small
+Request-based SLO $s$, $N$ requests per window $W$ spread evenly, a bad release that raises the error rate to $e$ for a time $T$, exposed to a share $x$ of traffic:
+\[
+\text{failed requests} \;=\; x \cdot \frac{N}{W}\cdot T \cdot e,
+\qquad
+\text{share of budget} \;=\; \frac{x\,N T e / W}{(1-s)\,N} \;=\; \frac{x\,e}{1-s}\cdot\frac{T}{W}.
+\]
+\begin{itemize}
+  \item The budget spent is proportional to $x$ (canary size), $e$ (how bad), and $T$ (time to detect and roll back). Release patterns shrink $x$; observability and rollback shrink $T$; gates shrink the chance that $e$ is large.
+  \item $\frac{e}{1-s}$ is the burn rate $b$. At $s = 99.95\%$ and $e = 2\%$: $b = 40$, so full traffic exhausts a 28-day budget in $672/40 = 16.8$ hours; a 5\% canary burns at $b = 2$, i.e.\ in 14 days (\texttt{c13\_calc.py}).
+  \item The approximation ignores the baseline error rate, as Lista L13 Q4 does.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Deploying vs releasing (\emph{Continuous Delivery} ch 10)}
+\begin{itemize}
+  \item \textbf{Deploy $\neq$ release}: ship code dark, turn it on with a feature flag, turn it off without a deploy.
+  \item \textbf{Blue-green deployments}: two identical environments; switch the router; switch back to roll back.
+  \item \textbf{Canary releasing}: expose a small share of users first; compare error rates and latency before widening.
+  \item \textbf{Rollback is a feature}: rehearse it. Schema migrations must be backward compatible (expand, migrate, contract).
+  \item For LLM features: release a new prompt or model version as a flag or canary too, with the eval suite as the promotion check.
+\end{itemize}
+\keyidea{The cheaper it is to undo a change, the less you depend on catching every defect in review.}
+\end{frame}
+
+\begin{frame}{Blue-green deployments (\emph{CD} ch 10, p.~261)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 10mm,
+  st/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=26mm}]
+  \node[st, fill=gray!10] (u) {users};
+  \node[st, fill=yellow!20, right=of u] (r) {router};
+  \node[st, fill=ok!20, above right=2mm and 12mm of r] (g) {green: version $x$\\(production)};
+  \node[st, fill=accent!20, below right=2mm and 12mm of r] (b) {blue: version $x{+}1$\\warm-up, smoke tests};
+  \draw[-Stealth, thick] (u) -- (r);
+  \draw[-Stealth, thick, ok] (r) -- node[above, sloped, font=\scriptsize] {all traffic} (g);
+  \draw[-Stealth, dashed, accent] (r) -- node[below, sloped, font=\scriptsize] {after switch} (b);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item Deploy the new version to the idle environment, warm it up, smoke-test it. Release = change the router; per \emph{CD} the switchover ``can typically be performed in much less than a second''.
+  \item Rollback = switch the router back. The old environment is still running.
+  \item Watch out for the database: both colours usually share it, so schema changes must work with both versions (expand, migrate, contract).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Canary releasing (\emph{CD} ch 10, p.~263)}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 10mm,
+  st/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=26mm}]
+  \node[st, fill=gray!10] (u) {users};
+  \node[st, fill=yellow!20, right=of u] (r) {router / flag};
+  \node[st, fill=ok!20, above right=2mm and 12mm of r] (o) {version $x$};
+  \node[st, fill=accent!20, below right=2mm and 12mm of r] (n) {version $x{+}1$};
+  \node[st, fill=warn!10, right=12mm of r, xshift=36mm] (m) {compare: errors,\\latency, evals};
+  \draw[-Stealth, thick] (u) -- (r);
+  \draw[-Stealth, thick, ok] (r) -- node[above, sloped, font=\scriptsize] {95\%} (o);
+  \draw[-Stealth, thick, accent] (r) -- node[below, sloped, font=\scriptsize] {5\%} (n);
+  \draw[-Stealth, dashed] (o) -- (m); \draw[-Stealth, dashed] (n) -- (m);
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item ``Rolling out a new version of an application to a subset of the production servers to get fast feedback \ldots\ without impacting the majority of users'' (p.~263).
+  \item Promotion rule decided in advance: widen only if the canary's error rate and latency are no worse than the baseline's (and, for LLM features, its online eval scores).
+  \item Assignment must be sticky per user, or one user sees both versions (Code 4, C\#).
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Expand, migrate, contract: schema changes you can roll back}
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=10mm, y=8mm]
+  \foreach \x/\t/\c in {0/{1. expand:\\add new column,\\nullable}/accent!12, 3.5/{2. deploy code that\\writes both, reads old}/accent!18, 7/{3. migrate data;\\switch reads to new}/yellow!20, 10.5/{4. contract: drop the\\old column (later)}/ok!15} {
+    \node[draw, rounded corners, fill=\c, align=center, minimum width=30mm, minimum height=11mm] at (\x+1.4,0) {\t};
+  }
+  \foreach \x in {3.0,6.5,10.0} \draw[-Stealth, thick] (\x-0.05,0) -- (\x+0.45,0);
+  \draw[decorate, decoration={brace, amplitude=5pt, mirror}] (-0.1,-1) -- (10.0,-1) node[midway, below=5pt, align=center] {every step can be rolled back by redeploying the previous version};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item A destructive migration (drop, rename) in the same PR as the code that needs it makes rollback impossible: the old code no longer matches the schema.
+  \item This is why the gate stack treats \texttt{migrations/} as a protected path: an agent PR that touches it goes to a human who checks that it is the expand step only.
+  \item The same pattern applies to API contracts and to prompt formats that other services parse.
+\end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]{Headless agents in CI}
@@ -98,14 +626,13 @@ Accelerate ch 4 (Technical Practices) finds these practices --- version control,
 # Claude Code non-interactive mode: print result, structured output, bounded tools
 claude -p "Fix the failing test in tests/test_dates.py. Do not edit tests." \
   --output-format json \
-  --allowedTools "Read,Edit,Bash(pytest:*)" \
-  --max-turns 20
+  --allowedTools "Read,Edit,Bash(pytest *)"
 \end{lstlisting}
-\small
+\footnotesize
 \begin{itemize}
-  \item \texttt{-p} runs one task without a UI; \texttt{-{}-output-format json} gives a machine-readable result; \texttt{-{}-allowedTools} and \texttt{-{}-max-turns} bound what it can do and for how long.
-  \item The CI runner is the sandbox: ephemeral, no production credentials, egress restricted where possible.
-  \item Same idea in other tools: OpenAI Codex and GitHub Copilot both offer agent modes that run against a repository and open PRs (see their docs).
+  \item \texttt{-p} (\texttt{-{}-print}) runs one task without a UI; \texttt{-{}-output-format json} gives a single machine-readable result; \texttt{-{}-allowedTools} bounds what it may run. Flags as listed by \texttt{claude -{}-help}; older docs write the pattern as \texttt{Bash(pytest:*)}.
+  \item Bound time and turns too: \texttt{timeout-minutes} on the CI job; the turn-limit flag \texttt{-{}-max-turns} appears in the headless docs but not in \texttt{claude -{}-help} on the version used for this deck --- check yours.
+  \item The CI runner is the sandbox: ephemeral, no production credentials, egress restricted. Codex and Copilot offer similar agent modes that open PRs (see their docs).
 \end{itemize}
 \pitfall{Issue and PR text are attacker-controlled input to a privileged agent (Class 10). Restrict who can trigger the agent, and give its token the narrowest permissions.}
 \end{frame}
@@ -126,12 +653,13 @@ claude -p "Fix the failing test in tests/test_dates.py. Do not edit tests." \
 \small
 \begin{itemize}
   \item Case studies from CS146S F26 W8: Stripe's ``Minions'' (one-shot, end-to-end coding agents), Spotify's background coding agent (fleet-wide migrations), Ramp's background agent; LangChain's Open SWE as open-source reference.
-  \item Common pattern in those write-ups: well-scoped tasks, a standard environment, CI as the arbiter, a human merges.
+  \item Common pattern in those write-ups: sandboxed environment per task, the same CI as humans, small PRs, a human approving merges.
+  \item The software-factory idea (F26 W9) extends this to many parallel agents working through a backlog --- which multiplies the load on the right-hand side.
 \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]{Sketch: GitHub Actions workflow}
-\begin{lstlisting}
+\begin{lstlisting}[language=yaml]
 on:
   issues:
     types: [labeled]
@@ -139,6 +667,7 @@ jobs:
   agent:
     if: github.event.label.name == 'agent'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions: { contents: write, pull-requests: write, issues: write }
     steps:
       - uses: actions/checkout@v4
@@ -148,23 +677,33 @@ jobs:
           prompt: |
             Implement issue #${{ github.event.issue.number }} and open a PR.
             Run the test suite before finishing. Never edit files under tests/golden/.
-          claude_args: "--max-turns 30"
 \end{lstlisting}
-\small Inputs \texttt{anthropic\_api\_key}, \texttt{prompt}, \texttt{claude\_args} as in the action's usage docs (v1). Branch protection, not the prompt, enforces that tests pass and a human approves.
+\small Inputs \texttt{anthropic\_api\_key} and \texttt{prompt} as in the action's usage docs (v1). Branch protection, not the prompt, enforces that tests pass and a human approves.
 \end{frame}
 
-\begin{frame}{Deploying and releasing (\emph{Continuous Delivery} ch 10)}
+\begin{frame}{Trust boundaries of the agent job}
+\begin{center}
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 9mm,
+  st/.style={draw, rounded corners, align=center, minimum height=9mm, minimum width=24mm}]
+  \node[st, fill=warn!15] (in) {issue / comment text\\(untrusted)};
+  \node[st, fill=accent!20, right=of in] (ag) {agent in\\ephemeral runner};
+  \node[st, fill=gray!10, above right=1mm and 12mm of ag] (tok) {job token:\\contents, PRs only};
+  \node[st, fill=gray!10, right=12mm of ag] (net) {network\\(restricted)};
+  \node[st, fill=gray!10, below right=1mm and 12mm of ag] (sec) {secrets: API key\\only, no prod};
+  \node[st, fill=ok!15, below=of in] (pr) {branch + PR\\$\to$ gates $\to$ human};
+  \draw[-Stealth, thick, warn] (in) -- node[above, font=\scriptsize] {as data} (ag);
+  \draw[-Stealth] (ag) -- (tok); \draw[-Stealth] (ag) -- (net); \draw[-Stealth] (ag) -- (sec);
+  \draw[-Stealth, thick] (ag) |- (pr);
+  \node[draw=warn, dashed, thick, rounded corners, fit=(ag)(tok)(net)(sec), inner sep=4pt] {};
+\end{tikzpicture}
+\end{center}
+\small
 \begin{itemize}
-  \item \textbf{Deploy $\neq$ release}: ship code dark, turn it on with a feature flag, turn it off without a deploy.
-  \item \textbf{Blue-green deployments}: two identical environments; switch the router; switch back to roll back.
-  \item \textbf{Canary releasing}: expose a small share of users first; compare error rates and latency before widening.
-  \item \textbf{Rollback is a feature}: rehearse it. Schema migrations must be backward compatible (expand, migrate, contract).
-  \item For LLM features: release a new prompt or model version as a flag or canary too, with the eval suite as the promotion check.
+  \item Lethal trifecta (Class 10): private data + untrusted input + a way to send data out. The job must never have all three; remove production secrets first.
+  \item Never paste \texttt{\$\{\{ github.event.comment.body \}\}} into a shell line: pass untrusted text through an environment variable or a file (Lista L13, Q6).
 \end{itemize}
-\keyidea{The cheaper it is to undo a change, the less you depend on catching every defect in review.}
 \end{frame}
 
-\section{Operations}
 \begin{frame}{Observability and AI-assisted incident response}
 \small
 \begin{itemize}
@@ -186,46 +725,472 @@ jobs:
 \end{center}
 \end{frame}
 
-\section{Measuring}
-\begin{frame}{DORA's software delivery metrics}
-\small
-\emph{Accelerate} ch 2 (Measuring Performance) introduced four measures and found that high performers do better on throughput \emph{and} stability --- no trade-off. DORA's current guide lists five:
+\begin{frame}{Three classes of action for an incident agent}
 \begin{center}
-\begin{tabular}{@{}llp{0.44\textwidth}@{}}
+\begin{tikzpicture}[font=\footnotesize, node distance=4mm and 8mm,
+  st/.style={draw, rounded corners, align=center, minimum height=18mm, text width=38mm}]
+  \node[st, fill=ok!15] (a) {\textbf{A --- agent alone}\\read logs, metrics, traces; correlate with deploys; post a summary};
+  \node[st, fill=yellow!20, right=of a] (b) {\textbf{B --- pre-approved, reversible}\\roll back via pipeline; flip a flag off; scale within limits; logged and announced};
+  \node[st, fill=warn!15, right=of b] (c) {\textbf{C --- human decides}\\data repair, credential rotation, deleting anything, any write outside the runbook};
+  \draw[-Stealth, thick] (a) -- node[above, font=\scriptsize] {} (b);
+  \draw[-Stealth, thick] (b) -- (c);
+  \node[below=2mm of b, font=\scriptsize] {irreversibility and blast radius increase $\rightarrow$};
+\end{tikzpicture}
+\end{center}
+\small
+\begin{itemize}
+  \item The test for B: undone by a known step (redeploy the previous artifact, flip the flag back), bounded by configuration, executed through the existing tooling.
+  \item Everything the agent did is in the incident timeline, so the postmortem can review the agent too.
+  \item Lista L13, Q8 classifies eight concrete actions (in-class exercise 2).
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Worked examples}
+\begin{frame}{Worked example 1: the commit stage (Lista L13, Q1)}
+\small
+\textbf{Problem.} A team that merges many agent PRs lists candidate checks with run times on one runner (minutes). Built on \emph{CD} ch 3, printed p.~61 [PDF p.~95], and ch 7.
+\begin{center}\footnotesize
+\begin{tabular}{lr@{\qquad}lr}
 \toprule
-Group & Metric & Meaning \\
+Check & min & Check & min\\
 \midrule
-Throughput & Change lead time & commit to running in production \\
- & Deployment frequency & how often you deploy to production \\
- & Failed deployment recovery time & time to recover from a deployment that failed \\
-Instability & Change fail rate & share of deployments that need immediate intervention \\
- & Deployment rework rate & share of deployments that are unplanned fixes for production issues \\
+Compile, warnings as errors & 1.5 & Integration tests (database container) & 9\\
+Unit tests & 3.0 & Full LLM eval suite (40 tasks $\times$ 3 trials) & 25\\
+Format, lint, type check & 0.5 & UI acceptance tests & 35\\
+SAST on the diff & 1.0 & Capacity test & 60\\
+Secret scan & 0.3 & & \\
+SCA (dependency advisories) & 0.7 & & \\
 \bottomrule
 \end{tabular}
 \end{center}
-\footnotesize Source: \url{https://dora.dev/guides/dora-metrics-four-keys/} (check exact definitions there).
+\begin{enumerate}[(a)]
+  \item Which checks go into the commit stage, and which later? Use \emph{CD}'s guidance on build time.
+  \item Commit-stage time sequentially, and with checks that do not need the binary run in parallel (unit tests need it)?
+  \item Why does this stage matter more when most PRs come from agents?
+\end{enumerate}
 \end{frame}
 
-\begin{frame}[fragile]{Worked code: computing the metrics from deploy records}
-\begin{lstlisting}[language=Python]
-from statistics import median
-from datetime import timedelta
+\begin{frame}{Worked example 1: steps and answer}
+\small
+\textbf{(a) Method: the time budget} (``ten minutes is about the limit, five minutes is better'', p.~61). Commit stage: compile, unit tests, lint/type check, SAST, secret scan, SCA --- fast, each able to reject a change alone. Acceptance: integration tests, full eval suite; later: UI and capacity tests. LLM-facing changes may run a small smoke eval at commit time.
 
-# one record per production deployment, from CI and incident tooling
-def dora(deploys: list[dict], weeks: float) -> dict:
-    hours = lambda td: td / timedelta(hours=1)
-    failed = [d for d in deploys if d["failed"]]
-    return {
-        "deploys_per_week": len(deploys) / weeks,
-        "lead_time_h_median": median(hours(d["deployed_at"] - c)
-                                     for d in deploys for c in d["commit_times"]),
-        "change_fail_rate": len(failed) / len(deploys),
-        "recovery_h_median": median(hours(d["restored_at"] - d["deployed_at"])
-                                    for d in failed) if failed else None,
-        "rework_rate": sum(d["unplanned_fix"] for d in deploys) / len(deploys),
-    }
+\textbf{(b) Timing.} Sequential: $1.5+3.0+0.5+1.0+0.3+0.7 = 7.0$ min. Parallel: critical path = compile then unit tests $= 4.5$ min.
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=12mm, y=3.2mm]
+  \draw[->] (0,0) -- (7.3,0) node[right] {min};
+  \foreach \x in {0,1,...,7} \draw (\x,0) -- (\x,-0.2) node[below] {\x};
+  \fill[accent!50] (0,1) rectangle (1.5,1.8); \node at (0.75,1.4) {compile};
+  \fill[accent!30] (1.5,1) rectangle (4.5,1.8); \node at (3,1.4) {unit tests};
+  \fill[gray!30] (0,2.1) rectangle (0.5,2.9); \fill[gray!30] (0,3.2) rectangle (1.0,4.0); \fill[gray!30] (0,4.3) rectangle (0.3,5.1); \fill[gray!30] (0,5.4) rectangle (0.7,6.2);
+  \node[anchor=west] at (1.1,3.6) {lint, SAST, secrets, SCA};
+  \draw[warn, thick, dashed] (4.5,0) -- (4.5,6.2) node[above] {4.5};
+  \draw[ok, thick, dashed] (5,0) -- (5,6.2) node[above right] {``better'': 5};
+\end{tikzpicture}
+\end{center}
+\textbf{(c)} Agents iterate against the commit stage: fast, strict feedback is something they act on within the same run.
+\textbf{Answer.} 7.0 min sequential, 4.5 min parallel; slow checks move to later stages.
+\end{frame}
+
+\begin{frame}{Worked example 2: ordering the gates (Lista L13, Q2)}
+\small
+\textbf{Problem.} Five gates, the pipeline stops at the first rejection; costs in minutes; rejection probabilities measured on past agent PRs, assumed independent.
+\begin{center}
+\begin{tabular}{llrrr}
+\toprule
+Gate & Content & $c_i$ & $r_i$ & $c_i/r_i$\\
+\midrule
+G1 & format, lint, type check & 1 & 0.20 & 5\\
+G2 & unit and integration tests & 8 & 0.25 & 32\\
+G3 & SAST, SCA, secret scan & 3 & 0.05 & 60\\
+G4 & eval suite & 20 & 0.10 & 200\\
+G5 & human review & 30 & 0.15 & ---\\
+\bottomrule
+\end{tabular}
+\end{center}
+(a) Expected cost of ``review first, CI later'': G5, G4, G2, G3, G1. (b) Review stays last: best order of G1--G4 and its cost. (c) Share of PRs reaching the human and reviewer minutes per PR.
+
+\textbf{(a) Step.} $E = 30 + 0.85(20) + 0.85(0.9)(8) + 0.85(0.9)(0.75)(3) + 0.85(0.9)(0.75)(0.95)(1)$\\
+$\phantom{\textbf{(a) Step.} E} = 30 + 17 + 6.12 + 1.72125 + 0.5450625 = 55.39$ min.
+\end{frame}
+
+\begin{frame}{Worked example 2: steps, answer, interpretation}
+\small
+\textbf{(b) Method.} Proposition 1: sort machine gates by $c/r$: G1 (5), G2 (32), G3 (60), G4 (200), then G5.
+\vspace{-2mm}
+\begin{align*}
+E &= 1 + 0.8(8) + 0.8(0.75)(3) + 0.8(0.75)(0.95)(20) + 0.8(0.75)(0.95)(0.9)(30)\\
+  &= 1 + 6.4 + 1.8 + 11.4 + 15.39 = 35.99 \text{ min}.
+\end{align*}
+A brute force over the 24 orders of G1--G4 gives the same order (\texttt{Listas/check/L13-check.py}).
+
+\textbf{(c)} Share reaching review: $0.8 \times 0.75 \times 0.95 \times 0.9 = 0.513$; reviewer time $0.513 \times 30 = 15.39$ min per PR, against 30 in order (a).
+
+\textbf{Answer.} (a) 55.39 min; (b) G1, G2, G3, G4, G5 at 35.99 min; (c) 51.3\% reach review, 15.39 reviewer minutes per PR.
+
+\textbf{Interpretation.} 35\% less expected cost and half the human attention. The $r_i$ are measured, not assumed: re-estimate them as the agent or the codebase changes, and re-sort.
+\end{frame}
+
+\begin{frame}{Worked example 3: DORA metrics from a log (Lista L13, Q3)}
+\small
+\textbf{Problem.} Production deployments, 2026-11-02 to 2026-11-15 (two weeks); one change each. \emph{Accelerate} ch 2, PDF pp.~47--50.
+\begin{center}
+\footnotesize
+\begin{tabular}{llllcl}
+\toprule
+Id & Origin & First commit & Deployed & Failed & Restored\\
+\midrule
+D1 & human & 11-02 09:00 & 11-02 15:00 & 0 & \\
+D2 & agent & 11-02 10:00 & 11-03 10:00 & 1 & 11-03 11:30\\
+D3 & human & 11-03 08:00 & 11-03 12:00 & 0 & \\
+D4 & agent & 11-04 09:00 & 11-04 13:00 & 0 & \\
+D5 & agent & 11-05 14:00 & 11-06 10:00 & 0 & \\
+D6 & human & 11-06 09:00 & 11-09 09:00 & 1 & 11-09 13:00\\
+D7 & agent & 11-09 10:00 & 11-09 12:00 & 1 & 11-09 12:30\\
+D8 & human & 11-10 09:00 & 11-10 17:00 & 0 & \\
+D9 & agent & 11-11 09:00 & 11-12 09:00 & 0 & \\
+D10 & agent & 11-12 13:00 & 11-13 09:00 & 0 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+(a) Deployment frequency, median lead time, change fail rate, median time to restore: all, agent, human. Which are throughput, which stability? (b) A manager concludes ``human changes are safer and faster''. Reply.
+\end{frame}
+
+\begin{frame}{Worked example 3: lead times step by step}
+\small
+\textbf{Method.} Lead time = deployed $-$ first commit (``from code committed to code successfully running in production''); restore time = restored $-$ deployed, failed deployments only.
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=1.6mm, y=5mm]
+  \draw[->] (0,0) -- (78,0) node[right] {hours};
+  \foreach \x in {0,12,24,36,48,60,72} \draw (\x,0) -- (\x,-0.2) node[below] {\x};
+  \foreach \v/\y/\c/\n in {6/1/accent/D1,24/2/warn/D2,4/3/accent/D3,4/4/warn/D4,20/5/warn/D5,72/6/accent/D6,2/7/warn/D7,8/8/accent/D8,24/9/warn/D9,20/10/warn/D10} {
+    \fill[\c!50] (0,\y*0.55) rectangle (\v,\y*0.55+0.4);
+    \node[anchor=west] at (\v+0.5,\y*0.55+0.2) {\n\ \v};
+  }
+  \node[warn, anchor=west] at (40,4.6) {agent};
+  \node[accent, anchor=west] at (40,4.0) {human};
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item All, sorted: 2, 4, 4, 6, 8, 20, 20, 24, 24, 72; median $=(8+20)/2 = 14$ h.
+  \item Agent: 2, 4, 20, 20, 24, 24; median $= 20$ h. Human: 4, 6, 8, 72; median $=(6+8)/2 = 7$ h.
+  \item The human mean would be 22.5 h: the 72-hour outlier (D6, over a weekend) is why lead time is reported as a median.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Worked example 3: the other metrics, and the reply}
+\small
+\textbf{Steps.} Frequency: $10/2 = 5$ per week (agent 3, human 2). Change fail rate: $3/10 = 0.30$ (agent $2/6 = 0.333$, human $1/4 = 0.25$). Restore: D2 1.5 h, D6 4 h, D7 0.5 h; median 1.5 h (agent 1.0 h, human 4 h). Throughput: frequency and lead time; stability: change fail rate and time to restore.
+\begin{center}
+\begin{tabular}{lrrrrr}
+\toprule
+ & $n$ & per week & lead (h) & CFR & restore (h)\\
+\midrule
+all & 10 & 5.0 & 14.0 & 0.300 & 1.5\\
+agent & 6 & 3.0 & 20.0 & 0.333 & 1.0\\
+human & 4 & 2.0 & 7.0 & 0.250 & 4.0\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{(b) Reply.} Six and four deployments cannot support it. One more failure moves a rate by 17--25 points; 95\% Wilson intervals for CFR are $[0.097,\,0.700]$ (agent) and $[0.046,\,0.699]$ (human), and a bootstrap 95\% interval for the difference is $[-0.50,\,0.67]$ (\texttt{c13\_calc.py}). The agent group also restores faster. The groups are not matched on task type or size (example 4).
+
+\textbf{Interpretation.} Report counts next to every rate; collect more weeks before deciding anything.
+\end{frame}
+
+\begin{frame}{Worked example 4: a fair comparison (Lista L13, Q7)}
+\small
+\textbf{Problem.} Two weeks of deployments by origin and diff size (small: at most 50 changed lines).
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{Agent} & \multicolumn{2}{c}{Human}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Size & deploys & failed & deploys & failed\\
+\midrule
+Small & 40 & 4 & 20 & 1\\
+Large & 10 & 4 & 40 & 12\\
+\bottomrule
+\end{tabular}
+\end{center}
+(a) Change fail rate of each origin overall and within each size. (b) Standardize to the combined mix (60 small, 50 large). (c) Design a comparison that supports a causal claim.
+
+\textbf{(a) Steps.} Overall: agent $8/50 = 0.16$, human $13/60 = 0.2167$ --- agents look safer. Small: agent $4/40 = 0.10$ vs human $1/20 = 0.05$. Large: agent $4/10 = 0.40$ vs human $12/40 = 0.30$ --- agents are worse in \emph{both} strata.
+
+This is \textbf{Simpson's paradox}: 80\% of agent deployments are small (low risk) against 33\% of human ones, so the overall rates compare different mixes of work.
+\end{frame}
+
+\begin{frame}{Worked example 4: standardization and design}
+\small
+\textbf{(b) Method: direct standardization.} Apply each origin's stratum rates to one common mix, weights $60/110$ and $50/110$:
+\[
+\text{agent: } \tfrac{60(0.10) + 50(0.40)}{110} = \tfrac{26}{110} = 0.2364,
+\quad
+\text{human: } \tfrac{60(0.05) + 50(0.30)}{110} = \tfrac{18}{110} = 0.1636.
+\]
+On the same mix, the agent change fail rate is about 7 points \emph{higher}.
+
+\textbf{(c) Design.}
+\begin{itemize}
+  \item Take a backlog of eligible issues, stratify by type and expected size, and \emph{randomize} each issue to agent or human (the METR design, Class 11). The lab's ``decide per issue before you start it'' is the weak version of this.
+  \item Same pipeline and gates for both; outcome metrics fixed in advance (lead time, CFR, rework, review time, money per merged PR).
+  \item Report counts per stratum and intervals; never compare all agent PRs with all human PRs unstratified.
+\end{itemize}
+\textbf{Answer.} (a) 0.16 vs 0.2167 overall, but worse in each stratum; (b) 0.2364 vs 0.1636.
+\end{frame}
+
+\begin{frame}{Worked example 5: error budget for a release (Lista L13, Q4)}
+\small
+\textbf{Problem.}
+\begin{enumerate}[(a)]
+  \item Availability SLO 99.9\% over 30 days. Minutes of unavailability allowed? Two incidents lasted 12 and 25 minutes: what is left, in minutes and as a share?
+  \item Request-based SLO: 99.95\% of requests succeed over 30 days; 50 million requests per window, spread evenly. An agent-written version raises the error rate to 2\% until noticed after 2 hours. Failed requests if released to everyone, and as a 5\% canary? Share of budget?
+  \item Given (a), what to do with the large agent-written refactoring queued for release?
+\end{enumerate}
+\textbf{Method.} $B = (1-s)W$ or $(1-s)N$; failed requests $= x \cdot (N/W) \cdot T \cdot e$ (mechanism slide on error budgets). Ignore the baseline error rate.
+
+\textbf{(a) Steps.} $W = 30 \times 24 \times 60 = 43{,}200$ min; $B = 0.001 \times 43{,}200 = 43.2$ min. Used $12 + 25 = 37$; left $6.2$ min $= 6.2/43.2 = 14.35\%$.
+\end{frame}
+
+\begin{frame}{Worked example 5: steps (b), (c) and interpretation}
+\small
+\textbf{(b) Steps.} Allowed failures: $0.0005 \times 50{,}000{,}000 = 25{,}000$. Requests per hour: $50{,}000{,}000/720 = 69{,}444.4$.
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Release & failed requests & share of budget\\
+\midrule
+Everyone ($x = 1$) & $69{,}444.4 \times 2 \times 0.02 = 2{,}777.8$ & 11.1\% \\
+5\% canary ($x = 0.05$) & $0.05 \times 2{,}777.8 = 138.9$ & 0.56\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{(c)} With 14\% of the budget left, risky changes wait or ship behind a flag and a canary with automatic rollback; SRE practice is to slow or freeze feature releases when the budget is exhausted and spend the effort on reliability.
+
+\textbf{Answer.} (a) 43.2 min budget, 6.2 min (14.35\%) left; (b) 2{,}777.8 (11.1\%) vs 138.9 (0.56\%); (c) canary or wait.
+
+\textbf{Interpretation.} The budget, not the author (agent or human), decides how much risk a release may take. Halving detection time $T$ halves both numbers.
+\src{Numbers: \texttt{Listas/check/L13-check.py}. Canary releasing: \emph{CD} ch 10, printed p.~263 [PDF p.~297].}
+\end{frame}
+
+\begin{frame}{Worked example 6: build once (Lista L13, Q10)}
+\small
+\textbf{Problem.} The pipeline runs \texttt{dotnet publish} from the head of \texttt{main} in every stage: test, staging, and production two hours later. The LLM feature reads its prompt from \texttt{prompts/answer.txt} at build time and the model id from an environment variable set by hand in each environment. An agent PR merged between the staging and production builds. (a) What reached production, and what had been tested? (b) Redesign so that what is tested is what is deployed. (c) Try a new prompt on 5\% of users, off in seconds: how?
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize, x=9.5mm, y=5mm]
+  \draw[thick, accent, ->] (0,0) -- (12.5,0) node[right] {\texttt{main}};
+  \foreach \x/\l in {1/c1, 5/c2, 9/c3} { \fill[accent] (\x,0) circle (2pt); \node[above] at (\x,0.1) {\l}; }
+  \node[below, align=center] at (9,-0.1) {agent PR\\merged};
+  \draw[-Stealth] (1,-1.3) -- (1,-0.2); \node[below, align=center] at (1,-1.3) {build \#1\\test env};
+  \draw[-Stealth] (5,-1.3) -- (5,-0.2); \node[below, align=center] at (5,-1.3) {build \#2\\staging};
+  \draw[-Stealth, warn, thick] (11,-1.3) -- (11,-0.2); \node[below, align=center, warn] at (11,-1.3) {build \#3\\production};
+\end{tikzpicture}
+\end{center}
+\src{Built on \emph{CD} ch 5, ``Only Build Your Binaries Once'', printed p.~113 [PDF p.~147], and ch 10, printed pp.~261--263 [PDF pp.~295--297].}
+\end{frame}
+
+\begin{frame}{Worked example 6: steps and answer}
+\small
+\textbf{(a)} Production got build \#3: a later commit, including the agent PR, that no stage tested, compiled in a different context, with a prompt and a model id that may differ from staging. \emph{CD} p.~113: ``Every time you compile the code, you run the risk of introducing some difference.''
+
+\textbf{(b) Redesign.}
+\begin{itemize}
+  \item Build once in the commit stage; version the artifact by commit hash; store it in an artifact repository; promote the \emph{same} artifact (check its hash) through test, staging and production (Proposition 4).
+  \item Inject only environment-specific configuration at deploy time, from version control, never by hand.
+  \item Treat prompt version and model id as released configuration, recorded with every deploy and every logged response (Class 12).
+\end{itemize}
+\textbf{(c)} Deploy both prompt versions dark; release with a flag or canary sending 5\% of traffic to the new one; compare eval scores, error rates and latency; widen, or flip the flag off --- no redeploy.
+
+\textbf{Interpretation.} With agents merging all day, ``rebuild from head'' is no longer an edge case; it is the normal case.
+\end{frame}
+
+% ===============================================================
+\section{Code}
+\begin{frame}[fragile]{Code 1 (Python): a protected-path checker that does not leak}
+\begin{lstlisting}[language=Python]
+import sys
+from pathlib import PurePosixPath
+PROTECTED_TOP, TEST_DIRS = {".github", "migrations"}, {"tests", "test"}
+def is_test(path: str) -> bool:
+    p = PurePosixPath(path)
+    return any(part in TEST_DIRS for part in p.parts[:-1]) or p.name.startswith("test_")
+def reasons(name_status: str) -> list[str]:
+    out = []
+    for line in name_status.splitlines():       # a blank line yields no paths
+        status, *paths = line.split("\t")
+        for path in paths:                    # both sides of a rename
+            if PurePosixPath(path).parts[0] in PROTECTED_TOP:
+                out.append(f"protected path: {path}")
+            elif is_test(path):
+                kind = "deleted test" if status == "D" else "test changed"
+                out.append(f"{kind}: {path}")
+    return out
 \end{lstlisting}
-\small Split the records by origin (agent PR vs human PR) and compute both sets. With a few dozen deployments, put bootstrap intervals on the differences (Class 11).
+\footnotesize Reads \texttt{git diff -{}-name-status}: sees deletions and \emph{both} sides of a rename. Lista L13, Q5 (\texttt{Listas/check/L13/protected\_paths.py}).
+\end{frame}
+
+\begin{frame}[fragile]{Code 1: run it, and how to verify it}
+\begin{lstlisting}[language=Python]
+if __name__ == "__main__":
+    found = reasons(sys.stdin.read())
+    print("Needs human review:" if found else "No protected changes.", *found, sep="\n  ")
+    sys.exit(1 if found else 0)
+\end{lstlisting}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Input} (\texttt{-{}-name-status}, tab-separated):
+\begin{lstlisting}
+M  src/orders/service.py
+M  tests/test_orders.py
+D  tests/test_refunds.py
+A  .github/workflows/agent.yml
+M  src/orders/tests/test_tax.py
+R100  migrations/0007_add_index.sql  db/0007_add_index.sql
+M  docs/README.md
+\end{lstlisting}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Observed output}, exit code 1:
+\begin{lstlisting}
+Needs human review:
+  test changed: tests/test_orders.py
+  deleted test: tests/test_refunds.py
+  protected path: .github/workflows/agent.yml
+  test changed: src/orders/tests/test_tax.py
+  protected path: migrations/0007_add_index.sql
+\end{lstlisting}
+\end{column}
+\end{columns}
+\small
+\textbf{Verify}: the naive \texttt{startswith((".github/", "tests/", "migrations/"))} on \texttt{-{}-name-only} flags 3 and misses the nested test and the renamed migration; this version flags all 5. In CI: \texttt{git diff -{}-name-status origin/main...HEAD | python protected\_paths.py}, with the script taken from the \emph{base} branch (Proposition 3).
+\end{frame}
+
+\begin{frame}[fragile]{Code 2 (Python): DORA metrics from a deploy log}
+\begin{lstlisting}[language=Python]
+import pandas as pd
+
+WEEKS = 2.0
+def dora(df: pd.DataFrame) -> pd.Series:
+    lead_h = (df.deployed - df.first_commit).dt.total_seconds() / 3600
+    restore_h = (df.restored - df.deployed).dt.total_seconds() / 3600
+    return pd.Series({"n": len(df), "deploys_per_week": len(df) / WEEKS,
+                      "lead_median_h": lead_h.median(),
+                      "change_fail_rate": df.failed.mean(),
+                      "restore_median_h": restore_h[df.failed == 1].median()})
+
+df = pd.read_csv("deploys.csv", parse_dates=["first_commit", "deployed", "restored"])
+rows = {"all": dora(df)} | {o: dora(g) for o, g in df.groupby("origin")}
+print(pd.DataFrame(rows).T.round(4))
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item Same computation as \texttt{Listas/check/L13/dora.py}. \textbf{Verify} against a hand calculation: on the WE3 log it must print \texttt{all 10, 5.0, 14.0, 0.3, 1.5}; \texttt{agent 6, 3.0, 20.0, 0.3333, 1.0}; \texttt{human 4, 2.0, 7.0, 0.25, 4.0} --- the check script asserts exactly these.
+  \item The lab's \texttt{metrics.py} does the same from \texttt{prs.csv}, with first commit $\to$ merged as lead time.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 3 (YAML): the gates every PR must pass}
+\begin{lstlisting}[language=yaml]
+name: gates
+on: pull_request
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r requirements.txt
+      - run: ruff check . && pytest -q && semgrep scan --error
+      - run: python evals/run.py --subset smoke   # placeholder: your Lab 11 runner
+\end{lstlisting}
+\footnotesize
+\begin{itemize}
+  \item Lab 13 task 2; tools as in Labs 10--11. Read-only token: the gate job needs no write access.
+  \item \textbf{Verify}: open a PR that breaks each gate on purpose (lint error, failing test, Semgrep finding); each must turn the check red, and branch protection must block the merge.
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Code 4 (C\#): sticky canary assignment for a prompt version}
+\begin{lstlisting}[language=CSharp]
+using System.Security.Cryptography;
+using System.Text;
+
+static int Bucket(string flag, string userId)
+{
+    byte[] h = SHA256.HashData(Encoding.UTF8.GetBytes($"{flag}:{userId}"));
+    return (int)(BitConverter.ToUInt32(h, 0) % 100);   // 0..99, stable per (flag, user)
+}
+static bool IsOn(string flag, string userId, int percent) => Bucket(flag, userId) < percent;
+
+int on = Enumerable.Range(0, 10_000).Count(i => IsOn("prompt-v2", $"user-{i}", 5));
+Console.WriteLine($"on: {on} of 10000");
+\end{lstlisting}
+\small
+\begin{itemize}
+  \item Hashing (flag, user) gives each user a stable bucket: the same user always sees the same prompt, and widening from 5\% to 20\% only \emph{adds} users (bucket $< 5$ implies bucket $< 20$).
+  \item \textbf{Verify} (observed, .NET 8): \texttt{on: 457 of 10000} (about 5\%); the same user gives the same answer twice; 0 users are in the 5\% group but not in the 20\% group. Rollback = set the percentage to 0.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{Empirical side}
+\begin{frame}{Measuring delivery in practice}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Where the data come from}
+\begin{itemize}
+  \item VCS and CI: first commit, PR opened, merged, gate results, review rounds.
+  \item Deploy tool: which artifact went where, when.
+  \item Incident tool: failures, restore times, and the change each traces to.
+  \item Agent logs: tokens and money per run.
+\end{itemize}
+\textbf{Definitions to fix before you start}
+\begin{itemize}
+  \item lead time from first commit or from PR opened? to merge or to production?
+  \item what counts as a failure (revert, hotfix, incident)?
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Survey vs system data}
+\begin{itemize}
+  \item \emph{Accelerate} measured with surveys and coarse buckets (lead time: ``less than one hour'', ``less than one day'', \ldots, pp.~49--50), across many organizations.
+  \item A team measures its own system from logs: exact, but one team, few events.
+\end{itemize}
+\textbf{Do not optimise}
+\begin{itemize}
+  \item lines generated, share ``written by AI'', acceptance rate, PRs opened.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Comparing agent and human changes: threats and design}
+\small
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Threats}
+\begin{itemize}
+  \item \textbf{Selection}: people give agents the easy issues (WE4: Simpson's paradox).
+  \item \textbf{Small $n$}: 2 weeks give a handful of failures; intervals are wide (WE3).
+  \item \textbf{Hidden rework}: a fast agent PR followed by a human fix-up PR counts twice as ``success''.
+  \item \textbf{Perception}: self-reported speed-up is not measured time (METR).
+  \item \textbf{Novelty and learning}: the first weeks with a tool are not steady state.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{Design}
+\begin{itemize}
+  \item Decide the assignment per issue \emph{before} work starts; randomize within strata of type and size.
+  \item Same pipeline and gates for both groups.
+  \item Fix metrics and the analysis in advance.
+  \item Link follow-up fixes to the change that needed them.
+  \item Report counts, medians, and bootstrap intervals; never a single rate.
+\end{itemize}
+\end{column}
+\end{columns}
 \end{frame}
 
 \begin{frame}{What the evidence says (and does not)}
@@ -239,58 +1204,146 @@ def dora(deploys: list[dict], weeks: float) -> dict:
 \begin{itemize}
   \item Survey associations are not causal; one RCT is one setting. None of them measures \emph{your} team.
   \item The consistent message: small batches, strong tests, fast feedback and good platforms decide whether AI helps.
-\end{itemize}
-\end{frame}
-
-\begin{frame}{Measuring your own impact}
-\begin{columns}[T]
-\begin{column}{0.48\textwidth}
-\textcolor{ok}{\textbf{Measure}}
-\begin{itemize}\small
-  \item Lead time, change fail rate, rework, recovery --- split by agent vs human PRs
-  \item Review time and review rounds per PR
-  \item Revert rate and escaped defects
-  \item Tokens and money per merged PR
-\end{itemize}
-\end{column}
-\begin{column}{0.48\textwidth}
-\textcolor{warn}{\textbf{Do not optimise}}
-\begin{itemize}\small
-  \item Lines of code generated
-  \item Share of code ``written by AI''
-  \item Suggestion acceptance rate
-  \item Number of PRs opened
-\end{itemize}
-\end{column}
-\end{columns}
-\vspace{2mm}
-\small
-\begin{itemize}
-  \item Goodhart's law: a measure that becomes a target stops measuring. Output metrics are easy to inflate with agents.
   \item Cost matters too: CS146S F26 W10 asks \emph{Does AI Spending Translate to Faster Shipping?} Track spend next to the delivery metrics.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Pitfalls}
+% ===============================================================
+\section{Pitfalls}
+\begin{frame}{Pitfalls 1: gates that stop meaning anything}
 \begin{itemize}
-  \item Agent PRs that bypass gates ``because they are small''.
-  \item Production secrets available to the CI job that runs the agent.
-  \item Letting anyone trigger the agent with an issue or comment.
-  \item Measuring success by PR count while review queues and change fail rate grow.
-  \item No rollback path: feature flags and backward-compatible migrations added only after the first incident.
-  \item Auto-remediation agents with write access to production and no approval step.
+  \item \textbf{A pipeline the agent can modify in the same PR it is gated by} (Proposition 3). Run checks from the base branch; CODEOWNERS on \texttt{.github/**}.
+  \item \textbf{Flaky tests retried into green}: the gate passes changes it should reject, and people learn to ignore red. Quarantine and fix flaky tests; never auto-retry silently.
+  \item \textbf{Agent PRs that bypass gates ``because they are small''}: every change takes the same path.
+  \item \textbf{Huge agent PRs that pass CI but cannot be reviewed}: a size limit is a gate too.
+  \item \textbf{Rebuilding per stage}: what you tested is not what you shipped (Proposition 4).
+\end{itemize}
+\pitfall{``All checks green'' on a PR that deleted two tests is a pass of a weaker suite. Fail on changed and deleted tests, then let a human decide.}
+\end{frame}
+
+\begin{frame}{Pitfalls 2: the agent job as an attack surface}
+\begin{itemize}
+  \item \textbf{Anyone can trigger the agent} with an issue or comment: restrict the trigger to a label only maintainers can apply.
+  \item \textbf{Long-lived or broad tokens} (\texttt{write-all}) in the agent's job: scope to contents and PRs.
+  \item \textbf{Production secrets in the CI environment} that runs the agent: with untrusted input and network access, that is the lethal trifecta (Class 10).
+  \item \textbf{Untrusted text interpolated into shell}: \texttt{\$\{\{ \ldots{} \}\}} inside \texttt{run:} executes attacker content.
+  \item \textbf{Persistent self-hosted runners}: a compromised run plants code for the next one. Use ephemeral runners.
+  \item \textbf{Direct push to main}: the agent merges its own work. Branch protection with a required human approval.
 \end{itemize}
 \end{frame}
 
-\begin{frame}{Lab brief}
-\labbox{\textbf{Lab 13 --- Delivery and impact} (\texttt{Labs/lab-13-delivery-impact/})
+\begin{frame}{Pitfalls 3: measuring and operating}
+\begin{itemize}
+  \item \textbf{Measuring ``AI-generated lines'' or PR count} instead of lead time and change fail rate (output, not outcome).
+  \item \textbf{Comparing agent and human PRs without matching task type and size} (Simpson's paradox, WE4).
+  \item \textbf{Reporting a rate without its count}: ``33\% vs 25\%'' from 6 and 4 deployments says nothing.
+  \item \textbf{Turning DORA metrics into team targets}: measure the system, not individuals.
+  \item \textbf{An incident agent with write access to production} and no approval step.
+  \item \textbf{No rollback path}: flags and backward-compatible migrations added only after the first incident.
+\end{itemize}
+\end{frame}
+
+% ===============================================================
+\section{In-class exercises}
+\begin{frame}[fragile]{Exercise 1: review this agent workflow (Lista L13, Q6)}
+\small List every problem (at least seven), what can go wrong for each, and the fix.
+\begin{lstlisting}[language=yaml]
+name: agent-fix
+on:
+  issue_comment:
+    types: [created]
+permissions: write-all
+jobs:
+  agent:
+    if: contains(github.event.comment.body, '/agent')
+    runs-on: self-hosted
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      PROD_DB_URL: ${{ secrets.PROD_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          claude -p "Do what this comment asks: ${{ github.event.comment.body }}" \
+            --allowedTools "Bash,Edit,Read,WebFetch" --dangerously-skip-permissions
+      - run: git push origin HEAD:main
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Exercise 1: answer}
+\footnotesize
 \begin{enumerate}
-  \item Build a GitHub Actions pipeline in which an agent opens a PR from an issue label.
-  \item The PR must pass tests, lint, Semgrep and the Unit 11 eval before a human reviews it.
-  \item Run it for 2 weeks on real work alongside your own PRs.
+  \item \textbf{Open trigger}: anyone who can comment starts a privileged agent. Fix: maintainer-only label.
+  \item \textbf{Script injection}: the comment body is pasted into the shell before it runs. Fix: pass it via an env var or file.
+  \item \textbf{Prompt injection}: ``do what this comment asks'' makes the attacker the instruction. Fix: a fixed task, issue text as data.
+  \item \textbf{\texttt{write-all}} token. Fix: \texttt{contents: write}, \texttt{pull-requests: write}.
+  \item \textbf{\texttt{PROD\_DB\_URL}} in the job: private data + untrusted input + \texttt{WebFetch} = lethal trifecta. Fix: API key only.
+  \item \textbf{Unbounded tools}, permissions skipped, no turn or time limit. Fix: \texttt{Read,Edit,Bash(pytest *)}, \texttt{timeout-minutes}, no web tool.
+  \item \textbf{Persistent self-hosted runner}: state survives between jobs. Fix: ephemeral hosted runner.
+  \item \textbf{Push to main}: bypasses PR, gates and review. Fix: branch + PR; branch protection, CODEOWNERS on \texttt{.github/**}.
 \end{enumerate}
-\textbf{Measurable output}: lead time and change-failure rate for agent PRs vs your own PRs over the 2 weeks (with counts, so the reader sees the sample size); share of agent PRs that passed all gates on the first attempt.\\
-\textbf{Deliverables}: workflow files, metrics script and table, transcripts of two agent runs, 300-word reflection.}
+Corrected version: the ``Sketch'' slide, label trigger; branch protection, not the prompt, enforces.
+\end{frame}
+
+\begin{frame}{Exercise 2: what may a triage agent do? (Lista L13, Q8)}
+Classify each action as \textbf{A} (agent alone), \textbf{B} (pre-approved reversible runbook step, with notification) or \textbf{C} (a human decides and executes). One line of justification each.
+\begin{enumerate}
+  \item Query logs, metrics and traces for the affected service.
+  \item Correlate the error spike with the last deployments and post a summary to the incident channel.
+  \item Roll back the last deployment through the deployment pipeline.
+  \item Turn off the feature flag that released a new prompt version.
+  \item Scale the service from 6 to 9 replicas (autoscaling limit 12).
+  \item Run an \texttt{UPDATE} on the production database to repair corrupted orders.
+  \item Rotate the database credentials it suspects were leaked.
+  \item Delete old log files to free disk space on a node.
+\end{enumerate}
+\end{frame}
+
+\begin{frame}{Exercise 2: answer}
+\begin{itemize}
+  \item \textbf{A --- read-only}: (1), (2). Reading and summarizing change nothing; posting to the incident channel is communication, not remediation. This is where agents help most.
+  \item \textbf{B --- reversible, pre-approved}: (3) rollback redeploys a known artifact and is undone by redeploying; (4) a flag flip is the designed off switch for a release; (5) scaling within the configured limit is bounded and reversible. Each runs through existing tooling, logged and announced.
+  \item \textbf{C --- human}: (6) a data repair is irreversible and needs judgment about which records are wrong; (7) credential rotation can take down every client of the database and is a security decision; (8) deleting logs destroys evidence --- the agent may propose it.
+\end{itemize}
+\keyidea{Read-only alone; reversible, pre-approved steps through the pipeline; anything irreversible or security-relevant goes to a human.}
+\end{frame}
+
+\begin{frame}{Exercise 3: ``70\% of our code is written by AI'' (Lista L13, Q9)}
+\small
+A director sets the objective ``raise the share of code written by AI from 30\% to 70\% this quarter''. (a) Give three reasons, one from \emph{Accelerate}'s criteria for a good measure, why this is a poor objective. (b) What would you track instead?
+\pause
+\begin{itemize}
+  \item \textbf{Output, not outcome}: \emph{Accelerate} (ch 2, p.~47) asks for measures that ``focus on outcomes not output'' and on a global outcome; lines are output, and p.~45 prefers ``a 10-line solution to a 1,000-line solution''.
+  \item \textbf{Goodhart}: trivially gamed --- accept every suggestion, generate verbose code, let the agent rewrite files --- while review load, rework and failure rate grow.
+  \item \textbf{Silent on delivery}: METR found developers slower while believing they were faster; DORA 2024 associated AI adoption with lower throughput and stability. A share of generated code cannot tell these cases apart.
+  \item \textbf{Instead}: lead time, deployment frequency, change fail rate, time to restore, rework --- split by origin, change type and size --- plus review time and rounds, revert rate, and money per merged PR. Measure the system, not individuals.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Exercise 4: burn rate and canary size}
+\small
+A service has an availability SLO of 99.9\% over 30 days. A new agent-written version raises the error rate to 1\%. (a) Budget in minutes? (b) Burn rate at full traffic, and hours until the budget is gone? (c) The same at a 10\% canary? Ignore the baseline error rate.
+\pause
+\begin{itemize}
+  \item (a) $B = 0.001 \times 43{,}200 = 43.2$ min (as in WE5).
+  \item (b) $b = 0.01 / 0.001 = 10$; the 720-hour window's budget lasts $720 / 10 = 72$ hours.
+  \item (c) $b = 0.1 \times 10 = 1$: the canary spends the budget exactly at the rate the SLO allows --- 30 days. Detection and rollback within hours make it negligible.
+  \item Interpretation: canary size and time to detect are the two knobs you control after the gates have done their work.
+\end{itemize}
+\src{Values asserted in \texttt{c13\_calc.py}.}
+\end{frame}
+
+% ===============================================================
+\section{Wrap-up}
+\begin{frame}{Lab brief}
+\labbox{\textbf{Lab 13 --- Issue-to-PR pipeline and DORA metrics for agent PRs} (\texttt{Labs/lab-13-delivery-impact/}; Python, GitHub Actions YAML)
+\begin{enumerate}\small
+  \item \texttt{agent-pr.yml}: on \texttt{issues: labeled} with label \texttt{agent}, run the agent headless, push a branch, open a PR linking the issue.
+  \item \texttt{gates.yml}: tests, lint, Semgrep, Lab 11 eval subset on every PR; required on \texttt{main}; the agent cannot merge.
+  \item For 2 weeks, label about half of your small issues \texttt{agent}; decide per issue before starting it.
+  \item Record per PR: author, issue opened, first commit, PR opened, merged, review rounds, gates failed, failure after merge.
+\end{enumerate}
+\textbf{Measurable target}: PRs merged, median lead time (first commit $\to$ merge), change-failure rate, PRs that failed a gate at least once, median review rounds --- agent vs you, raw counts next to every rate.\\
+\textbf{Deliverables}: both workflow files, \texttt{prs.csv}, \texttt{metrics.py}, \texttt{RESULTS.md}, \texttt{transcript/}, \texttt{REFLECTION.md} (300 words, without AI).}
 \end{frame}
 
 \begin{frame}{Readings}
@@ -300,40 +1353,60 @@ def dora(deploys: list[dict], weeks: float) -> dict:
   \reading{Humble \& Farley, \emph{Continuous Delivery}, ch 1, 3, 5, 7, 10}{pipeline, CI, commit stage, release}
   \reading{Forsgren, Humble \& Kim, \emph{Accelerate}, ch 2, 4, 5}{metrics, practices, architecture}
   \reading{Kleppmann, \emph{Designing Data-Intensive Applications}, ch 1}{reliability}
+  \reading{Bell et al., \emph{Agile Application Security}, ch 13}{operations and OpSec}
 \end{itemize}
 \textbf{Web}
 \begin{itemize}\scriptsize
   \item DORA, State of AI-assisted Software Development 2025 --- \url{https://dora.dev/research/2025/dora-report/}
   \item DORA, software delivery metrics guide --- \url{https://dora.dev/guides/dora-metrics-four-keys/}
-  \item DORA 2024 report --- \url{https://dora.dev/research/2024/dora-report/}
-  \item Google SRE book --- \url{https://sre.google/sre-book/table-of-contents/}
+  \item Google SRE book --- \url{https://sre.google/sre-book/table-of-contents/} (intro: \url{https://sre.google/sre-book/introduction/})
+  \item Observability basics --- \url{https://last9.io/blog/traces-spans-observability-basics/}
   \item METR RCT --- \url{https://arxiv.org/abs/2507.09089}
-  \item claude-code-action usage --- \url{https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md}
-  \item GitHub Copilot docs --- \url{https://docs.github.com/en/copilot} \quad OpenAI Codex docs --- \url{https://developers.openai.com/codex}
+  \item Background agents: Spotify, Stripe Minions, Ramp, Open SWE (links in \texttt{rules/13\_delivery-impact.md})
+  \item Claude Code workflows --- \url{https://code.claude.com/docs/en/common-workflows} \quad GitHub Copilot --- \url{https://docs.github.com/en/copilot} \quad OpenAI Codex --- \url{https://developers.openai.com/codex}
 \end{itemize}
 \end{frame}
 
 \begin{frame}{Self-check questions}
+\small
 \begin{enumerate}
-  \item Which gates would you add to a commit stage specifically because changes are AI-written?
-  \item Map three practices from \emph{Continuous Delivery} ch 3 to rules for an agent.
-  \item Why must the agent-triggering workflow restrict who can label issues?
-  \item Explain deploy vs release. How does that change how much you rely on review?
-  \item Name DORA's five metrics and say which are throughput and which instability.
-  \item Why is ``share of code written by AI'' a poor target?
-  \item DORA 2024 and METR both report negative results. What exactly does each measure?
+  \item What belongs in the commit stage, and why must it stay fast? What did \emph{CD} give as the limits?
+  \item State and prove the ordering rule for a gate stack. Why is human review last regardless of its ratio?
+  \item Which gates would you add for agent PRs that you might skip for human PRs, and why?
+  \item Why should the agent's CI job not be able to edit the workflow that gates it? Which hypothesis of Proposition 3 does each fix break?
+  \item Explain deploy vs release, blue-green and canary. How does each change how much you rely on review?
+  \item Define the four \emph{Accelerate} measures, say which are tempo and which stability, and compute a burn rate.
+  \item Why is ``percentage of code written by AI'' a poor success metric?
+  \item How would you design a fair two-week comparison of agent PRs and human PRs?
+  \item What may an incident-triage agent do on its own, and what needs a human?
 \end{enumerate}
 \end{frame}
 
 \begin{frame}{Summary}
 \begin{itemize}
-  \item Cheap code moves the bottleneck to integration, verification and release.
-  \item Every AI change goes through the same pipeline: commit stage, acceptance tests and evals, risk-based review, flagged release.
-  \item Headless agents and issue-to-PR pipelines work when tasks are scoped, runners are sandboxed and CI is the arbiter.
-  \item Measure outcomes with DORA's metrics, split by agent vs human work, with intervals.
-  \item Evidence so far: AI amplifies the system it lands in.
+  \item Cheap code moves the bottleneck to integration, verification, release and operation.
+  \item Every change takes the same pipeline: a fast commit stage, acceptance tests and evals, risk-based review, flagged release. Order machine gates by $c/r$; humans see what is left.
+  \item Small batches fail less per deployment and are cheaper to diagnose and undo; build once and promote the same artifact; never let a change edit its own gate.
+  \item Headless agents work when the trigger, task, tools, token, runner and limits are all scoped; the agent opens a PR, a human merges.
+  \item Error budgets set how much risk a release may take; canaries and fast rollback shrink the cost of being wrong. Incident agents read; humans act.
+  \item Measure outcomes (DORA) by origin and stratum, with counts and intervals. AI amplifies the system it lands in.
 \end{itemize}
-\keyidea{Next class: the decisions agents cannot make for you --- architecture, team practice --- and the capstone.}
+\end{frame}
+
+\begin{frame}{Next class}
+\begin{center}
+\begin{tikzpicture}[node distance=8mm, box/.style={draw, rounded corners, align=center, minimum width=40mm, minimum height=11mm, font=\small}]
+  \node[box, fill=gray!10] (c) {Class 13\\delivery and impact};
+  \node[box, fill=accent!15, right=of c] (n) {\textbf{Class 14}\\Architecture, the AI-native\\team and capstone};
+  \draw[-Stealth, thick] (c) -- (n);
+\end{tikzpicture}
+\end{center}
+\begin{itemize}
+  \item Today the pipeline decided whether a change may ship. Next: the decisions agents cannot make for you --- architecture trade-offs, recorded as ADRs, and team practice.
+  \item Books: Richards \& Ford, \emph{Fundamentals of Software Architecture}; Ford et al., \emph{Software Architecture: The Hard Parts}; \emph{Accelerate} ch 7--11.
+  \item Capstone: a project built end to end with agents --- spec, ADRs, tests, evals, CI gates and a security review.
+\end{itemize}
+\keyidea{Before next class: take your Lab 13 numbers and write down one architectural change that would make agent PRs smaller or safer to deploy.}
 \end{frame}
 
 \end{document}

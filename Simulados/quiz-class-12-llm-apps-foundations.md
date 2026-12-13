@@ -78,7 +78,7 @@ Q: Dense retrieval scores relevance by cosine similarity of embeddings. Which as
 - That chunks are fixed-size, so a new model requires re-chunking the corpus but keeps all of the old vectors
 <!-- YW5zOjI= -->
 > Cosine similarity compares vectors only within one embedding space. Vectors from different models are not comparable, so switching models means a new index version, built side by side and switched atomically. Mixing models in one index is a listed pitfall.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG, embeddings) and Common pitfalls; Aula/class-12 deck, embeddings frame
+> Ref: rules/12_llm-apps.md, Key concepts (RAG, embeddings) and Common pitfalls; Aula/class-12 deck, embeddings frame; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020), Ch. 6 §6.4 Cosine for measuring similarity
 
 Q: Prompt caching assumes a particular layout of the request. Which layout, and what breaks a cache hit?
 - Variable user input first and stable rules last, so the cache keys on the user and reuses the rules for each one

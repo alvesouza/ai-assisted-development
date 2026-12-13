@@ -46,7 +46,7 @@ Q: Why does the course recommend combining BM25 keyword search with dense vector
 - BM25 scores are calibrated probabilities, so they correct the cosine scores before the two are summed
 <!-- YW5zOjI= -->
 > Identifiers, error codes and API names are lexical problems that an inverted index handles well and embeddings blur; paraphrases are semantic problems that dense vectors handle and BM25 misses. Hybrid search runs both and fuses the rankings. BM25 builds an inverted index, not embeddings.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG); Kleppmann, Designing Data-Intensive Applications, ch 3 (Storage and Retrieval: indexes)
+> Ref: rules/12_llm-apps.md, Key concepts (RAG); Kleppmann, Designing Data-Intensive Applications, ch 3 (Storage and Retrieval: indexes); Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020), Ch. 23 §23.1 Information Retrieval (tf-idf and BM25)
 > Similar: rules/12_llm-apps.md, Self-check question 3
 
 Q: Why does reciprocal rank fusion not need the lexical and dense scores to be normalized before combining them?
@@ -65,7 +65,7 @@ Q: A RAG assistant gives a wrong answer. How do you tell whether retrieval or ge
 - Check whether the gold passage was in the retrieved top k; if it was, judge faithfulness to that text
 <!-- YW5zOjM= -->
 > Evaluate in two stages: retrieval by recall@k of the gold passage, then generation by faithfulness, correctness and citation validity. Most RAG quality problems are retrieval problems, and tuning prompts when the right chunk was never retrieved is a named pitfall. Evaluating only final answers makes retrieval failures look like model failures.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG) and Common pitfalls
+> Ref: rules/12_llm-apps.md, Key concepts (RAG) and Common pitfalls; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 5 Prompt Content ("Retrieval-Augmented Generation")
 > Similar: rules/12_llm-apps.md, Self-check question 5
 
 Q: A team switches its RAG system to a new embedding model. What must it do with the existing index?
