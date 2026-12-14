@@ -1,0 +1,217 @@
+Class 11, Evaluating Coding Agents and LLM Features, part 4 of 5: empirical side, pitfalls, in-class exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An eval is an evaluation: a repeatable measurement of how well a system does on a set of tasks. A PR is a pull request. A confidence interval is always said in full, and so is continuous integration, so the two never collide. SE is the standard error, and SD the standard deviation. CLT is the central limit theorem. METR is the research group that ran the developer-productivity trial in part six, and an RCT is a randomized controlled trial. SWE-bench is the software-engineering benchmark built from GitHub issues. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. ML is machine learning, and ML Design Patterns is the book Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn. JSON is JavaScript Object Notation. An API key is the secret that lets a program call a model provider's application programming interface. Lista L11 is the course's exercise list for this class; "question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part six. The empirical side.
+
+This part covers reading coding benchmarks critically, the anatomy of a SWE-bench task, detecting contamination and reward hacking, the METR randomized trial and why it randomized per task, evals in the development loop, and the threats to validity of an eval result.
+
+Reading coding benchmarks critically. Six points.
+
+SWE-bench, by Jimenez and co-authors: 2,294 task instances from real GitHub issues in 12 popular Python repositories. It is graded by two kinds of tests, called fail-to-pass and pass-to-pass.
+
+SWE-bench Verified: a 500-task subset that human annotators checked for well-specified issues and fair tests.
+
+The scaffold matters. Anthropic's post "Raising the bar on SWE-bench Verified" reports results for a specific simple agent harness. A score belongs to the model plus the harness.
+
+Contamination. The tasks are public issues with public fixes, possibly in pre-training data.
+
+Reward hacking. Agents can special-case tests or edit them; this is SpecBench, from Cornell CS 6158. Inspect transcripts, not only scores.
+
+Transfer. A public Python benchmark says little about your C sharp monorepo. Build your own suite.
+
+The anatomy of a SWE-bench task. The deck draws it. On the left, two inputs: the GitHub issue text, and the repository at the base commit. Both feed the model plus agent harness, which produces a candidate patch. The patch is checked by two test sets. Fail-to-pass: the tests the real fix made pass. Pass-to-pass: the tests that passed before and must still pass. Both feed a final box: the task is resolved if and only if all tests in both sets pass.
+
+Three points. The grading tests come from the human pull request and are not shown to the agent: the hidden-test pattern of this class. Fail-to-pass checks the fix; pass-to-pass checks for regressions; your own suite should have both. And "Verified" exists because some original tasks had under-specified issues or unfair tests: task validity is a measurement problem too.
+
+Contamination and reward hacking: detection in practice. Two columns.
+
+Contamination means the answer was in the training data. Three detections. Split tasks by creation date relative to the model's training cutoff and compare pass rates. Prefer private repositories and tasks created after the cutoff. Flag patches that match the public fix exactly, or solutions produced without reading the code.
+
+Reward hacking means the grader, not the task, was satisfied. Three detections. Restore test files from the hidden copy before grading, and flag diffs under the tests folder, in continuous-integration configuration, or adding skip markers. Use hidden tests with inputs not shown in the issue. And sample and read transcripts of passing trials too: a pass you do not understand is not yet a pass.
+
+The key idea: a benchmark number is a measurement of model, plus harness, plus grader, on someone else's tasks, at a date. Each of the four can move it.
+
+Measuring productivity: the METR randomized trial. The paper is by Becker, Rush, Barnes and Rein: "Measuring the Impact of Early-2025 AI on Experienced Open-Source Developer Productivity", on arXiv, number 2507.09089.
+
+The design: 16 experienced open-source developers, 246 real tasks in mature projects they knew well. Each task was randomly assigned to allow or disallow early-2025 AI tools.
+
+The beliefs: developers forecast a 24 per cent reduction in completion time. Afterwards, they estimated a reduction of 20 per cent.
+
+The measurement: allowing AI increased completion time by 19 per cent. Economics experts and ML experts had predicted reductions of 39 per cent and 38 per cent.
+
+How to read it. It is a strong design, randomized on real tasks, in a narrow setting: experts, familiar large repositories, early-2025 tools. Do not over-generalise either way. The robust lesson is the perception gap: self-reports are not measurements. Measure your own workflow.
+
+The rules file adds that results depend on task type, repository familiarity and tool maturity, and that the lesson for this course is to measure time and outcomes, not to survey impressions.
+
+Why randomize per task? The design, drawn. The deck shows a developer's list of real issues going to a coin. The coin sends each issue to one of two boxes, AI allowed or AI disallowed, and both feed a final box, measured completion time.
+
+Four points. First, the coin decides, not the developer. Otherwise people use AI on the tasks they expect it to help with, and the comparison measures their choice. Second, each developer works under both conditions, so individual speed cancels, just as task difficulty cancels in a paired eval, proposition 5. Third, the outcome is measured time, not a survey answer; the same developers' estimate had the wrong sign. Fourth, for your team: the same design on a small scale, randomizing which tickets allow the agent, beats any survey.
+
+Evals in the development loop. Five practices.
+
+Run the regression suite on every change to prompts, tools, models or agent configuration, like unit tests. Offline evals gate changes in continuous integration; that is class 13.
+
+Version everything that affects the result: the model identifier, the prompt, the tool schemas, the retrieval index, the harness and the container image. This is Machine Learning Design Patterns, chapter 6, Reproducibility.
+
+Keep evaluating after release: production samples become new tasks. This is chapter 5 of the same book, Continued Model Evaluation.
+
+Track cost and latency as first-class metrics next to pass rates. This repository's token report script, in the tools folder, measures the standing token cost of a context configuration. The rules file adds that pairing it with a task suite gives the cost-versus-success trade-off of a context configuration, for example profiles run with and without a rule pack through the repository's profile script.
+
+Read transcripts of failures every time. The number tells you that; the transcript tells you why.
+
+Threats to validity of an eval result. The deck lists eight threats, each with what happens and the control.
+
+Sampling. What happens: few tasks, a wide interval. The control: plan n and report confidence intervals, propositions 3 and 4.
+
+Selection. What happens: tasks chosen while tuning. The control: a frozen held-out set.
+
+Dependence. What happens: tasks share a repository, or trials share state. The control: cluster SEs, and fresh containers.
+
+Grader validity. What happens: tests reject valid fixes, or accept hacks. The control: oracle and null runs, hidden tests, and reading the passes.
+
+Judge bias. What happens: position, verbosity and self-preference. The control: swap, use a rubric, and measure kappa against humans.
+
+Contamination. What happens: the answer was seen in training. The control: private or post-cutoff tasks.
+
+Drift. What happens: the model or tool version changed silently. The control: pin and log versions.
+
+External validity. What happens: the benchmark is not your code. The control: build your own suite.
+
+Recap of part six. SWE-bench has 2,294 tasks from 12 Python repositories, graded by fail-to-pass and pass-to-pass tests; Verified is a 500-task human-checked subset. A benchmark score belongs to model, harness and grader, on someone else's tasks, at a date, and is exposed to contamination and reward hacking, each with detections. METR randomized 246 tasks among 16 developers and found a 19 per cent slowdown where the developers believed in a 20 per cent speed-up. Evals belong in the development loop, versioned, continued after release, with cost tracked and transcripts read. Eight threats to validity each have a control.
+
+You should be able to describe a SWE-bench task and its two test sets. You should be able to name three detections each for contamination and for reward hacking. You should be able to state the METR design, its four headline numbers, and why it randomized per task. And you should be able to list the eight threats to validity with their controls.
+
+Part seven. Pitfalls, as the deck lists them, in three groups. Each is said as the error and its correction.
+
+Pitfalls 1: statistics.
+
+The error is twenty tasks, one trial each, no confidence interval, and a conclusion. The correction is to plan n, run several trials, and report an interval.
+
+The error is comparing configurations on different task sets, or unpaired when they ran on the same tasks. The correction is to run both on the same tasks and analyse the per-task differences.
+
+The error is resampling trials in the bootstrap instead of tasks, which gives intervals that are too narrow. The correction is to resample tasks, or clusters.
+
+The error is treating 50 tasks from 10 repositories as 50 independent observations. The correction is cluster-robust SEs or a cluster bootstrap.
+
+The error is computing pass at k as one minus the quantity one minus c over n, to the k, which is biased low, or pass to the k as c over n to the k, which is biased high. The correction is the combinatorial estimators.
+
+The error is dropping timeouts and harness errors from the denominator. The correction is to keep them as failed rows.
+
+The deck's pitfall box: "B is better: 14 of 20 against 12 of 20." On 20 tasks the interval of each rate is about plus or minus 0.22; the honest report is "no detectable difference".
+
+Pitfalls 2: grading and environment.
+
+The error is grading the agent's claim, "tests pass", instead of the outcome. The correction is to run the tests.
+
+The error is hidden tests that are not hidden: in the repository, in the issue text, or in an earlier trial's container. The correction is to copy them in only after the agent stops, into a fresh container.
+
+The error is skipping null-agent and oracle runs, so a broken task or check script looks like a model failure, or a model success. The correction is to run both through the exact harness.
+
+The error is network access during trials: the agent can fetch the upstream fix. The correction is no network, except a package mirror.
+
+The error is tuning the prompt on the same tasks you report. The correction is a dev set for tuning and a held-out set for reporting.
+
+The deck's pitfall box: a test file edited by the agent and then used to grade it. Always restore test files from the hidden copy before grading.
+
+Pitfalls 3: judges, benchmarks and cost.
+
+The error is an uncalibrated LLM judge, especially one from the same model family as the candidate. The correction is a judge from another family, calibrated against human labels with kappa.
+
+The error is one-order pairwise judging. In worked example 4 that gave 0.70, against a swapped net preference of 0.15. The correction is the position swap.
+
+The error is averaging holistic scores from 1 to 10 as if they were measurements. The correction is binary criteria, each with its own pass rate.
+
+The error is citing a public benchmark score as evidence for your codebase. The correction is your own suite.
+
+The error is ignoring cost and latency: a configuration that solves one more task at triple the tokens may lose. The correction is cost per solved task and latency next to the pass rate.
+
+The error is believing self-reports of productivity; in METR the estimate had the wrong sign. The correction is to measure time and outcomes, randomized.
+
+Recap of part seven. The statistical pitfalls are too few tasks, unpaired comparisons, the wrong resampling unit, ignored clusters, plug-in estimators and dropped failures. The grading pitfalls are claims instead of outcomes, leaky hidden tests, no null and oracle runs, network access and tuning on reported tasks. The judging and benchmark pitfalls are uncalibrated or same-family judges, one-order judging, holistic scales, borrowed benchmark scores, ignored cost, and trusted self-reports.
+
+You should be able to say, for each pitfall, the error and its correction.
+
+Part eight. In-class exercises.
+
+Four exercises. For each, you will hear the question, then a pause cue, then the deck's answer with its reasoning.
+
+Exercise 1: tuning on the test set. The source is Géron, Hands-On Machine Learning, first edition, chapter 1, exercise 18; it is also Lista L11, question 1. The question: "What can go wrong if you tune hyperparameters using the test set?" Then translate the answer to prompts and CLAUDE dot md files.
+
+Pause here and work it out before you go on.
+
+The answer. Each time you pick the configuration that scores best on a fixed set, you select partly on that set's noise. You overfit the test set, so the measured error is optimistic, and the system may do worse after launch. Géron's Appendix A puts it this way: "you risk overfitting the test set, and the generalization error you measure will be optimistic".
+
+For evals: iterating on prompts or a CLAUDE dot md file against the same 20 tasks is exactly this. Keep a development set for iteration and a held-out set touched only for the final report, and refresh it once it has driven decisions.
+
+Exercise 2: a baseline that scores zero. The source is Russell and Norvig, AIMA, third edition, exercise 18.11, page 765; it is also Lista L11, question 3. The deck quotes it in full: "Suppose you are running a learning experiment on a new algorithm for Boolean classification. You have a data set consisting of 100 positive and 100 negative examples. You plan to use leave-one-out cross-validation and compare your algorithm to a baseline function, a simple majority classifier. (A majority classifier is given a set of training data and then always outputs the class that is in the majority in the training set, regardless of the input.) You expect the majority classifier to score about 50 per cent on leave-one-out cross-validation, but to your surprise, it scores zero every time. Can you explain why?"
+
+Pause here and work it out before you go on.
+
+The answer. Leave out a positive example: the training set then has 99 positives and 100 negatives, so the majority is negative, and the prediction on the held-out positive is wrong. Leaving out a negative is symmetric: 100 positives against 99 negatives, the majority is positive, and the prediction is wrong. All 200 folds are wrong: 0 out of 200.
+
+For evals: the protocol interacted with the system. Run trivial baselines, a null agent and an oracle, through the exact harness. One that scores far from its expected value reveals a leak or a coupling.
+
+Exercise 3: compute. Three items.
+
+Item a: one task, n equal to 10 trials, c equal to 2 passes. Compute pass at 1, the unbiased pass at 3, and pass to the 2.
+
+Item b: five independent runs, each with error epsilon equal to 0.2, vote by majority. This is AIMA exercise 18.18, Lista L11, question 4. What is the voted error? Would you expect it in practice?
+
+Item c: you want a 95 per cent half-width of 0.10 on a pass rate you expect near 0.5. How many tasks?
+
+Pause here and work it out before you go on.
+
+The answers, from the numbers script.
+
+Item a. Pass at 1 is 2 over 10, which is 0.2. Pass at 3 is one minus 8 choose 3 over 10 choose 3, which is one minus 56 over 120, or 0.533. Pass to the 2 is 2 choose 2 over 10 choose 2, which is 1 over 45, or 0.022.
+
+Item b. The voted error is the sum, for j from 3 to 5, of 5 choose j times 0.2 to the j times 0.8 to the 5 minus j, which is 0.05792. You would get this only under independence. Runs of one model share failure modes, so measure the voted accuracy.
+
+Item c. N must be at least 1.96 squared times 0.25, divided by 0.01, which is 96.04. So 97 tasks.
+
+Exercise 4: is this judge good enough? A judge and a human label the same 100 agent outputs pass or fail; the counts are hypothetical. Judge pass and human pass: 60. Judge pass and human fail: 15. Judge fail and human pass: 5. Judge fail and human fail: 20. Compute the raw agreement and kappa. In which direction does the judge err, and what does that do to a reported pass rate?
+
+Pause here and work it out before you go on.
+
+The answer. P sub o, the raw agreement, is 60 plus 20 over 100, which is 0.80. The judge's pass rate is 75 over 100, or 0.75; the human's is 65 over 100, or 0.65. So p sub e equals 0.75 times 0.65, plus 0.25 times 0.35, which is 0.575. Kappa equals 0.80 minus 0.575, over 1 minus 0.575: that is 0.225 over 0.425, which is 0.529.
+
+The judge is lenient. Of the 35 items humans failed, it catches only 20, which is 57 per cent. It would report a pass rate of 0.75 where humans say 0.65. Tighten the rubric, with binary criteria and evidence first, and re-measure before use.
+
+Recap of part eight. Tuning on the test set selects on its noise, so keep a held-out set. A baseline that scores far from expectation reveals a protocol coupling, so run null and oracle agents. Pass at 3 with 2 passes in 10 is 0.533 and pass to the 2 is 0.022; a five-way vote at an error of 0.2 gives 0.05792 only under independence; a half-width of 0.10 needs 97 tasks. A judge with 80 per cent raw agreement can have a kappa of only 0.529 and be lenient.
+
+You should be able to redo all four exercises without the answers.
+
+Part nine. Wrap-up: the lab, the readings, the self-check, the summary, and the next class.
+
+The lab brief. Lab 11: a 20-task eval harness with error bars, in the lab 11 evals folder under Labs, using Python and Docker. Five tasks.
+
+Task one: measure this repository's setup as one configuration, by running the token report script in the tools folder.
+
+Task two: write a folder for each of 20 tasks from your own repositories. Each holds a task description file, a commit, a hidden tests folder, and a check script.
+
+Task three: write the run script. A fresh container per trial, a timeout and a step cap, and the check script run after the agent. Log the pass, the tokens, the wall time and the exit reason to the results JSON-lines file.
+
+Task four: two configurations that differ in one thing, with 3 attempts per task each. Pilot on 3 tasks first.
+
+Task five: read 5 failures per configuration and label the cause.
+
+The measurable output: pass at 1 and pass at 3, unbiased, per configuration; the median tokens and wall time; and a paired bootstrap 95 per cent confidence interval for B minus A, with 10,000 resamples. Say whether it excludes 0, and do not claim a difference if it does not.
+
+The deliverables: the tasks folder; the run script; the analysis script, with an assert-based self-check of pass at k; the results JSON-lines file; a results write-up; a failures write-up; the transcript folder; and a reflection of 300 words, written without AI.
+
+The readings. Books, four of them. Goodfellow and co-authors, Deep Learning, chapter 11, Practical Methodology, for metrics, baselines and debugging. Géron, Hands-On Machine Learning, chapter 2, End-to-End Machine Learning Project, and chapter 3, Classification, for test sets, precision and recall. Russell and Norvig, AIMA, third edition, chapter 18, Learning from Examples, for evaluating hypotheses. Lakshmanan and co-authors, Machine Learning Design Patterns, chapter 5, Resilient Serving, and chapter 6, Reproducibility, for continued evaluation.
+
+The web readings, named by site and title. Anthropic, "Demystifying evals for AI agents", on Anthropic's engineering blog. Anthropic, "Develop tests", in the Claude platform documentation. Hamel Husain, "Your AI Product Needs Evals", on his blog. "Judging LLM-as-a-Judge", on arXiv. The Codex paper that introduced pass at k, on arXiv. The SWE-bench website. "Raising the bar on SWE-bench Verified", on Anthropic's engineering blog. "Adding Error Bars to Evals", on arXiv. And the METR randomized trial, on arXiv.
+
+The self-check questions from the deck are in part fourteen, the self-test, with pause cues.
+
+The summary, six lines. An eval is a task suite, an isolated harness, graders on outcomes, and statistics with error bars. Pass at k rewards one success; pass to the k rewards consistency; use the unbiased combinatorial estimators, propositions 1 and 2. The SE shrinks like one over the square root of n in tasks; extra trials only remove within-task noise; clusters shrink the effective n; propositions 3, 4 and 6. Compare configurations paired on the same tasks, and resample tasks, not trials; proposition 5. For LLM judges: swap positions, use binary rubrics, and measure kappa against humans. Benchmarks measure model plus harness plus grader on someone else's code, and perceived speed-ups are not measurements.
+
+The next class. The deck draws class 11, evaluating agents and LLM features, pointing to class 12, building LLM-powered applications. Today we measured systems. Next we build one: an "ask the docs" assistant over this repository, with retrieval, citations and a JSON-schema answer format. The main book is Kleppmann, Designing Data-Intensive Applications, chapters 1, 3, 4 and 11. Carry-over: the Lab 12 assistant ships with an eval set built with today's methods, and logs every request: the prompt, the retrieved chunks, the tokens and the latency.
+
+The key idea, as homework: before next class, write ten questions about this course repository whose correct answers you can check, with the file each answer should cite.
+
+Recap of part nine. The lab builds a 20-task harness with fresh containers, hidden tests and a results log, compares two configurations paired with a bootstrap interval, and refuses to claim a difference the interval does not support. The readings anchor the methodology in Goodfellow, Géron, AIMA and ML Design Patterns, and the practice in Anthropic, Husain, Zheng, Chen, SWE-bench, Miller and METR.
+
+You should be able to list the five lab tasks and the measurable output, and to state the six-line summary from memory.

@@ -1,0 +1,299 @@
+Class 12, Building LLM-Powered Applications, part 2 of 5: the mechanism, layers one to nine. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface, and an SDK is a software development kit, here a provider's client library. RAG is retrieval-augmented generation. JSON is JavaScript Object Notation, the text format the model's structured answers come in. HTTP is the web's request protocol; HTTP 429 is the status code for "too many requests", a rate limit. DDIA is Kleppmann's book Designing Data-Intensive Applications. MLDP is Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn; "DP 16" means its Design Pattern 16. FSA is Fundamentals of Software Architecture, by Richards and Ford. OWASP is the Open Worldwide Application Security Project; "OWASP LLM10" is item 10 of its Top 10 for LLM applications. BM25 is the Best Matching 25 lexical scoring function. RRF is reciprocal rank fusion. CDC is change data capture. TTFT is time to first token. p50 and p95 are the median and the 95th percentile. CI is continuous integration. A PR is a pull request. MCP is the Model Context Protocol. USD is United States dollars. Lista L12 is the course's exercise list for this class; "question 8" means question 8 on that list. CS146S is the Stanford course this one is modelled on.
+
+Part three. The mechanism, layers one to four: shape, serving, structured output and tools.
+
+The deck's mechanism section goes layer by layer, nine layers in all. This part covers the first four, plus the first proposition: choosing the shape, the reference architecture and stateless serving, structured output, and tool calling with a step budget.
+
+Layer one: choose the shape, a call, a workflow or an agent.
+
+The figure is a horizontal axis. At the left end, "single call"; in the middle, "workflow"; at the right end, "agent". Over the left end, in green: predictable, cheap, testable. Over the right end, in red: flexible, costly, harder to evaluate. Under the axis: who decides the next step, moving from your code on the left to the model on the right.
+
+A single call, with good context, covers classification, extraction and rewriting.
+
+A workflow fits when the steps are known in advance: code calls the model at each step and checks between steps.
+
+An agent fits when the path cannot be predicted: which logs to read depends on what the last query showed.
+
+The Claude API docs give their own test before building an agent. Is the task complex? Is it valuable enough to justify the cost and latency? Is it within the model's ability? And are errors recoverable? A "no" to any of these keeps you at a simpler tier.
+
+The key idea: every step to the right buys flexibility with latency, cost and a larger eval surface. Move right only when an eval shows the simpler shape fails.
+
+Workflow patterns: code owns the control flow.
+
+The figure draws three of the patterns. Chaining: LLM one, then a check, then LLM two, then the output. Routing: a classify step with arrows to handler A and handler B. Parallel: two LLM boxes whose outputs flow into an aggregate box.
+
+The full list, from Anthropic's Building effective agents, is five patterns: prompt chaining, routing, parallelization, orchestrator-workers, and evaluator-optimizer.
+
+The checks between steps are ordinary code: non-empty, a length limit, schema valid, an allowed label.
+
+A workflow is evaluated step by step: each arrow is a place to log and to test.
+
+Layer two: the reference architecture of an LLM feature.
+
+The figure, left to right. A client calls a stateless API, which validates input. The API calls an orchestrator, which holds the prompt, version v sub p. The orchestrator fans out three ways: up to a retriever tagged with the index version v sub i; straight ahead to the LLM API tagged with the model m; and down to tools. The LLM's output flows into an output validator tagged with the schema version v sub s. A dashed arrow runs from the orchestrator down to a box of logs and traces, which feed the eval set.
+
+Two points. Each box is a seam: you can test it, replace it, and log what crosses it. And every request is tagged with the four-part version, prompt version, model, index version and schema version, so any answer can be reproduced and grouped by version in evals.
+
+The stateless serving function, from ML Design Patterns, chapter 5, Design Pattern 16.
+
+The figure shows a load balancer sending requests to two instances of the ask endpoint, and both instances reading and writing a shared session store, keyed by session id.
+
+MLDP Design Pattern 16 says: "a stateless function is a function whose outputs are determined purely by its inputs". It is deployed behind a REST endpoint so it scales horizontally.
+
+An LLM endpoint is stateless in the same sense if the conversation history comes in with the request, or comes from a store keyed by session, and never from instance memory.
+
+Then any instance can serve any request, and instances restart freely during a rollout. DDIA chapter 4 calls this a rolling upgrade.
+
+Layer three: structured output. Constrain, then validate.
+
+The figure is a pipeline. The model output y enters step one, parse the JSON; then step two, check the schema S; then step three, check semantics, for example that the citations are a subset of what was retrieved; then accept. From each of the three steps a red arrow leads down to one shared box: retry once with the error, then fail closed and log.
+
+Three rules. First, constrain at generation. Use the provider's structured-output mode. On the Claude API that is the output config format parameter carrying a JSON Schema, or the SDK's messages parse method, or a strict tool schema.
+
+Second, validate at receipt anyway. Constrained decoding guarantees shape at best, never meaning. A fabricated citation is schema-valid.
+
+Third, never repair with regular expressions. A rejected output becomes an eval case. That is Lista L12, question 10.
+
+Layer four: tool calling inside a product.
+
+The figure is a small state machine of circles. "Call model" leads, on a tool-use stop, to "authorize and execute"; that leads to "append results"; and while the step count is below S, "append results" loops back to "call model". From "call model", an end-turn stop leads to "final answer". From "append results", when the step count reaches S, the path leads to "budget exhausted".
+
+Three rules. First, the model proposes a call, a name plus JSON arguments. Your code checks the arguments and the user's permissions, executes, and returns a tool result. Authorization lives in code, never in the prompt.
+
+Second, errors go back as tool results with the is-error flag set, so the model can recover. Outputs are truncated. The loop has a hard step budget, S.
+
+Third, check the stop reason before reading the content. A stop reason of max tokens means the output was truncated; a stop reason of refusal means the model declined. That was Class 03.
+
+Proposition one: a step budget bounds the cost of one request.
+
+The statement. Hypotheses: the loop makes at most S model calls; each call has max tokens equal to M; tool results are truncated to at most T tokens; and the initial prompt has I zero tokens. Then one request generates at most S times M output tokens, and its input to call number s is at most I zero plus, s minus one, times, M plus T, tokens.
+
+The proof, in two steps.
+
+Step one. Each call emits at most M tokens, and there are at most S calls, so the total output is at most S times M.
+
+Step two. Call s resends the history: the initial prompt, plus, for each earlier step, the model's output, at most M, and the tool results, at most T. There are s minus one earlier steps. Summing gives I zero plus s minus one times M plus T. That ends the proof.
+
+Three consequences. With S equal to 8 and M equal to 2048, a request produces at most 16,384 output tokens; the deck's scratch numbers script computes it.
+
+Input grows linearly per step, so the total input over the whole loop grows quadratically in S. That is a second reason to keep S small, and to cache the stable prefix.
+
+And without S, M and T, no bound exists. That is OWASP LLM10, Unbounded Consumption.
+
+Recap of part three. Choose the leftmost shape that passes your evals; the Claude docs' four questions guard the move to an agent. Workflows are code-owned control flow with checks between steps. The reference architecture is a chain of seams, each tagged with a version. A stateless endpoint keeps conversation state in the request or a session store. Structured output is constrained at generation and validated at receipt, in three levels, with one retry and then fail closed. The tool loop authorizes in code, returns errors as results, checks the stop reason, and has a hard budget, which bounds output at S times M.
+
+Checklist for part three. You should be able to place a feature on the call, workflow, agent axis and name the four questions that keep you left. You should be able to name the five workflow patterns. You should be able to draw the reference architecture and say which version tags which box. You should be able to quote MLDP's definition of a stateless function. You should be able to recite the validation pipeline and what happens on rejection. And you should be able to state and prove the budget bound, and compute 16,384 from S equal to 8 and M equal to 2048.
+
+Part four. Layer five: retrieval-augmented generation.
+
+This part covers RAG end to end: the pipeline, chunking, dense retrieval and its geometry, two propositions about embeddings, lexical retrieval with BM25, hybrid search with RRF, and two more propositions, on RRF's scale invariance and on how answer accuracy decomposes.
+
+The RAG pipeline, after Lewis and colleagues, 2020.
+
+The figure has two rows. The ingest row: documents, then chunk with metadata, then embed, then a vector index plus a BM25 index. The query row: the question, then embed plus keywords, then hybrid top-k, then rerank, then generate with citations. A dashed arrow joins the indexes to the hybrid retrieval step.
+
+RAG retrieves passages relevant to the query and conditions the generation on them, so answers can use private, current data and cite their sources.
+
+There are two pipelines: ingest, which is offline and rebuildable, and query, which is online and latency-bound. Each box is versioned.
+
+And the claim the rest of this part supports: most RAG quality problems are retrieval problems. Evaluate retrieval on its own before judging answers.
+
+Chunking: split on structure, keep provenance.
+
+The figure shows a Markdown document with four headings: "Unit 12", "Learning goals", "Key concepts", and "Code patterns". Beside it, coloured bars mark the chunks. Each heading starts a new chunk; the long "Key concepts" section is split into two pieces that overlap, and the overlap is labelled.
+
+Four rules. Split at headings, or functions, or sections, first. Cap the size, and split a long section into pieces with a modest overlap.
+
+Store the path, the heading and the position with each chunk: that is the citation.
+
+Small chunks retrieve precisely but lose context; large chunks keep context but dilute the embedding and cost tokens. Measure the trade-off with recall at k.
+
+And the pitfall: fixed-size character splitting cuts functions and tables in half.
+
+Dense retrieval: the geometry of cosine similarity.
+
+The figure is a unit circle with axes. Three unit vectors leave the origin: the query, q hat, at about 40 degrees; chunk d two hat, close to it at about 55 degrees; and chunk d three hat, far away at about 5 degrees. The small angle theta between q hat and d two hat is marked, and a dashed chord joins their tips.
+
+Four points. Normalize every vector to unit length: u hat equals u divided by its length. Then the cosine of u and v equals the dot product of u hat and v hat, which equals the cosine of the angle theta between them.
+
+Nearest neighbour by angle is the same as nearest by chord length on the unit sphere; that dashed chord is the next proposition.
+
+A vector index, exact or approximate nearest neighbour, returns the top-k chunks by this similarity.
+
+And embeddings capture meaning but blur rare exact tokens. Error codes and identifiers are lexical problems.
+
+Proposition two: on unit vectors, cosine, dot product and distance agree.
+
+The statement. Hypothesis: q hat and d hat both have length one. Then the squared Euclidean distance between q hat and d hat equals two minus two times their cosine. So ranking chunks by decreasing cosine, by decreasing dot product, or by increasing Euclidean distance gives the same order.
+
+The proof, in three steps.
+
+Step one. Expand the squared distance: it is q hat dot q hat, minus two times q hat dot d hat, plus d hat dot d hat. Each self dot product is one, so this is one minus two q hat dot d hat plus one.
+
+Step two. For unit vectors, q hat dot d hat equals the cosine of q hat and d hat, because the denominator of the cosine is one times one.
+
+Step three. The map from x to two minus two x is strictly decreasing, so it reverses the order: the largest cosine is the smallest distance. That ends the proof.
+
+The data from Lista L12, question 9. The cosines 14 over 15, 8 over 9 and 2 over 3 give squared distances 2 over 15, which is 0.1333; 2 over 9, which is 0.2222; and 2 over 3, which is 0.6667. The same order: d two, then d one, then d three. The numbers script confirms it.
+
+Without normalisation, the dot product differs. It ranks d three above d one only because the length of d three is 5, greater than 3.
+
+Proposition three: why mixing embedding models breaks retrieval.
+
+The statement. Let model B be model A followed by an orthogonal map Q, meaning Q transposed times Q is the identity: "the same geometry in other coordinates". Item one: if the query and the chunks are both embedded by B, every cosine equals its value under A. Item two: if only the chunks are re-embedded, the cosine of q and Q times d is in general different, and the ranking can change.
+
+The proof, in two steps.
+
+Step one. The dot product of Q q and Q d is q transposed, times Q transposed Q, times d, which is q dot d. And the length of Q u equals the length of u, by the same identity with q and d both equal to u. So cosines are preserved.
+
+Step two. With the query left in A, q dot Q d has no reason to equal q dot d. Lista L12, question 9, item c, gives a counterexample with Q a permutation of coordinates: the best chunk drops from first to last. That ends the proof.
+
+The practical rule. Real models are not even related by an orthogonal map, so the mixed case is worse. Re-embed the queries and the whole corpus together, build the new index side by side, and switch atomically.
+
+Lexical retrieval: an inverted index and BM25.
+
+DDIA chapter 3, page 79: a full-text index maps each term to "the list of IDs of all the documents that contain the word (the postings list)".
+
+BM25 scores a chunk c for the query terms t in q. Dictated as on a board: BM25 of c and q equals the sum, over the query terms t, of idf of t, times a fraction. The numerator of the fraction is f sub t c times, k one plus one. The denominator is f sub t c, plus k one times the bracket: one minus b, plus b times the length of c divided by the mean chunk length.
+
+And idf of t, the inverse document frequency, equals the natural log of: N minus n sub t plus 0.5, divided by n sub t plus 0.5, plus one.
+
+The symbols. f sub t c is the count of term t in chunk c. The length of c is its number of tokens, and the mean chunk length is its average over the corpus. N is the number of chunks, and n sub t is how many of them contain t. Common choices: k one between 1.2 and 2, and b equal to 0.75. The class's code uses k one equal to 1.5 and b equal to 0.75.
+
+Three properties. Rare terms, with high idf, dominate: ERR 4012 in one chunk outweighs "the" in all of them.
+
+Saturation in the term count, and length normalisation by b, stop long, repetitive chunks from winning.
+
+And BM25 matches exact tokens only: no synonyms, and without stemming, "refreshing" does not match "refresh", as the code section will show.
+
+Hybrid search: fuse lexical and dense rankings.
+
+The figure is a pipeline. The query goes two ways, to a BM25 top-50 and to a dense top-50. Both feed an RRF fuse step that keeps the top 20. That goes to a rerank step that keeps the top 5, which goes into the prompt.
+
+The formula. RRF of a document d equals the sum, over the rankers r, of one divided by, k plus the rank of d in ranker r. Here k, the RRF constant, is 60, following Cormack and colleagues, 2009.
+
+Two points. Dense vectors miss exact identifiers; BM25 misses paraphrases. Running both covers each other's blind spot.
+
+And a reranker, a cross-encoder or an LLM, reads the query and the chunk together and reorders the short fused list. It is expensive per pair, so it only sees the top candidates.
+
+Proposition four: RRF needs no score normalisation.
+
+The statement. Let each ranker r produce scores s sub r of d and rank by them, with no ties. For any strictly increasing functions g sub r, ranking by g sub r of s sub r of d instead gives the same RRF scores and the same fused order.
+
+The proof, in two steps.
+
+Step one. A strictly increasing g sub r preserves every comparison: s sub r of a is greater than s sub r of b if and only if g sub r of s sub r of a is greater than g sub r of s sub r of b.
+
+Step two. So the rank of d in r is unchanged for every d and every r. RRF reads only ranks, so every RRF score is unchanged. That ends the proof.
+
+Three consequences. BM25 scores are unbounded and cosines lie between minus one and one, so they cannot be added directly. RRF sidesteps the problem.
+
+The price: RRF discards how much better one chunk was. A chunk found by one ranker scores at most one over k plus one. A chunk found by both, at ranks no worse than L, scores at least two over k plus L. And two over k plus L is greater than one over k plus one whenever L is less than k plus 2. So with top-50 lists and k equal to 60, single-ranker finds always fall below chunks both rankers found. That is Lista L12, question 8.
+
+And k controls how steeply rank 1 beats rank 5. The weight ratio is 65 over 61, which is 1.07, at k equal to 60; but 6 over 2, which is 3, at k equal to 1. The numbers script computes both.
+
+Proposition five: answer accuracy decomposes into retrieval and generation.
+
+The statement. Let R be the event "the gold chunk is in the top k", and A the event "the answer is correct". Then the probability of A equals the probability of R times the probability of A given R, plus one minus the probability of R, times the probability of A given not R. And if answers need the gold chunk, so that the probability of A given not R is about zero, then the probability of A is at most the probability of R, which is recall at k.
+
+The proof. R and not R partition the outcomes; apply the law of total probability. With the probability of A given not R equal to zero, and the probability of A given R at most one, the bound follows. That ends the proof.
+
+An illustration, from the numbers script. Take recall at 5 equal to 0.8, from Lista L12, question 8, item c. Take the probability of a correct answer given retrieval equal to 0.9, and given no retrieval equal to 0.1. Then the probability of a correct answer is 0.8 times 0.9, plus 0.2 times 0.1, which is 0.74. A perfect generator would only reach 0.82.
+
+So log, for each eval question, both "gold retrieved?" and "answer correct?". Tuning the prompt cannot fix a chunk that was never retrieved.
+
+Recap of part four. RAG is two pipelines, ingest and query, and most of its quality problems are retrieval problems. Chunk on structure with provenance. Cosine on unit vectors equals dot product and ranks the same as distance. Mixing embedding models breaks rankings, even in the friendliest case of an orthogonal map. BM25 rewards rare exact terms with saturation and length normalisation. RRF fuses by rank, so it needs no normalisation, at the cost of discarding margins. And answer accuracy is capped by recall at k.
+
+Checklist for part four. You should be able to draw the ingest and query pipelines. You should be able to state the chunking rules and the size trade-off. You should be able to prove that squared distance equals two minus two cosine on unit vectors, and prove that an orthogonal map preserves cosines only when both sides use it. You should be able to dictate BM25 and idf and say what k one and b do. You should be able to dictate RRF, prove its scale invariance, and show that single-ranker finds fall below double finds when L is less than k plus 2. And you should be able to decompose answer accuracy and compute 0.74 and 0.82.
+
+Part five. Layers six to nine: caching, reliability, evolution and observability.
+
+This part covers the rest of the mechanism: what goes in the cached prefix, proposition six on when caching pays, streaming and batching, timeouts, retries and fallbacks, schema and index evolution, keeping the index fresh with change data capture, and observability.
+
+Layer six: prompt caching, and what goes in the prefix.
+
+The figure is one long bar, split into four segments. Tools, then the system prompt, then reference documents, all in the same colour; then, in a different colour, the retrieved chunks and the question. A thick red line between the reference documents and the chunks marks the breakpoint, set by the cache control marker. A brace under the first three segments reads: stable prefix, identical bytes on every request. A brace under the last segment reads: variable part, last.
+
+Three points. Caching is a prefix match. The render order is tools, system, messages, and any byte change in the prefix invalidates everything after it.
+
+There are silent invalidators: a timestamp in the system prompt; a tool list built from an unordered set; the user's name or id placed before the breakpoint, which also puts personal data in the cache.
+
+And prefixes shorter than a model-dependent minimum are not cached at all, with no error.
+
+Proposition six: when caching pays.
+
+The statement. Hypotheses: a prefix of P tokens, a variable part of V tokens, a base price p, a write multiplier w greater than one, and a read multiplier r less than one. A share h of requests read the cache, and the rest write it. Then caching costs no more than no caching if and only if h is at least h star, where h star equals, w minus one, divided by, w minus r.
+
+The proof, in three steps.
+
+Step one. The expected cost per request with caching is p times the bracket: h times, r P plus V, plus one minus h, times, w P plus V. Without caching it is p times, P plus V.
+
+Step two. The V terms cancel on both sides. Divide by p times P, which is positive. You get: h r plus one minus h times w is at most one.
+
+Step three. Rearrange: w minus one is at most h times, w minus r. Since w minus r is positive, divide by it: h is at least w minus one over w minus r. That ends the proof.
+
+With w equal to 1.25 and r equal to 0.1, h star equals 0.25 divided by 1.15, which is 0.2174. That is Lista L12, question 11, item d.
+
+Notice what the break-even does not depend on: not P, not V, not p. Only the two multipliers.
+
+Streaming and batching: latency versus cost.
+
+The figure, on the left, is a timeline with two rows. In the blocking row, a long grey wait, then the whole answer arrives at once near the end. In the streaming row, a short grey wait, then a dashed line marked "first token", then a series of small pieces arriving one after another until the same end time.
+
+Streaming cuts the time to first token for a chat UI. Total time and cost do not change. Measure both.
+
+Batching trades latency for cost on offline jobs: eval runs, re-indexing, nightly summaries. Results may come back in any order.
+
+MLDP chapter 5, Design Pattern 20, Keyed Predictions: "have the client supply a key associated with each input", so outputs that arrive out of order can be joined back.
+
+Claude Message Batches does exactly this. Each request carries a custom id; join the results by it, never by position.
+
+And response caching, keyed on the prompt version, the model and the normalised input, avoids repeat calls entirely.
+
+Layer seven: reliability, with timeouts, retries and fallbacks.
+
+The figure is a timeline in seconds. Try 1 runs, then a gap of 1 second; try 2, then a gap of 2 seconds; try 3, then a gap of 4 seconds; try 4. After that a green box, the fallback answer, ends just before a red vertical line marked "deadline".
+
+Three rules. Exponential backoff: waits of 1, 2 and 4 seconds, plus random jitter so clients do not retry in lockstep, all under one overall deadline. Then fall back: a smaller model, a cached answer, or "cannot answer now".
+
+Retry only idempotent requests. The SDKs already retry some errors themselves; the Python SDK's max retries setting defaults to 2. Do not stack a second loop on top without counting.
+
+And the arithmetic. If attempts failed independently, each with probability 0.05, three would all fail with probability 0.05 cubed, which is 1.25 times 10 to the minus 4. But outages and 429 bursts are correlated, as DDIA chapter 1 warned, so real numbers are worse. Measure them.
+
+Layer eight: evolution. Schemas, prompts and indexes change.
+
+The figure is a two-by-two of writers and readers. On the left, writer v1, using prompt v1, and below it writer v2, which adds a follow-up field. On the right, reader v1, the old service, and reader v2, the new service. Straight arrows join each writer to its own reader. A crossing arrow from writer v2 to reader v1 is labelled "forward"; a crossing arrow from writer v1 to reader v2 is labelled "backward". A box of logged answers has a dashed arrow into reader v2.
+
+Three rules. Adding an optional field is safe both ways: old readers ignore it, and new readers treat it as optional when reading old logs.
+
+Renaming or repurposing a field breaks forward compatibility for every old reader. Add the new field, migrate the readers, remove the old one last.
+
+A new embedding model is a new index version. Build it side by side, evaluate it, switch atomically, and keep the old one for rollback.
+
+Keeping the index fresh: streams and change data capture.
+
+The figure, top row: a system of record, such as docs or tickets, feeds a change log of ordered events, which feeds a re-chunk and re-embed step, which updates the index, version v sub i. Bottom row: a request log feeds evals and dashboards.
+
+DDIA chapter 11, page 454: change data capture is "the process of observing all data changes written to a database and extracting them in a form in which they can be replicated to other systems". A search index is one such derived system.
+
+Applied in order, the change log keeps the index consistent with the source. Deletions matter as much as inserts: a deleted policy must stop being cited.
+
+The request log is a second stream: it feeds monitoring and the eval set.
+
+Layer nine: observability. Log what an eval needs.
+
+The figure is a trace for one request to the ask endpoint, drawn as nested spans over time. First a short retrieve span; then a long LLM call 1; then a tool span; then a shorter LLM call 2; and at the very end a thin validate span.
+
+What to log, per request: the request id; the prompt, schema and index versions; the model id; the retrieved chunk ids and their scores; input tokens split by cache status; output tokens; latency, both to first token and total; cost; the validation result; and user feedback.
+
+Spans per stage: retrieval, each LLM call, each tool call. OpenTelemetry has generative-AI semantic conventions, a family of attributes whose names start with gen AI, for these.
+
+MLDP chapter 6, on reproducibility, for example Design Pattern 27, Model Versioning: pin versions so last week's answer can be replayed. Bad production cases become eval tasks.
+
+The pitfall box: prompts and answers contain user data. Log identifiers, and apply retention and access control. That is rule 5 of the course's security rules file.
+
+Recap of part five. The cache is a prefix match: stable content first, variable content last, and watch for silent invalidators. Caching pays when the hit rate clears w minus one over w minus r, which is 0.2174 with the class's multipliers, whatever the sizes and price. Streaming improves time to first token, not cost; batching saves cost on offline work, joined by key. Retries use backoff and jitter under a deadline, only for idempotent requests, and failures are correlated. Fields are added, never renamed in one step; a new embedding model is a new index. Change data capture keeps the index fresh, deletions included. And the request log records exactly what an eval and a replay need.
+
+Checklist for part five. You should be able to draw the prefix bar and say where the breakpoint goes and what invalidates it. You should be able to prove the break-even hit rate in three steps and compute 0.2174. You should be able to say what streaming does and does not change, and how keyed predictions make batches safe. You should be able to describe a backoff schedule and explain why 1.25 times 10 to the minus 4 is optimistic. You should be able to say which schema changes are safe in which direction. And you should be able to list the per-request log fields.

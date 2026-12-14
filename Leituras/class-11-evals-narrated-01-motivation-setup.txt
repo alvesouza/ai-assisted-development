@@ -1,0 +1,213 @@
+Class 11, Evaluating Coding Agents and LLM Features, part 1 of 5: motivation and formal setup. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 11 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 11 slide deck, every frame of it, and from the unit rules file for unit 11, on evals. It is not a summary. Every definition, all six propositions with their proofs, every worked number, every figure, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has sixteen parts. Parts one to nine follow the deck in order: motivation; the formal setup; the core theory, which is the longest part; the six worked examples; the code; the empirical side; the deck's pitfalls; the in-class exercises; and the wrap-up with the lab and the readings. Parts ten to sixteen are the support parts: more pitfalls from the unit rules file, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An eval is an evaluation: a repeatable measurement of how well a system does on a set of tasks. A PR is a pull request. A confidence interval is always said in full, and so is continuous integration, so the two never collide. SE is the standard error, and SD the standard deviation. CLT is the central limit theorem. METR is the research group that ran the developer-productivity trial in part six, and an RCT is a randomized controlled trial. SWE-bench is the software-engineering benchmark built from GitHub issues. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. ML is machine learning, and ML Design Patterns is the book Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn. JSON is JavaScript Object Notation. An API key is the secret that lets a program call a model provider's application programming interface. Lista L11 is the course's exercise list for this class; "question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+The notation, said once. Pass at k is the probability that at least one of k trials succeeds. Pass to the k, which the deck writes as pass with a superscript k and the code calls pass hat k, is the probability that all k trials succeed. Keep the two apart: as k grows, pass at k goes up and pass to the k goes down. The letter n is a number of trials on one task or a number of tasks; each time you will hear which. The letter c is the count of passes on a task. Capital K is the number of trials per task in proposition 4. Mu is the true success probability of one trial on a typical task. P sub i is the success probability on task i. Delta is the effect, the difference between two configurations. Rho is a correlation, and m a cluster size. Epsilon is an error rate in the majority-vote frame, and kappa is Cohen's kappa, an agreement statistic. "n choose k" is the binomial coefficient, the number of ways to pick k items from n. Numbers such as 0.5694 are said as written; "per cent" replaces the symbol.
+
+Code is never read aloud: not the Python, not the C sharp, not the shell commands, not the judge prompt and not the JSON. You will hear what each piece does, its inputs, its steps in order, its output and the one trap that breaks it. Tables become spoken lists. Where the deck shows a figure, you will hear what it shows and its takeaway.
+
+Scope notes. The numbers in the "does our CLAUDE dot md help" frame, in the cost-per-solved-task example, in the clustering example and in in-class exercise 4 are hypothetical, and the deck says so. The order of passes and failures inside each column of the five-trials figure is illustrative. Stanford CS146S has no evaluation methodology unit; this class fills that gap. The rules file names Chip Huyen's AI Engineering as the best single book for this unit; all the course's books are now on disk, so none is missing for this unit.
+
+Part one. Motivation: "it seems better" is not a measurement.
+
+This part covers the opening frames of the deck: the agenda, where the class sits, the learning goals, and four motivating frames.
+
+The agenda has nine blocks. One, motivation: "it seems better" is not a measurement. Two, the formal setup: tasks, trials, graders, outcomes and harnesses, and the two estimands, pass at k and pass to the k. Three, the core theory: unbiased estimators, error bars, trials per task, paired and clustered designs, the bootstrap, and LLM judges. Four, six worked examples, all from Lista L11. Five, code: the estimators in Python and C sharp, the bootstrap, judge agreement, and a container harness. Six, the empirical side: SWE-bench, contamination, the METR trial, and threats to validity. Seven, pitfalls. Eight, in-class exercises. Nine, the lab, readings, self-check and summary.
+
+Where this sits. The deck draws three boxes in a row. Class 10, security of AI code and agentic systems, points to class 11, evaluating coding agents and LLM features, which points to class 12, building LLM-powered applications.
+
+Stanford CS146S has no real evaluation methodology unit, and this class fills that gap. The model lectures are two. First, Cornell CS 6158, Fall 2026, its paper week "Evaluation of LLMs", which covers SWE-smith, SWE-EVO and ProgramBench, plus SpecBench on reward hacking. Second, Berkeley CS294 and 194-196, Agentic AI, Fall 2025, on agent evaluation: SWE-bench Verified, and the paper "Adding Error Bars to Evals". The rules file adds a third: Berkeley's Fall 2024 edition, with Ben Mann on measuring agent capabilities, and in the Cornell week, emergent abilities.
+
+How this connects to earlier classes. Class 07 used tests to verify one change. Class 08 measured a reviewer's recall on 10 planted defects and found the interval wide. Here we use test suites to compare whole configurations, meaning models, prompts, CLAUDE dot md files and tools, with honest error bars.
+
+The learning goals. By the end of this class you can do six things. One, use the vocabulary of agent evals: task, trial, grader, transcript, outcome, harness. Two, build a task suite from real failures, with hidden tests and isolated environments. Three, compute pass at k and pass to the k with unbiased estimators, prove why they are unbiased, and say which one a product needs. Four, put error bars on an eval result, plan the number of tasks, and compare two configurations with a paired design. Five, use an LLM as a judge with its known biases controlled and its agreement with humans measured. Six, read benchmarks, such as SWE-bench and SWE-bench Verified, and productivity studies, such as METR's, critically.
+
+The rules file phrases its goals slightly differently, and two of its lines add something: separate measured productivity from perceived productivity, and compute cost per solved task and latency alongside pass at k.
+
+The first motivating frame: why "it seems better" is not an answer. Four points.
+
+First, LLM output is stochastic. The same prompt passes on Monday and fails on Tuesday.
+
+Second, changes are everywhere: model versions, system prompts, tools, CLAUDE dot md files, retrieval settings. Each can help one task and break another.
+
+Third, impressions are biased. In METR's 2025 randomized trial, developers believed AI had sped them up by 20 per cent; measured completion time went up by 19 per cent.
+
+Fourth, an eval turns "seems better" into a number with an uncertainty, on tasks you care about, that you can rerun on every change.
+
+The key idea of the frame: evals are to LLM features what tests are to code, a regression net plus a specification of what "good" means.
+
+The second motivating frame: same configuration, same tasks, five trials each. The deck draws a grid. Twelve columns, one per task, labelled T1 to T12. Five rows, one per trial. Each cell is green for a pass or red for a fail, and under each column is the count of passes out of five. The counts are: T1, 5 of 5. T2, 4. T3, 1. T4, 3. T5, 5. T6, 2. T7, 0. T8, 4. T9, 3. T10, 5. T11, 1. T12, 2.
+
+This is configuration A of Lista L11, question 7: 12 tasks, 5 trials each. The order of passes inside a column is illustrative; only the counts are data.
+
+Run each task once, and you would score anything from 3 of 12, on a hard draw, to 11 of 12, on the same system, because three tasks always pass and T7 never does. The swing on one system is enormous. Only T7, which always fails, and T1, T5 and T10, which always pass, are stable.
+
+So there are two sources of noise: which tasks you picked, and which trial you happened to see. The theory section separates them.
+
+The third motivating frame: a concrete problem. Does our CLAUDE dot md help? A team adds a 400-line CLAUDE dot md file and reruns its 20 favourite tasks once each. The numbers are hypothetical. Without the file: 12 of 20 tasks solved, a pass rate of 0.60. With the file: 14 of 20, a pass rate of 0.70.
+
+Three things are wrong with concluding that the file helps.
+
+First, with n equal to 20 tasks, the 95 per cent half-width of a single pass rate near 0.5 is about plus or minus 0.22; the theory section computes it. A 10-point gap is well inside the noise of either number.
+
+Second, the 20 tasks were the ones used while writing the CLAUDE dot md file. So the "with" number is optimistic for a reason unrelated to noise: the file was tuned on those tasks. This is Lista L11, question 1.
+
+Third, nobody recorded tokens. The file is read on every request, so the cost went up for sure.
+
+The key idea: this class gives you the tools to say "we cannot tell yet; we need about N tasks, paired, held out."
+
+The fourth motivating frame: Goodfellow's practical design process, read for LLM features. Goodfellow, Bengio and Courville, Deep Learning, chapter 11, Practical Methodology, pages 409 to 410, recommends four steps.
+
+Step one: determine your goals. Which error metric, and its target value, driven by the problem.
+
+Step two: establish a working end-to-end pipeline as soon as possible, including the estimation of the metrics.
+
+Step three: instrument the system to find bottlenecks: overfitting, underfitting, or a defect in data or software.
+
+Step four: make incremental changes based on specific findings from the instrumentation.
+
+The deck then maps each step of ML practice to this class. The error metric and target becomes pass at 1, pass to the k, and cost per solved task, with a target. The end-to-end pipeline becomes a task suite, plus an eval harness, plus graders. Instrumentation becomes transcripts, per-task results and failure labels. Incremental changes become one configuration change at a time, compared paired.
+
+Recap of part one. A pass rate from one run on a few tasks is mostly noise, of two kinds: which tasks, and which trial. Impressions are biased, even about your own speed. A change tuned on the tasks you report looks better than it is, and every change has a cost you should record. Goodfellow's four steps, goals, pipeline, instrumentation and incremental change, map directly onto metric, harness, transcripts and paired comparisons.
+
+You should be able to explain why one run per task on 20 tasks cannot settle "does this CLAUDE dot md help", naming all three problems. You should be able to name the two sources of noise in an eval. And you should be able to map Goodfellow's four steps onto an eval for an LLM feature.
+
+Part two. Formal setup.
+
+This part covers the vocabulary, tasks and the estimand, trials and graders, the anatomy of a harness, one trial step by step, the two estimands pass at k and pass to the k, their estimators, configurations and the comparison estimand, the three kinds of grader, task-set design, the development, held-out and production cycle, and metrics beyond the pass rate.
+
+The vocabulary, from Anthropic's post "Demystifying evals for AI agents". Seven terms.
+
+A task is one test: defined inputs and success criteria.
+
+A trial is one attempt at a task. You run several, because outputs vary.
+
+A grader is logic that scores some aspect of a trial. A task can have several graders.
+
+A transcript is the full record of a trial: outputs, tool calls, reasoning, intermediate results.
+
+An outcome is the final state of the environment. Did the file, the row or the pull request actually change? Not: did the agent say it did.
+
+An eval harness runs tasks end to end. It provides tools, runs trials concurrently, records, grades and aggregates.
+
+An agent harness is the scaffold that turns a model into an agent. You always evaluate the model and the harness together.
+
+Tasks and the estimand. The deck's definition, in three steps.
+
+A task, numbered i, is a pair: a starting state x sub i, and a success criterion.
+
+A suite, S, is the set of tasks from 1 to n. It is a sample of tasks from the distribution, calligraphic D, of the work you care about.
+
+For a fixed configuration, let p sub i, a number between 0 and 1, be the probability that one trial on task i succeeds. The estimand is mu, which equals the expected value of p sub i when i is drawn from D. In words: mu is the success probability of one trial on a task drawn from the work you care about.
+
+Three remarks. First, mu is what you want to know; the suite's pass rate is an estimate of it. Second, if D is "issues in public Python repositories" and you work in a C sharp monorepo, a perfect estimate of mu answers the wrong question. Third, the assumption used below is that tasks are drawn independently from D. It is relaxed for clusters later.
+
+Trials, outcomes and graders. The deck's definition.
+
+A trial, numbered t, on task i runs the configuration from the starting state x sub i in a fresh environment. It ends in an outcome, o sub i t, which is the final environment state, and a transcript, tau sub i t.
+
+A grader is a function g of the outcome and the transcript that returns 0 or 1, or, for partial credit, any number from 0 to 1. The trial score, Y sub i t, equals g of o sub i t and tau sub i t.
+
+Four consequences. First, with binary graders, trials on one task are Bernoulli: Y sub i t is a Bernoulli variable with success probability p sub i, and the trials are independent across t, but only if each trial starts clean.
+
+Second, "fresh environment" is not a detail. A trial that inherits the previous trial's files breaks independence and can leak the answer.
+
+Third, grade the outcome: run the hidden tests on the final repository. A grader that reads "all tests pass" from the transcript grades a claim.
+
+Fourth, several graders per task are common. For example: the hidden tests, which grade the outcome; a check that nothing was edited under the tests folder, which grades the transcript; and a limit on diff size.
+
+The anatomy of an eval harness for coding agents. The deck draws a pipeline of five boxes left to right. The task suite: an issue, plus a repository at a commit, plus hidden tests. Then a fresh container per trial. Then the agent harness: model, plus tools, plus configuration. Then the outcome and the transcript. Then the graders: code, model and human. From the graders an arrow drops to a sixth box: aggregate pass rates, confidence intervals, tokens, time and cost.
+
+Three properties matter. Isolation: a clean environment per trial, so one run cannot leak state into the next. Hidden tests, copied in only after the agent stops: if the agent can see the grading tests, it can, and sometimes will, special-case them. And record cost and wall time alongside correctness: a configuration that is 2 points better at 3 times the tokens may be worse.
+
+One trial, step by step. The deck draws eight boxes in order. Step one: start a container from the repository at the commit. Step two: the agent gets the task prompt. Step three: the agent loop, reading, editing and running, drawn with an arrow that loops back on itself. Step four: the agent stops, because it is done, or hit its budget, or timed out. Step five: copy the hidden tests in. Step six: run the graders on the outcome. Step seven: log the pass, the tokens, the time and the exit reason. Step eight: destroy the container.
+
+Three points about it. The order is the point: hidden tests enter only after the agent can no longer act. Every exit path is logged, including timeouts and budget stops: a timeout is a failure, not a missing row. And the transcript is saved for every trial, because you will read the failures; that is task 7 of Lab 11.
+
+Pass at k and pass to the k: the estimands. The deck's definition. For a task with per-trial success probability p sub i and k independent trials:
+
+Pass at k of task i is the probability that at least one of the k trials passes. It equals one minus the quantity one minus p sub i, raised to the power k. Read it as: one minus the probability that all k fail.
+
+Pass to the k of task i is the probability that all k trials pass. It equals p sub i to the power k.
+
+Suite-level values average over tasks. Suite pass at k is the expected value, over tasks, of one minus the quantity one minus p sub i to the k. Suite pass to the k is the expected value, over tasks, of p sub i to the k.
+
+Four remarks. First, pass at 1 equals pass to the 1 equals mu.
+
+Second, pass at k measures capability with retries: someone picks the good one of k. It comes from Chen and co-authors, 2021, the Codex and HumanEval paper.
+
+Third, pass to the k measures consistency: every run is seen by a user. It comes from the tau-bench paper, and Anthropic's eval post uses it.
+
+Fourth, note the averaging order. The expected value of p sub i to the k is not, in general, the expected value of p sub i, raised to the k. Example: a suite of half always-pass and half never-pass tasks has mu equal to 0.5, and pass to the 3 equal to 0.5, not 0.125. The always-pass tasks pass all three trials; the never-pass ones pass none.
+
+Estimators: what you can compute from n trials. The deck's definition. Run n trials on task i, with n at least k, and count c sub i passes. Then:
+
+The estimated pass at k of task i is one minus a ratio: n minus c sub i choose k, divided by n choose k.
+
+The estimated pass to the k of task i is c sub i choose k, divided by n choose k.
+
+The suite estimate is the mean over tasks.
+
+Four remarks. First, what the ratios mean. N minus c choose k, over n choose k, is the probability that a random subset of k of the n trials contains no pass. C choose k, over n choose k, is the probability that it contains only passes.
+
+Second, if n minus c is less than k, every subset of size k contains a pass, so pass at k is exactly 1. Guard this in code.
+
+Third, the tempting plug-in, one minus the quantity one minus c over n, to the k, is biased; that is proposition 2. So is c over n, to the k.
+
+Fourth, Chen and co-authors generate n larger than k samples per problem and use this estimator. HumanEval has 164 hand-written problems.
+
+Configurations and the comparison estimand. The deck's definition. A configuration is everything that affects a trial: the model identifier, the system prompt, the CLAUDE dot md file and rules, the tool set and schemas, the effort level, the budget, the harness version and the container image. For two configurations A and B, the effect, delta, equals mu sub A minus mu sub B. Equivalently, it is the expected value, over tasks drawn from D, of p sub A i minus p sub B i.
+
+Three remarks. First, the second form says: run both on the same tasks and average the per-task differences. That is the paired design, proposition 5. Second, change one thing at a time. A comparison that changes model and prompt together cannot say which helped. Third, pin and record the rest. Machine Learning Design Patterns, chapter 6, on reproducibility: a silent model-version change is a different configuration.
+
+Graders: code, model and human. The deck compares the three in strengths and weaknesses, as listed in Anthropic's "Demystifying evals for AI agents".
+
+Code-based graders. Strengths: fast, cheap, objective, reproducible, easy to debug. Weaknesses: brittle to valid variations, little nuance, poor for subjective tasks.
+
+Model-based graders. Strengths: flexible, scalable, able to handle open-ended output. Weaknesses: non-deterministic, they cost more, and they must be calibrated against humans.
+
+Human graders. Strengths: the gold standard, expert judgement. Weaknesses: slow, expensive, hard to scale.
+
+Two rules follow. For coding agents, prefer code graders on outcomes: hidden tests, type checks, lint, a diff-size limit. Use model graders for what code cannot check, such as readability, adherence to a style guide, or the quality of a PR description, and calibrate them on a human-labelled sample.
+
+Designing the task set. Six points.
+
+First, start from real failures. Hamel Husain's post "Your AI Product Needs Evals" says: look at your data, do error analysis, then write tests for the failure modes you found.
+
+Second, the levels in that post: level one, unit tests and assertions; level two, human and model evaluation; level three, A and B testing in production.
+
+Third, keep capability sets and regression sets apart. Capability tasks are hard tasks you hope to pass someday; regression tasks must never break.
+
+Fourth, coverage: languages, repository sizes, task types, such as bug fix, feature, refactor and test-writing.
+
+Fifth, unambiguous success criteria. If two experts would disagree on pass or fail, fix the task.
+
+Sixth, hold out. Keep a test split you never tune prompts against. The sources are Géron, chapter 2, on test sets, and Goodfellow, chapter 11, on baselines and metrics.
+
+The development set, the held-out set, and production. The deck draws three boxes in a row. The dev set, where you iterate on prompts, CLAUDE dot md files and tools. An arrow labelled "freeze" goes to the held-out set, touched once per decision and reported. An arrow labelled "ship" goes to production, with sampled traces and monitoring. A curved arrow returns from production to the dev set, labelled "new failures become new tasks".
+
+Three points. First, every decision taken by looking at a set makes its score optimistic, because you selected on its noise. The sources are Géron, chapter 1, exercise 18, and Lista L11, question 1. Second, refresh the held-out set once it has driven several decisions, and retire old tasks into the regression suite. Third, the cycle back from production is the pattern Continued Model Evaluation, from Machine Learning Design Patterns, chapter 5: evaluation does not stop at release.
+
+Metrics beyond the pass rate. Five of them.
+
+Cost per solved task equals the mean cost per trial divided by the pass rate. A hypothetical example: configuration A passes 0.60 of trials at 40 cents a trial; configuration B passes 0.64 at 1 dollar 20 a trial. A costs 0.40 divided by 0.60, which is 67 cents per solved task. B costs 1.20 divided by 0.64, which is 1 dollar 88 per solved task. B is 4 points better and almost three times as expensive per solved task.
+
+Latency: the median and the tail wall time per trial. An agent that takes 40 minutes changes how people use it.
+
+Exit reasons: solved, gave up, budget, timeout, harness error. A rise in harness errors is not a model regression.
+
+Coverage, from Goodfellow, section 11.1: the fraction of inputs on which the system answers at all. Goodfellow's Street View example targets human-level accuracy, 98 per cent, at 95 per cent coverage. An agent allowed to say "I cannot fix this" trades coverage for precision in the same way.
+
+Per-category rates: bug fix against feature against refactor. A mean hides a category that collapsed.
+
+The key idea: decide the metric and the target before running. That is Goodfellow's first step. Otherwise you will pick whichever metric favours the change you wanted.
+
+Recap of part two. A task is a starting state plus a success criterion, drawn from the work you care about; the estimand mu is the success probability of one trial on such a task. A trial runs in a fresh environment and ends in an outcome and a transcript; a grader scores them, and you grade the outcome, not the claim. Hidden tests enter only after the agent stops, and every exit path is a row. Pass at k is at least one success in k trials; pass to the k is all k; both average over tasks, and the averaging order matters. The unbiased estimators count subsets of the n trials. A configuration is everything that affects a trial; the effect is the average per-task difference. Prefer code graders on outcomes. Build tasks from real failures, hold some out, and feed production failures back. Record cost, latency, exit reasons, coverage and per-category rates, and fix the metric first.
+
+You should be able to define task, trial, grader, transcript, outcome, eval harness and agent harness. You should be able to state the estimand mu and say why a perfect estimate can still answer the wrong question. You should be able to write pass at k and pass to the k for one task and for a suite, and the two unbiased estimators. You should be able to list the eight steps of one trial in order and say why the order matters. And you should be able to compute cost per solved task.

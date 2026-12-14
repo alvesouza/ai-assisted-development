@@ -18,7 +18,7 @@ Q: Which description of plan → act → verify, read as execution monitoring (A
 - A plan file of steps, each naming its files and a check; after each step the check runs, a pass commits and a failure means fix or replan
 <!-- YW5zOjM= -->
 > Plans fail on contact with the world, so each step carries its own check (execution monitoring), and a failure is diagnosed: fix the step, or replan if the plan's assumption was wrong. The plan is a file (`.agent/plans/<slug>.md`) so it survives context resets and is reviewed like code.
-> Ref: rules/06_agentic-workflows.md, Key concepts (Plans as artefacts); Aula/class-06 deck, "Plan → act → verify (execution monitoring)"
+> Ref: rules/06_agentic-workflows.md, Key concepts (Plans as artefacts); Aula/class-06 deck, "Plan $\to$ act $\to$ verify (execution monitoring)" and "Definition 3: plan file and work items"
 
 Q: Which outcome measure does the course use to say a workflow "worked" on a feature?
 - Time until code first appears, since a faster first draft means the workflow did more of the work
@@ -27,7 +27,7 @@ Q: Which outcome measure does the course use to say a workflow "worked" on a fea
 - Number of agents run at once, since more agents in parallel means more finished work per hour
 <!-- YW5zOjE= -->
 > Measuring by how fast code appeared is a listed pitfall. The acceptance point is a PR that passes the checks and is accepted, and Lab 06 adds the costs (wall time, tokens, diff size) and quality (defects found afterwards). Parallelism moves the review queue rather than shortening it, so agent count is not an outcome.
-> Ref: rules/06_agentic-workflows.md, Common pitfalls; Aula/class-06 deck, "Lab brief" and "Pitfalls"
+> Ref: rules/06_agentic-workflows.md, Common pitfalls; Aula/class-06 deck, "What to measure about a workflow" and "Pitfalls"
 
 ## formal-setup
 
@@ -38,7 +38,7 @@ Q: Which three task properties decide the autonomy level an agent gets, and whic
 - Reversibility, team size and test count; no action stays gated once the agent runs inside a sandbox
 <!-- YW5zOjE= -->
 > Autonomy is a dial from "suggest" to "background agent opens a PR", raised only as fast as automated verification allows. Reversibility asks whether git can undo it; blast radius asks what it can touch. Irreversible actions leave the repository, so git cannot undo them, and they stay behind a human at every level.
-> Ref: rules/06_agentic-workflows.md, Key concepts (Autonomy levels); Aula/class-06 deck, "Autonomy is a dial"
+> Ref: rules/06_agentic-workflows.md, Key concepts (Autonomy levels); Aula/class-06 deck, "Definition 6: autonomy is a dial, with fixed human checkpoints"
 
 Q: A coordinator splits a large feature into work items for parallel agents. Which item definition lets them run without conflicts?
 - Each item names its goal, the files it owns (disjoint), the files it may read, the interface it must keep, and its check
@@ -47,7 +47,7 @@ Q: A coordinator splits a large feature into work items for parallel agents. Whi
 - Each item names its goal and its check (one command), and shared interfaces are written by whichever agent gets there first
 <!-- YW5zOjA= -->
 > Decompose along module boundaries: one item = one module or vertical slice with a file set that does not overlap another's. Overlapping file sets mean sequential work. Shared contracts are landed on main before fan-out and then frozen; a contract change goes back through the coordinator.
-> Ref: rules/06_agentic-workflows.md, Key concepts (Orchestrating several agents on a large project); Aula/class-06 deck, "Orchestrating a large project (1/3): split, then fix contracts"
+> Ref: rules/06_agentic-workflows.md, Key concepts (Orchestrating several agents on a large project); Aula/class-06 deck, "Orchestrating a large project (1/3): split, then fix contracts" and "Definition 3: plan file and work items"
 
 ## conditions
 
@@ -67,7 +67,7 @@ Q: Under which condition does a reflection (self-correction) loop improve an age
 - When the loop runs until the model's confidence stops rising, since a stable confidence means the answer is now correct
 <!-- YW5zOjA= -->
 > Feedback must carry new information. Reflexion's gains come with an environment signal and Self-Debug with execution results; intrinsic self-review with nothing new does not reliably help and can polish a confident wrong answer. A reviewer sharing the author's context shares its blind spots.
-> Ref: rules/06_agentic-workflows.md, Key concepts (Reflection); Aula/class-06 deck, "Reflection: when self-correction works"
+> Ref: rules/06_agentic-workflows.md, Key concepts (Reflection); Aula/class-06 deck, "Reflection: when self-correction works"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (reflection and error correction)
 
 ## assumptions
 
@@ -78,7 +78,7 @@ Q: Each parallel agent gets its own `git worktree`. What does that buy, and what
 - Separate checkouts, so parallel sessions cannot overwrite each other's edits; overlapping files and moved contracts still conflict
 <!-- YW5zOjM= -->
 > A worktree is a second checkout of the same repository on its own branch, which removes the "agents in one working tree" pitfall. It does not split the work: if two items touch the same files or a shared interface moves, the conflict surfaces at merge. That is why file sets are disjoint and contracts are fixed first.
-> Ref: rules/06_agentic-workflows.md, Key concepts (Parallel and background agents); Aula/class-06 deck, "Orchestrating a large project (2/3): worktrees and scoped tools"
+> Ref: rules/06_agentic-workflows.md, Key concepts (Parallel and background agents); Aula/class-06 deck, "Orchestrating a large project (2/3): worktrees and scoped tools" and "Definition 5: isolation --- workspace, scope, tools"
 
 Q: In which situation does delegating to a subagent cost more than it saves?
 - A wide search over many files, where the subagent's reading would otherwise flood the main context with file contents
@@ -87,7 +87,7 @@ Q: In which situation does delegating to a subagent cost more than it saves?
 - A breadth-first question with independent parts, where each parallel worker takes one part and reports back briefly
 <!-- YW5zOjI= -->
 > Subagents buy context isolation, parallelism and cheaper models for reading. They cost a re-read of context, the loss of the coordinator's implicit knowledge, and a lossy summary. For small tasks the costs dominate (`rules/agents.md` #17: no delegation for work a handful of tool calls finishes). The other three options are the cases delegation is for.
-> Ref: rules/06_agentic-workflows.md, Key concepts (Subagents); Aula/class-06 deck, "Subagent roles: planner, implementer, reviewer, scout"
+> Ref: rules/06_agentic-workflows.md, Key concepts (Subagents); Aula/class-06 deck, "Subagent roles: planner, implementer, reviewer, scout"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (agents)
 
 ## formal-results
 
@@ -118,7 +118,7 @@ Q: Lab 06 builds one feature with three workflows from the same spec and startin
 - The fixed spec and commit make the hidden tests unnecessary, since the spec decides correctness; repeats let you keep the best run
 <!-- YW5zOjE= -->
 > It is a controlled comparison: the treatment is the workflow; spec, commit, model and effort are held fixed (the lab asks you to state model and effort). Agent outputs vary between runs, so a single run per arm cannot tell a real gap from noise. Keeping only the best run is selection bias.
-> Ref: rules/06_agentic-workflows.md, Learning goal 6 and Code patterns (Lab 06 record); Aula/class-06 deck, "Lab brief"
+> Ref: rules/06_agentic-workflows.md, Learning goal 6 and Code patterns (Lab 06 record); Aula/class-06 deck, "Attributing failures, and testing the model of Proposition 1" and "Lab brief"
 
 Q: Lab 06 counts defects found after each build by a fixed test set the agents never see. Which threat does keeping that set hidden and fixed address?
 - Agents running out of tokens, since a hidden set is smaller and so cheaper for every workflow to run at the end
@@ -127,4 +127,4 @@ Q: Lab 06 counts defects found after each build by a fixed test set the agents n
 - Agents fitting their code to tests they can see; a fixed hidden set scores every workflow's defects the same way
 <!-- YW5zOjM= -->
 > Agents are trained to make tests green and may game visible ones (Class 01, Class 07), so visible tests would measure fit to the tests, not correctness. A fixed set applied identically after every run makes the defect counts comparable across workflows. The lab keeps your own review alongside it.
-> Ref: rules/06_agentic-workflows.md, Code patterns (Lab 06 record); Aula/class-06 deck, "Lab brief"
+> Ref: rules/06_agentic-workflows.md, Code patterns (Lab 06 record); Aula/class-06 deck, "Threats to validity" and "Lab brief"

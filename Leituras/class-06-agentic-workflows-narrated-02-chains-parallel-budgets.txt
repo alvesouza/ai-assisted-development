@@ -1,0 +1,211 @@
+Class 06, Agentic Workflows: Autonomy, Planning and Multi-Agent Work, part 2 of 5: reliability of chains, parallel work, conflicts, budgets and loops. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. MCP is the Model Context Protocol, the standard way to plug tool servers into an agent. CI is continuous integration. A PR is a pull request. An API is an application programming interface, and REST is the common style of web API built on HTTP verbs. SQL is the database query language. JSON is JavaScript Object Notation, the text format the agent's results come back in. USD means US dollars, and MTok means a million tokens. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. FSA is Fundamentals of Software Architecture, by Richards and Ford. TDD is test-driven development. An SLA is a service-level agreement. DB and UI are short for database and user interface. CS146S is the Stanford course this one is modelled on. List L06 is the course's exercise list for this class; "question 10" means a question on that list. Lab 06 is the class's hands-on lab.
+
+Part three. The reliability of chains.
+
+This part covers plan, act and verify as execution monitoring; proposition 1 on chain reliability and its numbers; proposition 2 on verifiers with retries, its proof and its numbers; and the frame on reflection.
+
+Plan, act, verify: execution monitoring. The deck draws a loop of four boxes. "Plan step j", with its files and its check. Then "act", producing a small diff. Then a green box, "verify", which runs the check. On "pass", the arrow goes to "commit, step j plus one", and from there back up to the plan box for the next step. On failure, a red arrow runs from verify back to the plan box, labelled: diagnose; fix, or replan if the plan's assumption was wrong.
+
+Two points. First, AIMA chapter 11, "Planning and Acting in the Real World", says plans fail on contact with the world, so an executing agent monitors outcomes and replans. Each plan step therefore carries its own check. Second, some goals are maintenance goals: "the suite stays green" must hold after every step, not only at the end. That is AIMA exercise 11.1, and list L06, question 5. Enforce such goals with a hook or with CI on every commit.
+
+Proposition 1: a chain is only as reliable as the product of its steps.
+
+The statement. A workflow runs k steps in sequence, and it succeeds if and only if every step succeeds. If step i succeeds with probability p sub i, independently of the others, then the probability that the chain succeeds is the product, over i from 1 to k, of p sub i. With every p sub i equal to p, that is p to the power k. To reach a target reliability R with k equal steps, each step needs p at least R to the power one over k, that is, the k-th root of R.
+
+The proof, in three steps.
+
+Step one. Let S sub i be the event "step i succeeds". Success of the chain is the intersection of S sub 1 through S sub k: all of them happen.
+
+Step two. By independence, the probability of the intersection is the product of the probabilities, which is the product of the p sub i. Formally this goes by induction on k: let A be the intersection of the first k minus one events; then the probability of A and S sub k together is the probability of A times the probability of S sub k.
+
+Step three. p to the k is at least R if and only if k times the log of p is at least the log of R, if and only if p is at least R to the power one over k. Both logs are negative, and the log is increasing, so the inequalities keep their direction. That ends the proof.
+
+The footnote matters. Independence is a hypothesis, not a fact about agents. An early wrong assumption makes later steps fail together. Use the formula as a baseline, and test it, as the empirical side of the class shows.
+
+Proposition 1 in numbers, from the class's scratch calculation script. p equal to 0.95 over 10 steps gives 0.5987. p equal to 0.90 over 10 steps gives 0.3487. p equal to 0.99 over 20 steps gives 0.8179. p equal to 0.99 over 50 steps gives 0.6050.
+
+Two consequences. At p equal to 0.95, the chain drops below one half at k equal to 14 steps. And for 90 per cent reliability over 10 steps, each step needs p at least 0.9 to the power one tenth, which is 0.9895.
+
+The figure plots p to the k against the number of steps, from 0 to 30, for three values of p: a green curve for 0.99, a blue one for 0.95, and a red one for 0.90, with a dashed line at one half. All three start at 1 and decay. The 0.99 curve is still near 0.74 at 30 steps; the 0.95 curve has fallen to about 0.2; the 0.90 curve is down near zero.
+
+The key idea: long unchecked chains fail by default. Either shorten the chain, raise p per step, or add checks that stop a bad step from propagating, which is the next proposition.
+
+Proposition 2: what a verifier with retries does to a step.
+
+The setup, stated before the result, because the result has several moving parts. Each attempt at a step is correct with probability p, independently. A check never rejects a correct output, and it rejects a wrong one with probability d, its detection rate. A rejected attempt is retried, at most r times.
+
+Define x as one minus p, times d: the probability that an attempt is wrong and gets caught. Define S as the sum, for j from 0 to r, of x to the j. That geometric sum equals one minus x to the power r plus one, all over one minus x.
+
+The statement. The step ends in one of three ways. Correct, with probability p times S. Silently wrong, with probability one minus p, times one minus d, times S. Visibly failed, with probability x to the power r plus one.
+
+With a perfect check, d equal to 1, the probability of a correct step is one minus the quantity one minus p, to the power r plus one. And a chain of k such steps succeeds with probability that expression raised to the power k.
+
+The frame's footnote names the two failures. "Visibly failed" is the good failure: the workflow stops and reports. "Silently wrong" is accepted by the check and flows on.
+
+The proof of proposition 2, in six steps.
+
+Step one. Attempt number j plus one, for j from 0 to r, happens if and only if the first j attempts were all wrong and all rejected. By independence, that has probability x to the j.
+
+Step two. Given that attempt j plus one happens, the step ends correct with probability p, because a correct output is accepted, since the check never rejects a correct output. Or it ends silently wrong with probability one minus p, times one minus d: wrong, and accepted.
+
+Step three. Sum over j. The correct probability is the sum of x to the j times p, which is p times S. The silently wrong probability is one minus p, times one minus d, times S.
+
+Step four. Otherwise, all r plus one attempts were wrong and rejected, which has probability x to the power r plus one.
+
+Step five, a check that the three add up. p plus one minus p times one minus d equals one minus x. So the three probabilities sum to one minus x, times S, plus x to the r plus one. And one minus x times S is exactly one minus x to the r plus one. So the total is 1.
+
+Step six, the perfect check. With d equal to 1, x equals one minus p. Then p times S equals p times one minus the quantity one minus p to the r plus one, all over p, which is one minus the quantity one minus p to the r plus one. The chain result then follows from proposition 1. That ends the proof.
+
+Proposition 2 in numbers: the check's detection rate is the ceiling. Take p equal to 0.9 per attempt, r equal to 2 retries, and a 10-step chain. The deck's table has three rows, one per kind of check.
+
+With no check, d equal to 0: a step is correct with probability 0.9000, silently wrong 0.1000, visibly failed 0, and the chain of 10 succeeds with probability 0.3487.
+
+With a partial check, d equal to 0.8: a step is correct with probability 0.9778, silently wrong 0.0217, visibly failed 0.0005, and the chain of 10 succeeds with probability 0.7986.
+
+With a perfect check, d equal to 1: a step is correct with probability 0.9990, silently wrong 0, visibly failed 0.0010, and the chain of 10 succeeds with probability 0.9900.
+
+Three points follow. First, with d equal to 0.8, the chance that at least one of the 10 steps is silently wrong is one minus the quantity one minus 0.0217, to the power 10, which is 0.1972.
+
+Second, silent errors per step are at least one minus p, times one minus d, whatever r is. Retries cannot fix what the check does not see. So raise d, with better tests, which is class 07, before you raise r.
+
+Third, two caveats. Feedback from a failed attempt can raise p on the retry, which is what Reflexion exploits. And a shared misunderstanding makes attempts correlated, which lowers it.
+
+Reflection: when self-correction works. The deck cites three papers and then ties them to proposition 2.
+
+Reflexion, by Shinn and colleagues, 2023. After a failed attempt, the agent writes a verbal reflection on feedback from the environment, for example failing tests, stores it, and retries with that reflection in context.
+
+"Large Language Models Cannot Self-Correct Reasoning Yet", by Huang and colleagues, 2023. Asking a model to review its own answer with no new information did not reliably improve results, and sometimes made them worse.
+
+Self-Debug, by Chen and colleagues, 2023. Models fix code better when they see execution results and explain the code line by line.
+
+In proposition 2's terms: intrinsic review is a "check" with unknown d that can also reject correct outputs. The hypothesis that made retries harmless is gone.
+
+The key idea: feedback must carry new information: a compiler error, a failing test, a linter, a reviewer with a different context. "Double-check your work" is not a verifier. That is rule 20 of the agents rules file. Biswas and Talukdar, chapter 4, "Reflection and Introspection", covers the agent-design side.
+
+Recap of part three. Each plan step carries its own check, and maintenance goals are enforced on every commit. A chain of independent steps succeeds with the product of their probabilities, p to the k, so long unchecked chains fail by default. A check with detection rate d and r retries splits each step into correct, silently wrong and visibly failed; silent errors never fall below one minus p times one minus d, so detection is the ceiling. Reflection helps when it carries external feedback, and intrinsic self-review breaks the hypothesis that makes retries safe.
+
+You should be able to: state and prove proposition 1; compute p to the k and the per-step p a target needs; state proposition 2 with its three outcomes and prove that they sum to one; reproduce the three rows of the verifier table; explain why retries cannot beat a weak check; and say what Reflexion has that intrinsic self-correction lacks.
+
+Part four. Parallel work.
+
+This part covers proposition 3 on fan-out, the timeline of sequential against parallel work, and proposition 4 on the optimal number of agents, with its numbers.
+
+Proposition 3: parallel wall time is the max, cost is the sum.
+
+The statement. k workers with wall times t sub 1 through t sub k, and costs c sub 1 through c sub k, start together, do not wait on each other, and a gather step waits for all of them. Then the parallel time is the maximum of the t sub i. The sequential time is the sum of the t sub i. The parallel cost equals the sequential cost, which is the sum of the c sub i. And the speed-up, sequential time over parallel time, is at most k, with equality if and only if all the t sub i are equal.
+
+The proof, in three steps.
+
+Step one. Worker i finishes at time t sub i; the gather starts when the last one finishes, at the maximum of the t sub i. Sequentially, worker i starts when worker i minus one ends, so the total is the sum of the t sub i.
+
+Step two. Each worker does the same work either way, so each cost c sub i is unchanged.
+
+Step three. The sum of the t sub i is at most k times the maximum, with equality if and only if every t sub i equals the maximum. That ends the proof.
+
+The footnote: cost does not fall; it usually rises, because each worker re-reads the shared context, the brief, the plan and the contracts, in a cold context. That is class 05, proposition 7. Anthropic reports that its multi-agent research system uses many more tokens than a single agent.
+
+Sequential versus parallel on a timeline, from list L06, question 10, part b. The deck draws two horizontal bar charts over a minutes axis from 0 to about 230.
+
+The top bar is one agent. A block for contracts, 20 minutes; then the database item, 60; the API item, 45; the worker item, 45; the UI item, 30; then one merge of 10. It ends at 210 minutes.
+
+The bottom chart is four agents. The same 20-minute contracts block spans all four lanes. Then four bars start together: the database item, 60 minutes; the API, 45; the worker, 45; the UI, 30. After the longest one finishes, four merge blocks of 10 minutes follow one after another. It ends at 120 minutes.
+
+The arithmetic. The parallel part is the maximum of 60, 45, 45 and 30, which is 60, instead of their sum, 180: that is proposition 3. But the contracts, 20 minutes, and the four serial merges, 4 times 10, do not shrink. So the total is 20 plus 60 plus 40, which is 120.
+
+The speed-up is 210 over 120, which is 1.75. The bound of k equal to 4 needs equal items and free merges.
+
+Proposition 4: how many agents? Merges set the optimum.
+
+The statement. A change needs contracts first, taking C minutes; then W minutes of work, split into k equal items run in parallel; then k serial merges of m minutes each, with no conflicts. Then the total time T of k equals C, plus W over k, plus m times k. Over real k greater than zero, this is minimised at k star equal to the square root of W over m, and the minimum value is T of k star equals C plus two times the square root of W times m.
+
+The proof, in three steps.
+
+Step one. By proposition 3, the parallel phase takes the maximum of the item times, and with equal items that is W over k. The merges add m times k.
+
+Step two. The derivative of T is minus W over k squared, plus m. It is zero if and only if k equals the square root of W over m. The second derivative is 2 W over k cubed, which is positive, so this is the minimum.
+
+Step three. Substitute: T of k star equals C, plus W divided by the square root of W over m, plus m times the square root of W over m. Each of the last two terms equals the square root of W times m, so the total is C plus two times the square root of W m. Alternatively, the inequality between the arithmetic and geometric means gives W over k plus m k at least two times the square root of W m directly. That ends the proof.
+
+The footnote: the integer optimum is either the floor or the ceiling of k star, since T is convex. Unequal items replace W over k by the largest item, which only makes T larger.
+
+Proposition 4 in numbers, with list L06, question 10, part b. The list's data are C equal to 20, W equal to 180, and m equal to 10 minutes; the numbers come from the checked solution and the scratch script.
+
+k star is the square root of 18, which is 4.24, and T of k star is 104.85.
+
+Among integers: T of 3 is 110, T of 4 is 105, T of 5 is 106. So four agents.
+
+Parallel beats one agent, at 210 minutes, only for k from 2 to 17.
+
+If a merge costs m equal to 25 minutes, for slow CI and rebases, then k star is 2.68, T of 2 is 160, and T of 3 is 155.
+
+The figure plots T of k for k from 1 to 10. The solid blue curve, m equal to 10, dips to its lowest around k equal to 4, near 105, and climbs slowly after, with a dot at each integer. The dashed red curve, m equal to 25, sits higher and rises sooner. A dashed horizontal line at 210 marks the one-agent time.
+
+The key idea: k star grows only like the square root of W over m. Cheap merges, meaning fast CI and frozen contracts, buy more than extra agents.
+
+Recap of part four. Parallel wall time is the longest worker, cost is the sum of all workers and usually more, and the speed-up reaches k only with equal items. With contracts first and serial merges, total time is C plus W over k plus m k, minimised at the square root of W over m. For the list's feature that is four agents and 105 minutes, and expensive merges push the optimum down.
+
+You should be able to: state and prove proposition 3; rebuild the 210-minute and 120-minute timelines; state and prove proposition 4, by calculus or by the mean inequality; and compute k star, T of k star, and the integer optimum for given C, W and m.
+
+Part five. Conflicts, budgets and loops.
+
+This part covers proposition 5 on scope overlap, its proof and its numbers; proposition 6 on spend bounds; and proposition 7 on bounded refinement loops.
+
+Proposition 5: overlapping scopes conflict, disjoint ones cannot.
+
+The statement has two parts.
+
+Item a. A repository has n files. Two workers edit uniformly random file sets of sizes a and b, independently. Then the probability that they share a file is one minus a ratio: n minus a choose b, divided by n choose b. For k workers with set sizes a sub 1 through a sub k, the probability of no shared file is a product over i from 1 to k. Each factor is: n minus the sum of the earlier sizes, choose a sub i, divided by n choose a sub i.
+
+Item b. If every worker changes only paths inside its scope O sub i, and the scopes are disjoint sets of paths, merging the branches produces no textual conflict.
+
+The footnote: part a is a crude model, because real edits cluster on hot files, such as a route table that every feature touches. Part b is the design rule: make overlap impossible, not unlikely.
+
+The proof of proposition 5.
+
+Part a, the two-worker case. Fix the first worker's set A, with a files. The second worker chooses one of n choose b equally likely sets of b files. The sets that avoid A are exactly the b-file subsets of the other n minus a files, and there are n minus a choose b of them. That ratio is the probability of no overlap; take the complement.
+
+Part a, the k-worker case. Condition in order. Given that workers 1 through i minus 1 used disjoint sets, covering the sum of their sizes in files, worker i avoids all of them with probability n minus that sum, choose a sub i, over n choose a sub i. Multiply the factors, by the chain rule of probability.
+
+Item b. Git's three-way merge works path by path against the common base. A path changed on only one side takes that side's version. A textual conflict needs the same path changed on both sides. Disjoint scopes, together with every change being inside the worker's owned set, mean no path is changed on two branches. That ends the proof.
+
+The pitfall on the proof frame: part b rules out textual conflicts only. Two items can still break each other through connascence of meaning, of algorithm, of timing, or of identity. That is FSA chapter 3, and list L06, question 2. It is why shared contracts are frozen and the full suite runs after each merge.
+
+Proposition 5 in numbers, a hypothetical: each worker edits 4 uniformly random files, computed by the scratch script. The deck's table has two rows.
+
+A repository of 40 files: two workers share a file with probability 0.3555; with four workers, some pair shares a file with probability 0.9432.
+
+A repository of 200 files: two workers share a file with probability 0.0782; with four workers, some pair shares with probability 0.3907.
+
+Three points. First, the risk grows with the number of pairs, k choose 2, not with k: four workers have six pairs. It is birthday-problem arithmetic.
+
+Second, small repositories and big items are the dangerous case. At 40 files and 8 files each, two workers already overlap with probability 0.8632.
+
+Third, with declared, disjoint scopes enforced by the acceptance check, the textual-conflict probability is 0, by part b. The orchestrator's demo, in the code part, shows the converse: two items with the same scope, and the second merge conflicts.
+
+Proposition 6: caps bound total spend.
+
+The statement. A coordinator run capped at B sub zero launches k worker runs. Worker i is capped at B sub i and relaunched at most R sub i times. Assume each capped run stops once its spend reaches its cap, overshooting by at most delta, the cost of one model call. Then the total spend is at most B sub zero plus delta, plus the sum over workers of one plus R sub i, times B sub i plus delta.
+
+The proof. Every run is either the coordinator or one of the at most one plus R sub i runs of worker i. Each run spends at most its cap plus delta. Add over runs. That ends the proof.
+
+Three points. First, a hypothetical: four workers capped at 5 US dollars, a coordinator at 3 US dollars, no relaunches, and delta of 40 cents. The bound is 25 US dollars exactly: 3 plus 0.40 for the coordinator, plus four times 5.40 for the workers.
+
+Second, in Claude Code the max budget USD flag works only with the print mode, the p flag. The result subtypes of version 2.1.346 include one named error max budget USD. How far a run can overshoot is not stated in the help text: measure it, and keep delta in the bound.
+
+Third, drop one cap and the bound is gone. That is rule 4 of the agents rules file: every autonomous loop has a stop condition.
+
+Proposition 7: an evaluator and optimizer loop under a cap.
+
+The statement. A loop generates a candidate, evaluates it, and stops on a pass or after N rounds. Part a: if each round terminates, the loop terminates after at most N rounds. Part b: if each round passes independently with probability q greater than zero, then the probability of passing within N rounds is one minus the quantity one minus q, to the power N. And the expected number of rounds is one minus the quantity one minus q to the N, all over q, which is at most the smaller of N and one over q.
+
+The proof. Part a: the round counter rises by one per round, and the loop exits at N. Part b: let G be the first passing round; it is geometric with parameter q. The number of rounds is the minimum of G and N. The probability that G exceeds N is one minus q, to the N, which gives the pass probability. For a non-negative integer variable, the expectation of the minimum of G and N equals the sum, for j from 0 to N minus 1, of the probability that G exceeds j. That is the sum of one minus q to the j, a geometric sum equal to one minus the quantity one minus q to the N, over q. That ends the proof.
+
+The numbers, from the scratch script. q equal to 0.5 and N equal to 3: pass probability 0.875, and 1.75 rounds expected. q equal to 0.2 and N equal to 3: 0.488, and 2.44 rounds. q equal to 0.2 and N equal to 10: 0.8926, and 4.46 rounds.
+
+A round costs a model call and an evaluation, so N also caps cost. Class 03, proposition 5, made the same point for the agent loop itself.
+
+Recap of part five. Random file sets collide with a probability that grows with the number of pairs, and small repositories with big items collide almost surely; disjoint, enforced scopes make textual conflicts impossible, while semantic coupling through connascence remains, so contracts are frozen and the full suite runs after each merge. Caps on every run give a spend bound you can state before you start, provided you measure the overshoot delta. A capped evaluator and optimizer loop always terminates, and its pass probability and expected rounds have closed forms.
+
+You should be able to: state and prove both parts of proposition 5; read the four overlap probabilities and the 0.8632 case; say what part b does not rule out; state proposition 6 and compute the 25-dollar bound; state and prove proposition 7, and reproduce its three numerical cases.

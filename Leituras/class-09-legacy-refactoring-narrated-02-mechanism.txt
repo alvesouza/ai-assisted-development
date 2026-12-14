@@ -1,0 +1,279 @@
+Class 09, Debugging, Refactoring and Legacy Code with AI, part 2 of 5: the mechanism. A narrated script for listening, one track of the full class narration.
+
+Part three. The mechanism.
+
+This is the longest part of the class. It has twenty-four frames, announced as sections three point one to three point eleven and covering seven topics. Topic one: the legacy code change algorithm and the legacy code dilemma. Topic two: three propositions about safety nets. Topic three: seams in practice and the dependency-breaking catalogue. Topic four: adding behaviour with sprout and wrap, and understanding code you do not know. Topic five: monster methods. Topic six: debugging, bisection, SWE-bench grading, and two designs for repair agents. Topic seven: large migrations and code translation.
+
+Three point one. The legacy code change algorithm, from Feathers chapter 2.
+
+The deck draws five boxes in a row, joined by arrows, with a note under each box about the agent's role. Step one: identify change points; the agent maps call sites. Step two: find test points; the agent lists observable effects. Step three: break dependencies; you decide, and the agent applies. Step four: write tests; the agent drafts, and you audit. Step five: make changes and refactor; the agent does it, behind green tests.
+
+Steps one and two are where an agent's code search helps most. Steps three and four need the most supervision.
+
+Step three is the dangerous one, because you change code before it has tests. Use only small, mechanical, preferably tool-assisted refactorings there.
+
+Feathers' goal for each episode is to point "not only to code that provides some new feature, but also its tests". Tested areas then grow "like islands rising out of the ocean".
+
+Three point two. The legacy code dilemma, and how to break the cycle.
+
+The deck draws a cycle of two boxes. The top box says: to change code safely, we need tests. An arrow curves down to the bottom box: to put tests in place, we must change code. An arrow curves back up. Below the cycle, a green box points into it: break in with conservative, tool-checked first edits.
+
+Feathers, chapter 2: "When we change code, we should have tests in place. To put tests in place, we often have to change code."
+
+The first incisions are made without tests, so they must be "very conservative". Two techniques from chapter 23 make them so. Preserve Signatures: copy signatures exactly, with no clean-up on the way. Lean on the Compiler: let type errors list every place a change reaches.
+
+And accept scars. Feathers, chapter 2: "you often have to suspend your sense of aesthetics a bit."
+
+Three point three. Proposition 1: a characterization suite sees only its sample.
+
+The statement, on coverage of a behaviour change. Let a suite record obs of P and x for every x in a sample S, a subset of X. Let P prime differ from P exactly on the set D, defined as the set of inputs x for which obs of P prime and x is not equal to obs of P and x. Then the suite fails on P prime if and only if the intersection of D and S is not empty.
+
+The proof, in three steps. Step one: each test compares obs of P prime and x with the recorded obs of P and x, for one x in S. Step two: that test fails if and only if x is in D. Step three: the suite fails if and only if some test fails, that is, if and only if some x in S lies in D. End of proof.
+
+Three consequences. First, a behaviour change confined to inputs you did not sample is invisible, however many tests you have.
+
+Second, line coverage does not measure the intersection of D and S. One input per branch covers every line and can still miss a rounding change at a midpoint.
+
+Third, input choice is therefore the human's job: boundaries, extreme values, odd states, and the cases the change touches. These are Feathers' heuristics from chapter 13.
+
+Proposition 1 in practice: one row catches a rounding change.
+
+Lista L09, question 7, pins a method called Legacy Pricing dot Total with 10 inputs. You will hear it in full as worked example 2. Suppose an agent "modernizes" the rounding call, which rounds to two decimals, so that it rounds midpoints away from zero instead of to the nearest even digit.
+
+The deck compares two suites. The full suite of 10 rows: exactly one row changes, the input 2.345, whose total goes from 2.34 to 2.35, so the suite fails. A suite of 9 rows with no midpoint case: zero rows change, so the suite passes.
+
+These values were computed with the class's numbers script, which re-implements the method in decimal arithmetic and compares round-half-to-even with round-half-up.
+
+Both suites execute the same lines. Only the one that samples D, the midpoints, detects the change.
+
+The practical rule: when you ask an agent for characterization cases, also ask "which inputs would distinguish a plausible refactoring mistake?", and check its list yourself.
+
+Three point four. Proposition 2: tests and code changed together prove nothing.
+
+The statement, on the absence of evidence from a co-edited suite. Suppose one step changes both the code, from P to P prime, and the recorded expectations, from E to E prime. Then the fact that P prime passes E prime is consistent with any behaviour change: for every P prime there is an E prime, namely its own outputs, that it passes.
+
+The argument. Define E prime of x to be obs of P prime and x, on S. Then P prime passes E prime by construction, whether or not obs of P prime and x equals obs of P and x. The passing run carries no information about preservation. End of argument.
+
+This is exactly what an agent does when it "fixes" a failing characterization test by updating the expected value.
+
+The rule: characterization tests are read-only during a refactor. Check it with a git diff that compares the characterization test folder and exits with a non-zero code if anything changed. That command must succeed.
+
+A deliberate behaviour change is a separate commit, where an expectation changes on purpose and a reviewer reads why.
+
+Three point five. Proposition 3: fixes need a test that fails first.
+
+The statement: a reproducer is evidence. A regression test t gives evidence for a fix delta only if t fails on the code before delta and passes after it. If t passes before delta, the green run after delta says nothing about the bug.
+
+This is the fail-to-pass idea of SWE-bench, applied to your own work: run the new test on the old commit and watch it fail.
+
+Pass-to-pass is the other half: every test that passed before still passes after.
+
+The Pragmatic Programmer, section 18: "The best way to start fixing a bug is to make it reproducible. After all, if you can't reproduce it, how will you know if it is ever fixed?" They want it reproducible "with a single command".
+
+And section 31: if the agent cannot say why its change fixes the failure, treat the fix as a coincidence. This is the book's Tip 44, "Don't Program by Coincidence".
+
+Three point six. The seam model, drawn, from Feathers chapter 4.
+
+A call is an object seam only if you can change which method runs without editing the caller.
+
+Example: a method that creates a new Formula Cell and then, in the same method, calls Recalculate on it has no enabling point, so the call is not a seam.
+
+Take the cell as a parameter of type Cell instead, and now, in Feathers' words, "the enabling point is the argument list".
+
+In C sharp, the usual seams are constructor-injected interfaces, virtual methods, and an injected Time Provider for time.
+
+The figure beside these points: a call to the service's Total method goes, through an arrow labelled seam, to an interface called I Invoice Data. That interface has two implementations below it: Db Invoice Data, for production, and Fake Data, for the test. A note underneath says the enabling point is the constructor argument.
+
+Seams in C sharp and in Python.
+
+The deck gives a table of four dependencies, each with a C sharp seam and a Python seam, and the enabling point of each in brackets.
+
+First, a database or an HTTP client. In C sharp, the constructor takes an interface, and the enabling point is the "new" call. In Python, the constructor or the function takes a callable, and the enabling point is the call site.
+
+Second, the system clock, Date Time dot Now in C sharp. In C sharp, a Time Provider parameter, enabled at the "new" call. In Python, a default argument named today whose default is the standard date-today function, enabled at the call.
+
+Third, a static helper. In C sharp, an instance delegator behind an interface. In Python, a module attribute replaced in the test, enabled in the test's setup.
+
+Fourth, one awkward call. In C sharp, a protected virtual method and a testing subclass. In Python, a method overridden in a test subclass.
+
+Replacing a module attribute at test time behaves like a link seam: the enabling point is outside the code under test. Make that obvious. Feathers, chapter 4: "make sure that the difference between test and production environments is obvious."
+
+Prefer the explicit object seam, and reserve the others for pervasive dependencies.
+
+Three point seven. The dependency-breaking catalogue, from Feathers chapter 25.
+
+Ask an agent for these techniques by name. A named technique has known steps you can check.
+
+The deck lists eight entries, each with when to use it. One, Extract Interface: when a collaborator class must be replaced by a fake. Two, Parameterize Constructor: when the constructor creates its own collaborator, such as a new database object, or the clock. Three, Subclass and Override Method: when a few methods do the awkward work, so you override them in a test subclass. Four, Extract and Override Call: when one call, a static or a global, is the problem, so you wrap it in a virtual method. Five, Introduce Static Setter: when a singleton must be replaced in tests. Six, Adapt Parameter: when a parameter type is hard to fake, so you wrap it in a narrow interface. Seven, Break Out Method Object: when a monster method needs its locals as testable fields. Eight, Encapsulate Global References, and Replace Global Reference with Getter: when code reads or writes globals directly.
+
+A source note: chapter 25 lists 24 techniques. This table shows only the ones named in the unit rules file.
+
+Parameterize Constructor and Extract Interface: the book's steps.
+
+Parameterize Constructor has three steps. Step one: identify the constructor, and make a copy of it. Step two: add a parameter for the object whose creation you are replacing, and assign that parameter instead of creating the object. Step three: make the old constructor call the new one, passing the object it used to create. The result: old callers compile and behave as before.
+
+Extract Interface has four steps. Step one: create an empty interface. Step two: make the class implement it. This cannot break anything, so compile and run the tests. Step three: use the interface where you want to substitute the object. Step four: compile, and add one method declaration to the interface for each error the compiler reports.
+
+Step four is Lean on the Compiler: the interface ends up exactly as wide as the code needs.
+
+A C sharp note from chapter 25: "adding an interface does not affect existing calls to non-virtual methods", unlike C plus plus.
+
+Subclass and Override, Extract and Override Call, and statics.
+
+Subclass and Override Method, in chapter 25's steps. Step one: find the smallest set of methods to override in order to separate or sense. Step two: make each one overridable. In dot NET that must be explicit, with the virtual keyword, and the methods must be at least protected, in Java and in C sharp. Step three: create a test subclass that overrides them, and build it in the harness.
+
+Extract and Override Call. Copy the problem call's signature, following Preserve Signatures. Create a new method with that signature on the current class. Replace the call with a call to the new method. Then override the new method in a test subclass.
+
+Statics and singletons. Either Introduce Instance Delegator, which is an instance method that forwards to the static, and then inject the instance. Or Introduce Static Setter, to swap a singleton's instance in tests, and then reset it afterwards.
+
+Three point eight. Adding behaviour without touching untested code, from Feathers chapter 6.
+
+The figure has two halves. The top half is labelled Sprout. A grey box, the old untested method, has one arrow, labelled "one new call", to a green box, a sprouted method that is new and written test-first. The bottom half is labelled Wrap. A new method named Pay, with the old name, calls two others: Dispatch Payment, which is the old body renamed, and Log Payment, which is new and written test-first.
+
+Sprout Method, or Sprout Class: write the new logic in a new, tested method or class, and call it from one line in the old code.
+
+Wrap Method: rename the old method, then create a method with the old name and signature that calls the renamed one plus the new behaviour.
+
+These are ideal agent tasks. The new code is small and test-first, and the edit to the legacy code is one line you can review in seconds.
+
+A pitfall, from chapter 8: when we sprout or wrap, "we don't significantly modify the existing code, so it isn't going to get any better for a while". Schedule the cover-and-modify work.
+
+Code you do not understand, from Feathers chapter 16.
+
+The deck compares four techniques, each in Feathers' form and in an agent version.
+
+First, notes and sketching. Feathers: sketch the objects and what calls what. Agent version: ask for a call graph and a list of effects per branch, and check them against runs.
+
+Second, listing markup. Feathers: print the code, group responsibilities, line up blocks, circle extractions, mark effects. Agent version: ask the agent to annotate block ends and to list the variables each change reaches.
+
+Third, scratch refactoring. Feathers: "refactor it whatever way you want … just don't check it in again. Throw that code away." Agent version: a throwaway branch, never merged.
+
+Fourth, delete unused code. Feathers: "that is what version-control systems are for". Agent version: only after checking reflection, configuration and scheduled jobs.
+
+A pitfall box. Chapter 16 names the risk of scratch refactoring: "we make some gross mistake … that leads us to think that the system is doing something that it isn't". An agent's fluent summary carries the same risk. Verify against runs.
+
+Following effects through a change, which is the listing-markup idea from chapter 16.
+
+The figure starts from a red box, the changed line, the discount rule. Arrows go to two variables: sum, and a discounted flag. Sum flows to tax, tax flows to the return value of Total, and sum also flows directly to the return value. The discounted flag flows to an audit log write.
+
+The method: mark the changed lines. Then mark every variable whose value can change as a result, and every affected call. Repeat until nothing new is marked.
+
+The leaves are what your tests must observe. Here that is the return value and also the log write, which is a sensing need.
+
+An agent can produce this propagation list quickly. You check each edge in the code before trusting it.
+
+Three point nine. Monster methods, from Feathers chapter 22.
+
+The deck draws two shapes as stacks of horizontal bars. On the left, the bulleted shape: bars of varying length all starting at the same left margin. On the right, the snarled shape: bars that step in towards the middle and back out, like a deep indentation.
+
+A bulleted method has "nearly no indentation"; it is a sequence of chunks. It is the easier kind, but temporaries declared in one chunk are used in the next.
+
+A snarled method is "dominated by a single large, indented section". The test: try to line up the blocks, and "if you start to feel vertigo", it is snarled.
+
+Bulleted methods lean towards the strategy called find sequences. Snarled methods lean towards skeletonize, which means extracting the conditions and the bodies separately.
+
+Monster methods: the safe moves. There are six.
+
+One, automated refactoring only. Feathers: "When doing automated refactoring without tests, use the tool exclusively." No reordering of statements, and no splitting of expressions by hand.
+
+Two, Introduce Sensing Variable: a temporary field set inside the method so a test can see which path ran. Delete it after the session.
+
+Three, Extract What You Know: two to five lines you can name, with a low coupling count. Then test the extracted method.
+
+Four, Gleaning Dependencies: pin the critical logic with tests, then extract the secondary code the tests do not cover.
+
+Five, Break Out Method Object: the method becomes a class, and its locals become fields you can test.
+
+Six, extract small pieces first, and "be prepared to redo extractions".
+
+The key idea of the frame: give an agent the same discipline. One named refactoring per step, tests green after each, and no edits outside the step.
+
+Why: what goes wrong in a manual Extract Method, from chapter 22.
+
+Feathers lists the three most common errors. One: forgetting to pass a variable, and declaring it as a local in the new method instead. The compiler may not notice if an instance variable has the same name. Two: naming the extracted method so that it hides or overrides a base-class method. Three: passing parameters or assigning return values wrongly, or returning or accepting the wrong types.
+
+An agent editing text is a manual refactorer. It has no tool guarantee, so all three errors are available to it.
+
+The countermeasures: a low coupling count; the IDE or Roslyn refactoring where possible; a characterization suite run after every step; and a diff small enough to read.
+
+Three point ten. Debugging with an agent: reproduce, localize, repair, validate.
+
+The figure is four boxes in a row. Reproduce, with a failing test. Localize, down to files and functions. Repair, with candidate patches. Validate, with tests and review. A red arrow runs from Validate back to Localize, labelled "fails: back to localize".
+
+The Pragmatic Programmer, section 18, gives four tips here: Tip 24, "Fix the Problem, Not the Blame"; Tip 25, "Don't Panic"; Tip 26, "'select' Isn't Broken"; and Tip 27, "Don't Assume It — Prove It".
+
+Rubber ducking means explaining the bug step by step. The agent is a tireless duck, but it also talks back with confident guesses.
+
+PP's checklist starts with: "Is the problem being reported a direct result of the underlying bug, or merely a symptom?"
+
+After the fix, ask why it was not caught earlier. Add the test, and look for the same conditions elsewhere.
+
+Binary search over history: git bisect.
+
+The proposition on bisect cost. Suppose commits c zero, which is good, through c N, which is bad, contain one first bad commit, and the test is deterministic. Then bisection finds it in at most the ceiling of log base 2 of N test runs. The ceiling means rounding up to the next whole number.
+
+Why, in three steps. Step one: each run halves the candidate range. Step two: after k runs, at most the ceiling of N divided by 2 to the power k candidates remain. Step three: that number reaches 1 when k equals the ceiling of log base 2 of N.
+
+Two numbers, from the numbers script. For N equal to 300, 9 runs. For N equal to 1000, 10 runs.
+
+PP, section 18: "you can always rely on a good old-fashioned binary search". And: "if you 'changed only one thing' … that one thing was likely to be responsible".
+
+The git bisect run command automates this. You give it a command, and it reads the command's exit code. Exit code 0 marks the commit good. Any code from 1 to 127, except 125, marks it bad. Exit code 125 skips the commit. That is from the git documentation.
+
+The proposition assumes a deterministic test. A flaky reproducer misleads bisect, and worked example 6 measures by how much.
+
+How SWE-bench grades a patch.
+
+The figure: the issue text I and the repository at commit c, the parent of the fix, both feed an agent that sees no tests. The agent produces a patch delta. The patch goes to two boxes: the fail-to-pass tests, which must now pass, and the pass-to-pass tests, which must still pass. Both feed a final box: resolved if and only if all pass.
+
+SWE-bench is built from real GitHub issues and the tests of the PRs that resolved them.
+
+The same structure is part (a) of this class's lab. Take closed issues, check out the parent of the fix commit, give the agent the issue text only, then run the PR's tests and the full suite.
+
+A pitfall box: a patch that passes the fail-to-pass tests can still special-case the test input. Read it as you would read a human's patch.
+
+Agentless and OpenHands: two designs for repair.
+
+The figure is a pipeline of five boxes. Files, then classes or functions, then edit lines: these three are bracketed together as localize, done hierarchically. Then sample candidate patches, labelled repair. Then reproduction plus regression tests, and rank, labelled validate.
+
+Agentless is a simple, non-agentic pipeline. It narrows from files to functions to lines before generating any patch.
+
+OpenHands is an open platform where agents act through code execution, a shell, and a browser.
+
+The lesson from both: localization quality often decides success. A patch in the wrong place cannot be right.
+
+For you: ask the agent to localize first and show its evidence, meaning a stack trace, a failing assertion, or a bisect result, before it writes any patch.
+
+Three point eleven. Large migrations: how to decompose, from Hard Parts chapter 4.
+
+The figure is a decision tree, Figure 4-1 of the book, redrawn. The first diamond asks: decomposable? If yes, a second diamond asks: structured into components? If yes, component-based decomposition. If no, because the code is a big ball of mud, tactical forking.
+
+So the first question is whether the codebase is decomposable at all. Clear components lead to component-based decomposition; an unstructured mess leads to tactical forking.
+
+Tactical forking deletes what each copy does not need instead of extracting pieces, "avoiding the constant unraveling effect of extraction".
+
+Component-based decomposition patterns, from Hard Parts chapter 5.
+
+The deck draws six boxes in sequence. One, identify and size components. Two, gather common domain components. Three, flatten components. Four, determine component dependencies. Five, create component domains. Six, create domain services.
+
+The patterns are used "in sequence when moving a monolithic application to a distributed one, and then individually as maintenance is applied".
+
+Each pattern is a refactoring of the monolith's source, so each step is behaviour-preserving and can be gated by the same tests.
+
+The agent fit: many steps are mechanical, such as moving namespaces or merging duplicated components, once a human has decided the target.
+
+Migrations at fleet scale, and code translation.
+
+The figure: one transformation recipe fans out to many repositories, repository 1, repository 2, through repository n, each getting an agent PR. Every PR then flows into one box: each gated by build plus tests.
+
+Spotify's background coding agent, described in Part 1 of their engineering series: migrations become many small agent PRs, each gated by build and tests.
+
+Cornell CS 6158 papers show that whole-project translation is still hard. Translate in small units, and validate with differential tests: run old and new on the same inputs.
+
+"It compiles" is not evidence of equivalence. Proposition 1 applies to the differential test's input generator too.
+
+The key idea of the frame: a migration is a sequence of small behaviour-preserving steps, each one verifiable. Agents make each step cheap; they do not remove the need for steps.
+
+Recap of part three. The change algorithm runs identify change points, find test points, break dependencies, write tests, then change and refactor; agents help most in the first two steps and need most supervision in the middle two. The dilemma is broken with conservative first edits: preserve signatures and lean on the compiler. Three propositions: a suite detects a change only where its sample meets the set of changed inputs; a suite edited together with the code proves nothing; and a fix counts only with a test that fails first. Seams come with enabling points, and the catalogue gives named, checkable techniques. Sprout and wrap add behaviour with a one-line edit to old code. Monster methods come apart in small, tool-checked, low-coupling steps. Debugging runs reproduce, localize, repair, validate, and bisect needs at most the ceiling of log base 2 of N runs with a deterministic test. SWE-bench resolves a patch only if both test sets pass. Migrations are many small, gated steps.
+
+You should be able to draw the five-step change algorithm with the agent's role at each step, state and prove Propositions 1 and 2, state Proposition 3 and link it to fail-to-pass, give a C sharp and a Python seam for a database, a clock, a static and an awkward call, recite the steps of Parameterize Constructor and Extract Interface, distinguish sprout from wrap, list the six safe moves for a monster method and Feathers' three Extract Method errors, derive the bisection bound and its values for 300 and 1000 commits, and explain why localization decides repair.

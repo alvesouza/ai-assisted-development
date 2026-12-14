@@ -38,7 +38,7 @@ Q: Which definition of the mutation score is correct, and why is the equivalent-
 - $\text{lines run}/\text{total lines}$; equivalent mutants are lines that ran with no assertion attached to them
 <!-- YW5zOjA= -->
 > A mutant is killed when some test fails on it. An equivalent mutant (e.g. a change in dead code) is behaviourally identical to the original, so it is removed from the denominator: no suite could be blamed for missing it. Lines run over total lines is line coverage, a different quantity.
-> Ref: rules/07_testing-ai-code.md, Key concepts (Mutation testing); Aula/class-07 deck, "Mutation testing: how strong are these tests?"
+> Ref: rules/07_testing-ai-code.md, Key concepts (Mutation testing); Aula/class-07 deck, "Definition 4: adequacy criteria --- mutation score"
 
 Q: For one problem you draw $n$ samples, of which $c$ pass the tests. Which is the unbiased estimator of pass@$k$ that the course uses?
 - $1-(1-c/n)^k$, computed from the first $k$ samples alone
@@ -47,18 +47,18 @@ Q: For one problem you draw $n$ samples, of which $c$ pass the tests. Which is t
 - $(c/n)^k$, the chance that $k$ independent draws all pass
 <!-- YW5zOjE= -->
 > pass@$k$ is the probability that at least one of $k$ samples passes. Drawing $k$ of the $n$ without replacement, the chance that all $k$ fail is $\binom{n-c}{k}/\binom{n}{k}$, and its complement is the estimator (Chen et al., 2021). The course warns against plugging $\hat p$ into $1-(1-\hat p)^k$; the other two options give the probability that all $k$ pass.
-> Ref: rules/07_testing-ai-code.md, Key concepts (pass@k); Aula/class-07 deck, "pass@k: measuring a stochastic coder"
+> Ref: rules/07_testing-ai-code.md, Key concepts (pass@k); Aula/class-07 deck, "Proposition 6: the unbiased pass@$k$ estimator" and "Proposition 6(a): proof by a random subset"; Huyen, *AI Engineering* (2025), Ch. 3 Evaluation Methodology (functional correctness)
 
 ## conditions
 
 Q: Step 2 of TDD with an agent is "confirm red": run the new tests before any implementation. Which run meets that condition?
-- The test fails with an `ImportError`, since the module does not exist yet and so no behaviour has been implemented
+- The test fails with a `SyntaxError` in the test file, since no behaviour has been implemented yet and so nothing runs
 - The test is marked `xfail`, since flagging it as expected to fail records that the behaviour is not implemented yet
 - The test passes before any code is written, showing the fixture is set up right and the assertion itself is valid
 - The test fails on its assertion about the missing behaviour, so it checks what the spec asks and can go green
 <!-- YW5zOjM= -->
-> "Red for the right reason": the test must fail because the behaviour is absent, on the assertion that will later pass. An `ImportError` fails for a setup reason and says nothing about the assertion; `xfail` is one of the skip patterns to grep for; a test that passes before the code exists cannot detect it.
-> Ref: rules/07_testing-ai-code.md, Key concepts (TDD with agents); Aula/class-07 deck, "TDD with an agent"
+> "Red for the right reason": the test must fail because the behaviour is absent (the deck's prompt accepts an assertion failure, `AttributeError` or `NotImplementedError` from a stub), not because the test itself is broken. A `SyntaxError` fails for a reason unrelated to the behaviour and would still fail after a correct implementation; `xfail` is one of the skip patterns to grep for; a test that passes before the code exists cannot detect it.
+> Ref: rules/07_testing-ai-code.md, Key concepts (TDD with agents); Aula/class-07 deck, "TDD with an agent: the six steps" and "TDD with an agent: the prompts"
 
 Q: Which setup enforces, rather than requests, that the agent leaves the committed tests unchanged?
 - A line in CLAUDE.md saying "never edit tests", repeated in the task prompt so that the agent reads it twice
@@ -78,7 +78,7 @@ Q: A report gives pass@$k$ with $k>1$ for a code generator. Which assumption doe
 - That all problems are equally hard; with mixed difficulty the estimator is undefined and only pass@1 can be reported
 <!-- YW5zOjE= -->
 > pass@$k$ measures the generator assuming the tests are an oracle, and $k>1$ also assumes you can tell which sample to keep. Weak tests inflate it (Unit 11). The estimator is designed for $n\ge k$, averages over problems of any difficulty, and does not depend on temperature for its validity.
-> Ref: rules/07_testing-ai-code.md, Key concepts (pass@k); Aula/class-07 deck, "pass@k: measuring a stochastic coder"
+> Ref: rules/07_testing-ai-code.md, Key concepts (pass@k); Aula/class-07 deck, "Definition 5: pass@$k$" and "Worked example 1: steps, answer, interpretation"
 
 Q: A characterization test calls legacy code and asserts what it does now, bugs included. What does that buy, and what does it not claim?
 - Any refactor that changes behaviour fails loudly; it does not claim the pinned behaviour is correct, only current
@@ -87,7 +87,7 @@ Q: A characterization test calls legacy code and asserts what it does now, bugs 
 - Full coverage of the module, since every call is recorded; it claims each line is checked by its own assertion
 <!-- YW5zOjA= -->
 > Feathers' characterization tests are for code without a spec: they pin current behaviour so that a refactor, by you or an agent, cannot change it silently. Encoding a bug is allowed because the goal is detecting change; whether the behaviour is right is a separate, later decision (Unit 09 builds on this).
-> Ref: rules/07_testing-ai-code.md, Key concepts (Characterization tests); Aula/class-07 deck, "Characterization tests (Feathers, ch. 13)"
+> Ref: rules/07_testing-ai-code.md, Key concepts (Characterization tests); Aula/class-07 deck, "Proposition 5, used on purpose: characterization tests (Feathers, ch.~13)"
 
 ## formal-results
 
@@ -98,7 +98,7 @@ Q: An agent wrote `fast_sort`. Which property-based test states its contract cor
 - For every list `xs`, `len(fast_sort(xs)) == len(xs)`; equal length is enough to show that the output is sorted
 <!-- YW5zOjI= -->
 > A property is a universally quantified statement over the input domain the strategy generates (`st.lists(st.integers())`); equivalence to a slow reference implementation is one of the standard properties. Restricting to examples defeats the purpose, an existential claim is trivially satisfied, and a length check is a necessary condition, not the contract.
-> Ref: rules/07_testing-ai-code.md, Key concepts (Property-based testing) and Code patterns; Aula/class-07 deck, "Property-based testing in Python (Hypothesis)"
+> Ref: rules/07_testing-ai-code.md, Key concepts (Property-based testing) and Code patterns; Aula/class-07 deck, "Definition 8: TDD with an agent, and property-based tests" and "Code 3: property-based tests with Hypothesis --- run"
 
 Q: A suite has 95% line coverage and a 40% mutation score. Which reading is correct?
 - The suite is strong, since coverage above 90% guarantees the assertions would catch most mutants
@@ -107,7 +107,7 @@ Q: A suite has 95% line coverage and a 40% mutation score. Which reading is corr
 - Most code runs under the tests, yet most changes to it go unnoticed; survivors show missing checks
 <!-- YW5zOjM= -->
 > Line coverage says a line ran; mutation score says a test would notice if it were wrong. High coverage with assertion-free or weak tests kills few mutants. Each surviving mutant is a concrete hole ("if this `>=` were `>`, no test would fail") to hand back as a test-writing task.
-> Ref: rules/07_testing-ai-code.md, Key concepts (Mutation testing) and Common pitfalls; Aula/class-07 deck, "Mutation testing: how strong are these tests?" and "Reading a surviving mutant"
+> Ref: rules/07_testing-ai-code.md, Key concepts (Mutation testing) and Common pitfalls; Aula/class-07 deck, "Proposition 4: coverage does not measure the checks" and "Definition 3: adequacy criteria --- coverage"
 
 ## empirics
 
@@ -118,13 +118,13 @@ Q: Lab 07 compares the mutation score of agent-written tests with that of your o
 - So the two scores can be added, since the lab reports their sum as the strength of the module's whole test suite
 <!-- YW5zOjE= -->
 > The score's denominator is the set of mutants, which depends on the code and on the operators the tool applies. Holding both fixed makes the two scores comparable, so their difference measures the suites. The lab also counts surviving mutants turned into new tests and every test-tampering attempt.
-> Ref: rules/07_testing-ai-code.md, Learning goal 4; Aula/class-07 deck, "Lab brief"
+> Ref: rules/07_testing-ai-code.md, Learning goal 4; Aula/class-07 deck, "Definition 4: adequacy criteria --- mutation score" and "Lab brief"
 
 Q: How do you detect a flaky test, and why must it be fixed rather than retried into green?
 - Run it once (with verbose logging); retrying is fine, since a test that passes on any retry shows the code is correct
 - Ask the agent whether the test looks flaky; retrying is fine as long as the retry count is logged in the CI output
-- Re-run it many times (e.g. 10×, random order); retries hide real races and give agents a noisy reward to game
+- Re-run it many times (in random order, $r$ runs); retries hide real races and give agents a noisy reward to game
 - Delete it on its first failure; retrying wastes CI time, and a deleted test can never send the agent down a wrong path
 <!-- YW5zOjI= -->
-> Flakiness is a property of repeated runs, so detection needs repetition and order shuffling. A flaky red sends the agent debugging the wrong thing; a flaky green lets a broken change through; agents then add retries, sleeps or skips that hide real races. The rule: fix or delete within a week (quarantine with an owner), never retry into green.
-> Ref: rules/07_testing-ai-code.md, Key concepts (Flaky tests); Aula/class-07 deck, "Flaky tests and agents"; Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 11 Testing Overview ("Case Study: Flaky Tests Are Expensive")
+> Flakiness is a property of repeated runs, so detection needs repetition and order shuffling: $r$ runs reveal a flake rate $f$ with probability $1-(1-f)^r$, so ten reruns catch a 1%-flaky test less than 10% of the time and even 50 only about 40%. A flaky red sends the agent debugging the wrong thing; a flaky green lets a broken change through; agents then add retries, sleeps or skips that hide real races. The rule: fix or delete within a week (quarantine with an owner), never retry into green.
+> Ref: rules/07_testing-ai-code.md, Key concepts (Flaky tests); Aula/class-07 deck, "Definition 6: flaky test" and "Proposition 7 in numbers (hypothetical flake rates)"; Winters, Manshreck & Wright, *Software Engineering at Google* (2020), Ch. 11 Testing Overview ("Case Study: Flaky Tests Are Expensive")

@@ -1,0 +1,197 @@
+Class 07, Testing and Verifying AI-Written Code, part 2 of 5: mutation testing, pass at k and flaky tests. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. TDD is test-driven development. CI is continuous integration, the server that runs your checks on every pull request; a PR is a pull request. An LLM is a large language model. An API is an application programming interface. UI is user interface. ROR is relational-operator replacement, a family of mutation operators. IID means independent and identically distributed. HumanEval is the benchmark of Chen and colleagues, 2021, and Codex is the model that paper evaluates. Lista L07 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on. Hypothesis is a Python library for property-based testing; mutmut is a Python mutation-testing tool; Stryker dot NET is the same kind of tool for C sharp; pytest is the Python test runner.
+
+Part four. Mutation testing against coverage.
+
+This part covers proposition 3 and its proof, the mutation-testing pipeline, proposition 4 with its counterexample, proposition 5, and characterization tests.
+
+Proposition 3: when a mutant survives.
+
+The setting. Let P pass the suite T, made of the tests x i with checks phi i, and let M be a mutant of P. The proposition has four items.
+
+Item a. M survives T if and only if phi i of M of x i is pass for every i.
+
+Item b. If M is equivalent, M survives every suite that P passes.
+
+Item c. If every check phi i passes every output that is not bottom, then only mutants that crash or hang on some test input are killed.
+
+Item d. Replacing a check by a stricter one never lets a killed mutant survive. "Stricter" means: whenever the new check, phi i prime, says pass, the old check phi i also says pass.
+
+In words: a test kills a mutant only if it runs an input where the mutant behaves differently, and its check notices the difference.
+
+The proof, item by item.
+
+Item a. "Killed" means some test fails on M. "Survives" is its negation: every test passes. This is definition 4 restated.
+
+Item b. M is equivalent, so M of x i equals P of x i for every i. Then phi i of M of x i equals phi i of P of x i, which is pass, because P passes T. Apply item a. Hence equivalent mutants leave the denominator of the score: no suite could be blamed for them.
+
+Item c. If phi i passes all of Y, it can fail only on bottom. Apply item a.
+
+Item d. If M is killed by test i, then phi i of M of x i is fail. Since the new check saying pass would imply the old check saying pass, the new check on M of x i must also be fail. M is still killed. That ends the proof.
+
+The key idea: every surviving non-equivalent mutant is a concrete, reviewable hole. It reads like "if this greater-or-equal were a strict greater-than, no test would fail". Hand the list back as test-writing tasks.
+
+Next, a figure: the mutation-testing pipeline.
+
+The deck draws a row of boxes. The program P, meaning the changed module, feeds the mutation operators, which produce mutants M one to M N, and the suite T is run on each. The run splits into two outcomes: killed, counted as K, and survived. Survivors go to a grey box, equivalent, counted as E, which takes human judgement. A warning arrow labelled "hole" goes from the survivors to a box "new test with a stricter check", which feeds back into the run.
+
+Two notes on the frame. The score is K over N minus E, and deciding equivalence is a judgement call for each survivor. And scope the run to the changed module, because the suite runs once per mutant; that is the Lab 07 setup.
+
+Proposition 4: coverage does not measure the checks.
+
+The statement. Line and branch coverage of T depend only on the inputs x one to x m. Hence two suites with the same inputs have the same coverage, while their mutation scores can differ, all the way from 0 to 1.
+
+The proof, in three steps.
+
+Step one. Which lines and branches run is decided by executing P on each x i. The check phi i is applied after P returns, and does not change the path. So coverage is a function of the set of inputs alone.
+
+Step two. By proposition 3, item c, checks that accept every output kill only crashing mutants. For a mutant set with no crashes, the score is 0.
+
+Step three. A counterexample that reaches both ends on one function is on the next frame. That ends the proof.
+
+Proposition 4: the counterexample. This is question 8 of Lista L07.
+
+The function is clamp, with arguments x, lo and hi. It returns lo if x is less than lo; otherwise it returns hi if x is greater than hi; otherwise it returns x.
+
+The same three inputs are used throughout: x equals 5, x equals minus 1, and x equals 11, each with lo equal to 0 and hi equal to 10. The deck's table puts three sets of checks on those three calls.
+
+First, the no-assert suite: each of the three calls is checked only for "is not None". Line and branch coverage: 100 per cent and 100 per cent. Killed: none. Score: 0 over 5, which is 0.00.
+
+Second, the weak suite: the first call checked to equal 5, the second checked only for "is not None", the third checked to equal 10. Coverage: 100 per cent and 100 per cent. Killed: M3, M5, M6 and M7. Score: 4 over 5, which is 0.80.
+
+Third, the strong suite: the weak suite plus the check that clamp of minus 1, 0, 10 equals 0. Coverage: 100 per cent and 100 per cent. Killed: all 5. Score: 5 over 5, which is 1.00.
+
+The deck's footnote. There are seven hand-written mutants, M1 to M7, of which two are equivalent, M1 and M2, so N minus E is 5. The numbers are the list's checked solution, from the list's mutation check script, re-run for the deck with the same output. Worked example 2 goes through it step by step.
+
+Proposition 5: tests derived from the implementation inherit its bugs.
+
+The setting. Let T sub P be the suite whose expected values were obtained by running P itself: for each input x i, the check is "y equals P of x i".
+
+Item a. P passes T sub P, whether or not P is correct.
+
+Item b. For every test input x i in the failure set of P, a correct program, P star, fails test i. The suite defends the bug against the fix.
+
+Item c. T sub P still kills any mutant that changes an output on some x i. It detects change, not error.
+
+The proof. For item a: phi i of P of x i compares P of x i with itself. For item b: x i in the failure set means P of x i differs from S of x i, which equals P star of x i, so phi i of P star of x i is fail. For item c: a changed output on x i differs from the recorded P of x i. That ends the proof.
+
+The pitfall on this frame: an agent asked to "add tests" that runs the code and pastes the outputs in as expected values produces T sub P. The course's general testing rules file names this in rule 13.
+
+Next frame: proposition 5, used on purpose. Characterization tests, from Feathers, Working Effectively with Legacy Code, chapter 13.
+
+Feathers' definition: "A characterization test is a test that characterizes the actual behavior of a piece of code."
+
+Feathers' algorithm has five steps. One, use a piece of code in a test harness. Two, write an assertion that you know will fail. Three, let the failure tell you what the behavior is. Four, change the test so that it expects the behavior that the code produces. Five, repeat.
+
+This is T sub P by design. The goal is to detect change during a refactor, by you or by an agent, which is proposition 5, item c. It is not to certify correctness.
+
+The deck's code example, as an order of operations. First, for step two, a test calls the legacy invoice-total function on an invoice with a discount and asserts the result equals 0, a placeholder; running it fails, and the failure message shows the actual value. Then, for step four, the test is rewritten to expect the observed value, which is 107.99999999999999, including a floating-point artefact that must be preserved. The trap: if you "correct" that value to 108 while characterizing, the test no longer pins what the code actually does.
+
+Feathers again: if something unexpected shows up, "mark it as suspicious", and fix it later, in a separate, labelled change. Class 09 builds on this.
+
+Recap of part four. A test kills a mutant only when it runs an input where the mutant differs and its check notices. Equivalent mutants survive every suite and leave the denominator. Checks that accept any output kill only crashing mutants, and stricter checks never revive a killed mutant. Coverage depends only on inputs, so the same three clamp calls give 100 per cent coverage with mutation scores of 0.00, 0.80 and 1.00. Tests copied from the program pass whatever the program does and defend its bugs against a fix; used deliberately, as characterization tests, they detect change during a refactor.
+
+Checklist for part four. You should be able to state and prove the four items of proposition 3; draw the mutation pipeline; prove that coverage is a function of inputs alone; give the three clamp suites and their scores; state the three items of proposition 5 and say which one makes characterization tests useful; and recite Feathers' five-step algorithm.
+
+Part five. Pass at k.
+
+This part covers proposition 6, the unbiased estimator, with its two proofs, and the numerically stable product form.
+
+Proposition 6: the unbiased pass at k estimator.
+
+The setting. Fix one problem. Samples are IID, and each is correct with probability p. Draw n samples, with n at least k, and suppose c of them pass.
+
+Two estimators are defined. The first, pi hat sub k, equals one minus the ratio of two binomial coefficients: n minus c choose k, over n choose k. By convention, a choose k is zero when a is less than k. The second, the plug-in estimator pi tilde sub k, equals one minus the quantity one minus c over n, raised to the power k.
+
+Item a. The expectation of pi hat sub k equals one minus, one minus p, to the k, for every p. So pi hat sub k is unbiased.
+
+Item b. The expectation of pi tilde sub k is at most one minus, one minus p, to the k, with strict inequality when k is at least 2 and p is strictly between 0 and 1. The plug-in estimator is biased downward.
+
+The notes on the frame. Pi hat sub k is the estimator of Chen and colleagues, 2021. Averaging over problems keeps item a, by linearity of expectation. And note: one minus, one minus p, to the k, is the definition of pass at k. The bias in item b comes from plugging a noisy c over n into it.
+
+Proposition 6, item a: proof by a random subset. Five steps.
+
+Step one. Given the n samples, pick a subset A of size k uniformly at random, independently of the samples.
+
+Step two. Conditional on the samples, the probability that all of A fail equals n minus c choose k, over n choose k. The reason: there are n minus c choose k subsets that sit entirely inside the n minus c failures, out of n choose k subsets in total. It is zero if n minus c is less than k.
+
+Step three. Take expectations over the samples. The expectation of the ratio, n minus c choose k over n choose k, equals the unconditional probability that all of A fail.
+
+Step four. A is chosen independently of IID samples, so the k samples in A are themselves k IID draws. Therefore the probability that all of A fail is one minus p, to the k.
+
+Step five. Hence the expectation of pi hat sub k is one minus, one minus p, to the k. That ends the proof.
+
+A Monte Carlo check from the scratch calculation script: two hundred thousand draws, with n equal to 5, p equal to 0.4, and k equal to 3. The simulated average is 0.7845, against the exact value one minus 0.6 cubed, which is 0.7840.
+
+Proposition 6, item b: proof by Jensen's inequality. Four steps.
+
+Step one. Let g of u equal one minus u, to the k, on the interval from 0 to 1. Its second derivative is k times k minus 1 times one minus u to the power k minus 2, which is at least 0. So g is convex, and strictly convex on the interval from 0 up to but not including 1, when k is at least 2.
+
+Step two. P hat, defined as c over n, has expectation p. That is the binomial mean.
+
+Step three. Jensen's inequality: the expectation of g of p hat is at least g of the expectation of p hat, which is one minus p, to the k. The inequality is strict when g is strictly convex and p hat is not constant, which holds when p is strictly between 0 and 1.
+
+Step four. So the expectation of pi tilde sub k, which is one minus the expectation of g of p hat, is at most one minus, one minus p, to the k. That ends the proof.
+
+The deck's table gives three cases, each as exact expectations over c drawn from a binomial with parameters n and p, computed in the scratch calculation script.
+
+Case one: n equals 5, p equals 0.4, k equals 3. True pass at k: 0.7840. Expectation of pi hat: 0.7840. Expectation of pi tilde: 0.6995. Bias: minus 0.0845.
+
+Case two: n equals 10, p equals 0.3, k equals 5. True pass at k: 0.8319. Expectation of pi hat: 0.8319. Expectation of pi tilde: 0.7597. Bias: minus 0.0722.
+
+Case three: n equals 20, p equals 0.1, k equals 10. True pass at k: 0.6513. Expectation of pi hat: 0.6513. Expectation of pi tilde: 0.5681. Bias: minus 0.0832.
+
+In all three, the unbiased estimator matches the truth exactly, and the plug-in falls short by between 0.0722 and 0.0845.
+
+Proposition 6: the numerically stable form.
+
+Chen and colleagues compute pi hat sub k as a product instead of a ratio of large binomial coefficients. The identity: n minus c choose k, over n choose k, equals the product, for i running from n minus c plus 1 up to n, of one minus k over i. It holds when n minus c is at least k.
+
+The derivation, in steps.
+
+Step one. Write both binomials as factorials. N minus c choose k, over n choose k, equals: n minus c factorial over k factorial times n minus c minus k factorial, multiplied by k factorial times n minus k factorial over n factorial. The k factorials cancel, leaving: n minus c factorial over n factorial, times n minus k factorial over n minus c minus k factorial.
+
+Step two. N factorial over n minus c factorial is the product of the integers i from n minus c plus 1 to n. And n minus k factorial over n minus c minus k factorial is the product of i minus k over the same range of i. Both are products of c consecutive integers.
+
+Step three. Divide term by term: the product of i minus k over i, which is the product of one minus k over i. That ends the derivation.
+
+It was checked in the scratch calculation script: the product form equals the ratio form for every n below 40, every c from 0 to n, and every k from 1 to n.
+
+Recap of part five. Pass at k for one problem is one minus, one minus p, to the k. The unbiased estimator from n samples with c correct is one minus n minus c choose k over n choose k; the proof picks a random k-subset of the samples. The plug-in estimator, one minus, one minus c over n, to the k, is biased low because the function is convex, by Jensen's inequality; in the deck's three cases it falls short by between 0.0722 and 0.0845. In code, use the product of one minus k over i for i from n minus c plus 1 to n.
+
+Checklist for part five. You should be able to write both estimators in words; prove unbiasedness by the random-subset argument in five steps; prove the downward bias of the plug-in by Jensen's inequality, including when it is strict; quote the Monte Carlo check, 0.7845 against 0.7840; and derive the product form from the factorials.
+
+Part six. Flaky tests.
+
+This part covers proposition 7, on reruns, retries and suites of flaky tests, and its table of numbers.
+
+Proposition 7. A test fails spuriously with probability f per run, independently. Three items.
+
+Item a. It passes r consecutive runs with probability one minus f, to the r. So a rerun campaign of r runs reveals the flakiness with probability one minus, one minus f, to the r. Reaching 95 per cent needs r at least the log of 0.05 over the log of one minus f.
+
+Item b. Under "retry into green", which means accept if any of r plus 1 attempts passes, a real intermittent bug that fails with probability g per run is accepted with probability one minus g to the power r plus 1.
+
+Item c. A suite of m independent such tests on a correct program is fully green with probability one minus f, to the m.
+
+The proof. Item a: independence gives the product, and the bound is proposition 2 with theta equal to f. Item b: the change is rejected only if all r plus 1 attempts fail, which has probability g to the r plus 1. Item c: a product over m independent tests, as in class 06, proposition 1. That ends the proof.
+
+Proposition 7 in numbers. The flake rates are hypothetical; the deck says to measure yours.
+
+For a flake rate of 0.01: seen in 10 runs with probability 0.0956; seen in 50 runs with probability 0.3950; 299 runs needed for 95 per cent. A suite of m equal to 20 such tests is all green with probability 0.8179.
+
+For a flake rate of 0.05: seen in 10 runs with probability 0.4013; seen in 50 runs with probability 0.9231; 59 runs needed for 95 per cent. And a suite of m equal to 100 tests, each with f equal to 0.01, is all green with probability 0.3660.
+
+Three readings of the table.
+
+First, "rerun it 10 times" catches a 1 per cent flaky test less than 10 per cent of the time. Lab 07, part C, uses 50 runs, and that still gives only 0.3950 at f equal to 0.01.
+
+Second, a retry policy with r equal to 2 retries accepts a real bug that fails 30 per cent of the time with probability 0.973. Retries convert intermittent bugs into green builds.
+
+Third, a seeded simulation of one hundred thousand trials, with f equal to 0.05 and 10 runs, gave an all-pass frequency of 0.5962, against the formula's 0.5987.
+
+All values come from the scratch calculation script.
+
+Recap of part six. A test that flakes at rate f survives r reruns with probability one minus f to the r, so rare flakes need hundreds of reruns to expose: 299 runs for 95 per cent at f equal to 0.01. Retrying into green accepts a real bug that fails with probability g with probability one minus g to the r plus 1, which is 0.973 for g equal to 0.3 and two retries. And suites of slightly flaky tests are rarely all green: 0.3660 for a hundred tests at one per cent.
+
+Checklist for part six. You should be able to state the three items of proposition 7 and prove each in one line; compute how many reruns detect a flake of rate f with 95 per cent probability; explain with numbers why retries turn intermittent bugs into green builds; and explain why independence across runs can fail for order-dependent tests, and what to do about it.

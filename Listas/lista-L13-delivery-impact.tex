@@ -408,8 +408,10 @@ as data.}
 data + untrusted input + network (\texttt{WebFetch}) is the lethal trifecta. Fix: no production secrets in the
 job; the API key only.}
 \passo{6 --- tools and approvals}{Unrestricted \texttt{Bash} and \texttt{WebFetch} plus
-\texttt{-{}-dangerously-skip-permissions}, with no \texttt{-{}-max-turns}: arbitrary commands and exfiltration, no
-bound on cost. Fix: \texttt{-{}-allowedTools "Read,Edit,Bash(pytest:*)"}, \texttt{-{}-max-turns 20}, no web tool.}
+\texttt{-{}-dangerously-skip-permissions}, with no time bound on the job: arbitrary commands and exfiltration, no
+bound on cost. Fix: \texttt{-{}-allowedTools "Read,Edit,Bash(pytest *)"}, \texttt{timeout-minutes: 20} on the job, no web
+tool. (The turn-limit flag \texttt{-{}-max-turns} is in the headless docs but not in \texttt{claude -{}-help} on the
+version used in deck 13; use it only if your version lists it.)}
 \passo{7 --- runner}{A persistent self-hosted runner keeps state between jobs: a compromised run can plant
 code for the next one. Fix: an ephemeral hosted runner.}
 \passo{8 --- direct push to main}{Bypasses PR, CI gates and human review; the agent effectively merges its
@@ -426,12 +428,13 @@ jobs:
   agent:
     if: github.event.label.name == 'agent'       # only maintainers can label
     runs-on: ubuntu-latest                        # ephemeral
+    timeout-minutes: 20                           # bounds time and cost
     steps:
       - uses: actions/checkout@v4
       - run: |
           git switch -c "agent/issue-$ISSUE"
           claude -p "Fix issue #$ISSUE. Keep the diff small; add a test. Do not edit .github/ or tests/golden/." \
-            --allowedTools "Read,Edit,Bash(pytest:*)" --max-turns 20
+            --allowedTools "Read,Edit,Bash(pytest *)"
         env:
           ISSUE: ${{ github.event.issue.number }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

@@ -18,7 +18,7 @@ Q: The course models an LLM call inside an application as a particular kind of d
 - A stateful session server, so each user must be pinned to one instance that keeps the whole conversation in memory
 <!-- YW5zOjA= -->
 > DDIA's reliability, scalability and maintainability apply unchanged: the call can fail, time out or return malformed output. Hence timeouts, retries with backoff for idempotent calls, fallbacks, validation of output as untrusted input, and budgets against unbounded consumption.
-> Ref: rules/12_llm-apps.md, Key concepts (Reliability, scalability, maintainability); Aula/class-12 deck, Reliability frame
+> Ref: rules/12_llm-apps.md, Key concepts (Reliability, scalability, maintainability); Aula/class-12 deck, "An LLM call is a remote dependency with four bad habits", "Object 9: faults and failures (DDIA ch 1)"
 
 Q: The course orders three shapes for a feature: a single call, a fixed workflow, and an agent. What is the criterion for moving to a more autonomous shape?
 - Move right whenever the model supports tool use, since agents are the more capable shape for every application
@@ -27,7 +27,7 @@ Q: The course orders three shapes for a feature: a single call, a fixed workflow
 - Move right when latency must fall, since agents run steps in parallel and so return faster than one single call
 <!-- YW5zOjE= -->
 > In workflows code decides the steps; in agents the model does. Each step right buys flexibility with latency, cost and a larger eval surface, so the rule is the simplest shape that passes your evals. An agent where a two-step workflow would do is a listed pitfall.
-> Ref: rules/12_llm-apps.md, Learning goals; Aula/class-12 deck, call, workflow or agent frame and Summary
+> Ref: rules/12_llm-apps.md, Learning goals; Aula/class-12 deck, "Object 2: three application shapes", "Layer 1: choose the shape --- call, workflow or agent", "Worked example 1: answer and interpretation"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (agents)
 
 ## formal-setup
 
@@ -38,7 +38,7 @@ Q: In the course's tool-calling loop inside an app, which division of responsibi
 - Your code decides every call in advance, and the model only formats the results of the calls into the final answer
 <!-- YW5zOjE= -->
 > The model proposes a call; your code runs it with your own authorization and returns a tool_result, marking errors with is_error so the model can recover, under a step budget. Authorization lives in code, never in the prompt. The last option describes a workflow, not tool calling.
-> Ref: rules/12_llm-apps.md, Key concepts (Tool calling in apps); Aula/class-12 deck, tool loop code frame
+> Ref: rules/12_llm-apps.md, Key concepts (Tool calling in apps); Aula/class-12 deck, "Layer 4: tool calling inside a product", "Code 2 (Python): the tool-calling loop, with a budget"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (tools)
 
 Q: With rankers r each giving document d a rank, reciprocal rank fusion scores $\text{RRF}(d)=\sum_r 1/(k+\text{rank}_r(d))$. Why does it need no score normalization?
 - Because $k$ rescales each ranker's raw scores to the unit interval, so scores from BM25 and cosine become comparable
@@ -47,7 +47,7 @@ Q: With rankers r each giving document d a rank, reciprocal rank fusion scores $
 - Because it keeps only documents ranked first by every ranker, so no score from either ranker is ever compared
 <!-- YW5zOjI= -->
 > RRF sums $1/(k+\text{rank})$ over rankers; only positions matter, so BM25 scores and cosine similarities, which live on different scales, are never compared. The constant $k$, often 60, damps the advantage of top ranks; it does not rescale scores.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG, hybrid search); Aula/class-12 deck, hybrid search frame
+> Ref: rules/12_llm-apps.md, Key concepts (RAG, hybrid search); Aula/class-12 deck, "Hybrid search: fuse lexical and dense rankings", "Proposition 4: RRF needs no score normalisation"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (retrieval algorithms: reciprocal rank fusion)
 
 ## conditions
 
@@ -55,10 +55,10 @@ Q: A forced tool call already shapes the model's answer to a JSON schema. What a
 - None, since a forced tool call guarantees the output matches the schema exactly, so validation would be redundant
 - Ask the model to confirm that its own JSON is valid, and re-run the request whenever it answers that it is not
 - Parse it with a regular expression for each field, since free-text parsing tolerates small deviations better
-- Validate it in code against the schema on receipt, and treat it as untrusted input before it reaches SQL or HTML
+- Validate it in code on receipt: its shape against the schema and its meaning, such as citations among retrieved ids
 <!-- YW5zOjM= -->
-> Structured output and forced tool calls make schema-shaped output likely, not certain, and the content can still be hostile. Validation on receipt (Pydantic, System.Text.Json plus schema) and treating output as untrusted (OWASP LLM05) are both required. Regex parsing of free text is a listed pitfall.
-> Ref: rules/12_llm-apps.md, Key concepts (Structured outputs) and Common pitfalls; Aula/class-12 deck, structured output code frame
+> The output contract is a pair: a schema for the shape and a validator that also checks meaning in the request's context. Constrained decoding guarantees shape at best, never meaning: a fabricated or injected citation is schema-valid, and only the check that every citation was retrieved for this request catches it. Output is untrusted input (OWASP LLM05), validated at the boundary; on failure retry once with the error, then fail closed. Asking the model to vouch for itself and regex parsing of free text are listed pitfalls.
+> Ref: rules/12_llm-apps.md, Key concepts (Structured outputs) and Common pitfalls; Aula/class-12 deck, "Object 3: the output contract", "Layer 3: structured output --- constrain, then validate"; Huyen, *AI Engineering* (2025), Ch. 2 Understanding Foundation Models (structured outputs)
 
 Q: Answers from a RAG assistant are often wrong. Under the course's two-stage definition of correctness, what is checked first?
 - Faithfulness of the answer to the retrieved text, since a faithful answer is correct by definition in RAG
@@ -67,7 +67,7 @@ Q: Answers from a RAG assistant are often wrong. Under the course's two-stage de
 - Retrieval recall@k of the gold chunk, since a model cannot answer from a passage that was never retrieved
 <!-- YW5zOjM= -->
 > RAG is evaluated in two stages: retrieval (recall@k of the gold passage) and generation (faithfulness, correctness, citation validity). Most quality problems are retrieval problems; evaluating only final answers makes a retrieval miss look like a model failure, and tuning prompts then fixes nothing.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG, evaluate in two stages); Aula/class-12 deck, RAG pipeline frame
+> Ref: rules/12_llm-apps.md, Key concepts (RAG, evaluate in two stages); Aula/class-12 deck, "Layer 5: retrieval-augmented generation (Lewis et al., 2020)", "Diagnosing a wrong answer: retrieval or generation?"; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 12 Jan 2025), Ch. 14 Question Answering, Information Retrieval, and RAG; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents
 
 ## assumptions
 
@@ -78,7 +78,7 @@ Q: Dense retrieval scores relevance by cosine similarity of embeddings. Which as
 - That chunks are fixed-size, so a new model requires re-chunking the corpus but keeps all of the old vectors
 <!-- YW5zOjI= -->
 > Cosine similarity compares vectors only within one embedding space. Vectors from different models are not comparable, so switching models means a new index version, built side by side and switched atomically. Mixing models in one index is a listed pitfall.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG, embeddings) and Common pitfalls; Aula/class-12 deck, embeddings frame; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2020), Ch. 6 §6.4 Cosine for measuring similarity
+> Ref: rules/12_llm-apps.md, Key concepts (RAG, embeddings) and Common pitfalls; Aula/class-12 deck, "Object 5: embeddings and cosine similarity", "Proposition 3: why mixing embedding models breaks retrieval"; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 12 Jan 2025), Ch. 6 Vector Semantics and Embeddings (§6.4 Cosine for measuring similarity)
 
 Q: Prompt caching assumes a particular layout of the request. Which layout, and what breaks a cache hit?
 - Variable user input first and stable rules last, so the cache keys on the user and reuses the rules for each one
@@ -87,7 +87,7 @@ Q: Prompt caching assumes a particular layout of the request. Which layout, and 
 - A random order per request, since shuffling prevents stale cache entries; only the model id change breaks it
 <!-- YW5zOjE= -->
 > The cache matches on an identical prefix. Putting user-specific data in the cached prefix, or reordering it, loses hits. Streaming improves time-to-first-token but not cost; batch APIs trade latency for cost on offline jobs.
-> Ref: rules/12_llm-apps.md, Key concepts (Caching, streaming, batching) and Common pitfalls; Aula/class-12 deck, caching frame
+> Ref: rules/12_llm-apps.md, Key concepts (Caching, streaming, batching) and Common pitfalls; Aula/class-12 deck, "Object 7: prompt prefix and cache", "Layer 6: prompt caching --- what goes in the prefix"; Huyen, *AI Engineering* (2025), Ch. 9 Inference Optimization (prompt caching)
 
 ## formal-results
 
@@ -98,7 +98,7 @@ Q: DDIA ch 4 treats output schemas as data formats read and written by different
 - Add only optional fields, never repurpose an old field, and version schemas so old and new readers both still work
 <!-- YW5zOjM= -->
 > Prompts, schemas and stored embeddings have readers and writers in different versions, so backward and forward compatibility both matter. The rule is to add optional fields, never repurpose one, version explicitly, and log the versions with every response.
-> Ref: rules/12_llm-apps.md, Key concepts (Encoding and evolution); Aula/class-12 deck, evolution and reliability frame
+> Ref: rules/12_llm-apps.md, Key concepts (Encoding and evolution); Aula/class-12 deck, "Object 8: versions and compatibility (DDIA ch 4)", "Layer 8: evolution --- schemas, prompts and indexes change"; Kleppmann, Designing Data-Intensive Applications, ch 4 (Encoding and Evolution)
 
 Q: Which statement of when to retry a failed LLM call is correct and complete?
 - Retry every failure at once and without limit, since providers fail transiently and an answer always arrives later
@@ -106,8 +106,8 @@ Q: Which statement of when to retry a failed LLM call is correct and complete?
 - Retry with exponential backoff and jitter, only for idempotent calls, then fall back or degrade honestly
 - Never retry, since a non-deterministic model would produce a different answer and so break reproducibility
 <!-- YW5zOjI= -->
-> Retries are safe only for idempotent requests, and backoff with jitter avoids hammering a provider returning 429s. When retries are exhausted, fall back to a smaller model or a cannot-answer-now response; if retrieval finds nothing, say so rather than let the model improvise.
-> Ref: rules/12_llm-apps.md, Key concepts (Reliability, scalability, maintainability); Aula/class-12 deck, evolution and reliability frame
+> Retries are safe only for idempotent requests, and backoff with jitter avoids hammering a provider returning 429s. When retries are exhausted, fall back to a smaller model or a cannot-answer-now response; if retrieval finds nothing, say so rather than let the model improvise. The SDKs already retry some errors themselves, so do not stack a second loop without counting, and do not trust $p^n$ arithmetic for $n$ attempts: outages and 429 bursts are correlated.
+> Ref: rules/12_llm-apps.md, Key concepts (Reliability, scalability, maintainability); Aula/class-12 deck, "Layer 7: reliability --- timeouts, retries, fallbacks", "Pitfalls 3: cost and latency"
 
 ## empirics
 
@@ -118,7 +118,7 @@ Q: Anthropic reports that contextual embeddings plus contextual BM25 plus rerank
 - As evidence that reranking alone explains the gain, since the other two changes showed no effect on retrieval
 <!-- YW5zOjA= -->
 > The published table is a result on Anthropic's test sets, not on your corpus. The course treats it as a hypothesis and asks you to rerun the comparison on your own eval set with confidence intervals, measuring retrieval recall separately from answer quality.
-> Ref: rules/12_llm-apps.md, Key concepts (RAG); Aula/class-12 deck, contextual retrieval frame
+> Ref: rules/12_llm-apps.md, Key concepts (RAG); Aula/class-12 deck, "What the numbers say elsewhere: contextual retrieval", "Threats to validity"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (retrieval optimization)
 
 Q: Which per-request log fields does the course require so that a past answer can be reproduced and evaluated?
 - Prompt version, model id, index version, retrieved chunk ids, tokens, latency, cost and the validation result
@@ -127,4 +127,4 @@ Q: Which per-request log fields does the course require so that a past answer ca
 - Only latency and error codes, since correctness is measured offline and so needs nothing from production logs
 <!-- YW5zOjA= -->
 > Pinning and logging versions (MLDP ch 6) makes answers reproducible; chunk ids separate retrieval from generation failures; tokens, latency and cost track budgets. Failures feed the Class 11 eval set. Prompts with personal data follow data-protection rules: log identifiers, redact.
-> Ref: rules/12_llm-apps.md, Key concepts (Observability and reproducibility); Aula/class-12 deck, observability frame
+> Ref: rules/12_llm-apps.md, Key concepts (Observability and reproducibility); Aula/class-12 deck, "Layer 9: observability --- log what an eval needs", "Code 8 (Python): one log line per request"; Huyen, *AI Engineering* (2025), Ch. 10 AI Engineering Architecture and User Feedback (monitoring and observability)

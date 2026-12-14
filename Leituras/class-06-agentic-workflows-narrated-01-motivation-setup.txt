@@ -1,0 +1,161 @@
+Class 06, Agentic Workflows: Autonomy, Planning and Multi-Agent Work, part 1 of 5: motivation and formal setup. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 06 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 06 slide deck, every frame of it, and from the unit rules file for unit 06, "Agentic workflows: autonomy, planning and multi-agent work". It is not a summary. Every definition, all seven propositions with their proofs, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has nineteen parts. Parts one to twelve follow the deck in order: motivation; the formal setup; the reliability of chains; parallel work; conflicts, budgets and loops; subagents and orchestration; the five worked examples; the code; the empirical side; the deck's pitfalls and misconceptions; the in-class exercises; and the wrap-up. Parts thirteen to nineteen are the support parts: more pitfalls from the unit rules file, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. An LLM is a large language model. MCP is the Model Context Protocol, the standard way to plug tool servers into an agent. CI is continuous integration. A PR is a pull request. An API is an application programming interface, and REST is the common style of web API built on HTTP verbs. SQL is the database query language. JSON is JavaScript Object Notation, the text format the agent's results come back in. USD means US dollars, and MTok means a million tokens. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. FSA is Fundamentals of Software Architecture, by Richards and Ford. TDD is test-driven development. An SLA is a service-level agreement. DB and UI are short for database and user interface. CS146S is the Stanford course this one is modelled on. List L06 is the course's exercise list for this class; "question 10" means a question on that list. Lab 06 is the class's hands-on lab.
+
+A few letters appear in the propositions, and each proposition defines its own. For chains: k is the number of steps, p the probability that one step or one attempt succeeds, and R a target reliability. For verifiers: d is the detection rate of a check, r the number of retries, x is shorthand for one minus p, times d, and S is a short geometric sum. For parallel work: t sub i and c sub i are the wall time and cost of worker i; C is the time to land shared contracts, W the total work, m the time of one merge, and k star the best number of agents. For conflicts: n is the number of files in a repository, and a and b are the sizes of two workers' file sets. For budgets: B sub zero is the coordinator's cap, B sub i a worker's cap, R sub i its number of relaunches, and delta the cost of one model call. For loops: N is the round cap and q the pass probability per round. Numbers such as 0.5987 are said as written, and "per cent" replaces the symbol.
+
+Code, command lines, JSON files, agent definition files and prompt templates are never read aloud. You will hear what each one does, in order, and the trap that breaks it. Tables become spoken lists. Where the deck shows a figure, you will hear what it shows and its takeaway.
+
+Scope notes. All prices and sizes in the examples are hypothetical, or quoted from the checked solutions of list L06, and the deck says so; the timings of real runs are yours to measure. The five workflow pattern names come from Anthropic's essay "Building effective agents", which was introduced in class 03 and is not re-derived here. Majority voting was proved in class 02, and the cost of a subagent's isolation was priced in class 05; both are cited, not re-proved. The command-line flags quoted on the slides were checked against the help text of Claude Code version 2.1.346. The unit's main book is Biswas and Talukdar, Building Agentic AI Systems, 2025, chapters 4, 6 and 7, and it is on disk.
+
+Part one. Motivation: why one-shot prompting stops scaling.
+
+This part covers the opening frames of the deck: the agenda, where the class sits, the learning goals, and two motivating frames.
+
+The agenda has eleven blocks. One, motivation: why one-shot prompting stops scaling. Two, the formal setup: workflows, the five patterns, plans and work items, the orchestrator and worker contract, isolation, and autonomy. Three, the reliability of chains and verifiers, which is propositions 1 and 2. Four, parallel time, cost and merge overhead, propositions 3 and 4. Five, conflicts, budgets and bounded loops, propositions 5, 6 and 7. Six, subagents and multi-agent orchestration with Claude Code. Seven, five worked examples, from list L06 and from AIMA exercise 11.7. Eight, code: a Python orchestrator, a stub worker, and C sharp. Nine, the empirical side: measuring workflows. Ten, pitfalls and in-class exercises. Eleven, Lab 06, readings, self-check and summary.
+
+Where this sits. The previous class, class 05, was context engineering: memory files, skills, hooks, compaction, and what a subagent's isolation costs, which was proposition 7 there. This class is about how to run agents on real work: workflow patterns, autonomy levels, the loop of plan, act and verify, reflection, subagents, parallel worktrees, background and headless agents, and orchestrating several agents on one large project. The next class, class 07, is testing and verifying AI-written code, which is the "verify" step in depth.
+
+The model course is Stanford CS146S. Fall 2025, week 4: "How to be an agent manager", with the assignment "Coding with Claude Code". Fall 2026, week 4: planner, implementer and reviewer subagents. And Fall 2026, week 8: background agents, fleets, and issue-to-PR.
+
+The key idea of this frame: your job shifts from writing every line to managing a worker that is fast, tireless and literal. Give it a plan, a sandbox, a check, and a budget.
+
+The learning goals. By the end of this class you can do seven things. One, name the five workflow patterns, draw each, and say who owns the control flow. Two, run explore, then plan, then implement, then verify, and name the artefact of each phase. Three, compute the reliability of a chain, with and without a verifier and retries; the wall time and cost of a fan-out; the conflict risk of overlapping scopes; and a spend bound. Four, choose an autonomy level from risk, reversibility and verifiability. Five, use reflection with external feedback, and explain why intrinsic self-correction is unreliable. Six, orchestrate several agents: a module split, contracts first, one worktree and toolset each, a written worker contract, ordered merges, and budgets, and write the orchestrator itself. Seven, compare workflows on success, cost and time per accepted change.
+
+The unit rules file words the last goal a little differently: compare workflows on time, tokens, diff size and defects, which is what Lab 06 records. The deck's version, per accepted change, is the newer one and is the one this script follows; the lab's record still carries those four raw quantities.
+
+The first motivating frame: why one-shot prompting stops scaling. The deck sets two columns side by side.
+
+The left column is "Build feature X" in one prompt. Four things go wrong. The agent guesses the design, and you discover it in a 900-line diff. Errors in early steps compound silently. The context fills with exploration, and quality drops late in the session. And there is nothing to review except the final code.
+
+The right column is a managed workflow. Four things go right. There are cheap checkpoints: research notes, a plan, small diffs. Each step ends in a check: tests, types, or actually running the program. Each phase gets a fresh context. And review effort goes where the leverage is highest.
+
+The pitfall on this frame: measuring a workflow by how fast code appeared. Measure instead the time to an accepted, green pull request.
+
+The second motivating frame: two concrete puzzles, from list L06, questions 9 and 10.
+
+The first puzzle: four agents, not four times faster. A feature splits into work items of 60, 45, 45 and 30 agent-minutes. One agent takes 210 minutes. Four agents in parallel worktrees take 120 minutes, a speed-up of 1.75, not 4. If two merges conflict, it takes 170 minutes. And eight agents take 122.5 minutes, which is slower than four. These are the numbers of the checked solution to list L06, question 10.
+
+The second puzzle: more review, worse answer. An agent writes a function called parse duration. Asked three times to "double-check", it first agrees that the code is right, then changes the letter m from meaning minutes to meaning months, then confirms the wrong version. That is list L06, question 9.
+
+The question for today: what quantities decide whether a workflow, meaning more steps, more agents, or more review rounds, actually helps? By the end of the class each puzzle is a proposition, with hypotheses you can check.
+
+Recap of part one. One-shot prompting gives you one big unreviewable diff, compounding errors and a polluted context; a managed workflow gives you checkpoints, checks after each step, fresh contexts and focused review. The right measure is time to an accepted, green pull request. Two puzzles, four agents that are not four times faster and a review loop that makes the answer worse, will each become a proposition.
+
+You should be able to: list the four failure modes of one-shot prompting and the four benefits of a managed workflow; state the right measure of a workflow; and repeat the numbers of the two puzzles.
+
+Part two. The formal setup.
+
+This part covers six definitions, the diagrams of the five workflow patterns, and the table of working assumptions behind the propositions.
+
+Definition 1: workflow versus agent, or who owns the control flow.
+
+A step is one unit of work with an input, an output and, ideally, a check. A check is a program that accepts or rejects the output: tests, a type checker, a build.
+
+A workflow is a set of LLM calls and checks whose order and branching are fixed by your code. It is a directed graph you could draw before running it.
+
+An agent is a loop in which the model chooses the next action and tool from environment feedback, until it stops or hits a cap. That was the definition from class 03.
+
+Agents are steps inside workflows. This class's orchestrator is a workflow, because Python decides the fan-out, the acceptance and the merge order, and its workers are agents.
+
+The key idea: pick the lowest tier that works. Single call, then workflow, then agent, which is rule 1 of the repository's agents rules file. Every place where the model decides control flow is a place where errors compound and costs vary. The taxonomy is from Anthropic's "Building effective agents", introduced in class 03 and not re-derived here.
+
+Definition 2: the five workflow patterns. The deck gives a table with three columns: the pattern, its control flow, and what it looks like in a coding workflow. The pattern names and definitions are Anthropic's; the coding column is this course's mapping.
+
+Pattern one, prompt chaining. Control flow: a fixed sequence; each call takes the previous output; checks, called gates, sit between calls. In a coding workflow: explore, then plan, then implement, then commit, with a check after each.
+
+Pattern two, routing. Control flow: classify the input, then send it to one specialised path. In a coding workflow: triage an issue into a bug-fix, feature or docs pipeline.
+
+Pattern three, parallelization. Control flow has two forms. Sectioning runs independent subtasks at once; voting runs the same task several times. In a coding workflow: one worktree per module, for sectioning; or N candidate patches, keeping one that passes, for voting.
+
+Pattern four, orchestrator and workers. Control flow: a lead splits the task at run time, delegates, and synthesises. In a coding workflow: a plan file, then headless workers, then the coordinator merges.
+
+Pattern five, evaluator and optimizer. Control flow: generate, evaluate, feed back, and repeat up to a cap. In a coding workflow: a test-and-fix loop, or reviewer comments leading to a revision.
+
+Patterns one and two, drawn. The upper diagram is prompt chaining: an input goes into call 1, explore, then into a diamond labelled "check", then on a "pass" arrow into call 2, plan, then another check, then on "pass" into call 3, implement, and out. Each check also has a red arrow downward labelled "stop or retry". The lower diagram is routing: an issue goes into a classifier call, which fans out to three boxes, the bug-fix path, the feature path and the docs path. A note beside it says: exactly one path runs; a misroute is a silent error, so log the class and sample-check it.
+
+The bullet under the diagrams: chaining trades latency for accuracy. Each call does one easier job, and a gate stops a bad intermediate result before it propagates. Proposition 1 will say why that matters.
+
+Pattern three, parallelization, drawn. On the left, sectioning: a "split" box, owned by code, fans out to three workers, one for the database, one for the API, one for the UI, and all three feed a "gather and merge" box. On the right, voting: a "same task" box fans out to sample 1, sample 2 and sample 3, which feed a green box labelled "majority, or first that passes".
+
+Three points go with it. First, sectioning buys wall time when the parts are independent; propositions 3 to 5 price it, with the max versus the sum, the merges, and the conflicts. Second, voting buys accuracy only when each sample is right more often than not. Class 02, proposition 4, proved that the majority-of-three success probability, minus p, equals p times the quantity two p minus one, times the quantity one minus p. So majority voting helps if and only if p is above one half and the samples are independent. It is not re-proved here. Third, for code you can execute, do not vote: run the tests on each candidate and keep one that passes, as in class 02's worked example on voting.
+
+Patterns four and five, drawn. On the left, orchestrator and workers: an orchestrator box, "splits at run time", fans out to worker 1, worker 2 and worker 3, with a note that the number of workers k is decided by the lead; the workers feed a "synthesise and verify" box. On the right, evaluator and optimizer: a generator sends a "candidate" to an evaluator, which is tests or a reviewer. A red arrow loops back from the evaluator to the generator, labelled "fail: feedback, round j plus one, at most N". A green arrow leaves the evaluator upward, labelled "pass: stop".
+
+Two points. First, orchestrator and workers differs from sectioning in who splits: the lead decides the subtasks after reading the task. In this class the split is written to a plan file and approved before code fans it out, so the run-time part becomes reviewable. Second, evaluator and optimizer is reflection made into a workflow. It helps when the evaluator brings information the generator lacks, and it needs a cap N, which is proposition 7.
+
+Definition 3: the plan file and work items.
+
+A plan is a file, in this repository kept in the agent plans folder under a short slug name, as rule 3 of the core rules file requires. It holds ordered steps, the files each step touches, and the check that proves each step. It survives context resets and is reviewed like code.
+
+A work item, item i, is a tuple of seven things. Its goal, g sub i. The files it owns, O sub i. The files it may read, R sub i. The frozen interface, iota, which it must not change. A check command, c sub i. A budget, B sub i, in money and wall clock. And its allowed tools, A sub i.
+
+A split is parallel-safe if the scopes are pairwise disjoint, meaning O sub i intersected with O sub j is empty whenever i differs from j, and every shared type lives in the interface iota, landed on the main branch before fan-out.
+
+Overlapping owned sets mean sequential work, not parallel. That is step 1 of the orchestration recipe in the rules file.
+
+The key idea: a plan file is AIMA's hierarchy of high-level actions, written for a team of agents. It encodes how the work decomposes, so each worker searches a small space. That is list L06, question 6.
+
+Definition 4: the orchestrator and worker contract. The deck gives a table of seven clauses; for each, what the orchestrator gives or demands, and what enforces it.
+
+Clause one, input. The orchestrator gives a self-contained brief: the item, the paths, the constraints, the report format. It is enforced by the brief text itself, rule 10 of the agents rules file.
+
+Clause two, workspace. Each worker gets its own worktree and branch. Enforced by the git worktree add command, or by Claude Code's w flag, which creates the worktree for the session.
+
+Clause three, allowed tools. A whitelist, A sub i, and MCP servers for this item only. Enforced by the allowed tools flag, and by the MCP config flag together with the strict MCP config flag.
+
+Clause four, budget. A money cap B sub i and a wall-clock cap. Enforced by the max budget USD flag, which works with the print mode, the p flag, and by a process timeout.
+
+Clause five, output schema. A JSON result, and a commit on the worker's branch. Enforced by the output format flag set to JSON, and optionally a JSON schema flag.
+
+Clause six, acceptance check. Success, the work committed, the diff contained inside the owned set O sub i, and the item's check c sub i green. Enforced by the orchestrator, never by the worker.
+
+Clause seven, stop rule. If blocked, write the blocker in the plan file and stop. Enforced by the brief, and by review.
+
+The footnote: every flag above appears in Claude Code's help output, version 2.1.346. And "verification stays in the main loop", rule 12 of the agents rules file.
+
+Definition 5: isolation, of four kinds.
+
+Workspace isolation. A git worktree is a second checkout of the same repository on its own branch. Parallel sessions cannot overwrite each other's files; their changes meet only at merge.
+
+Scope isolation. Worker i may change only paths in its owned set. A worktree does not give you this; the acceptance check does, by checking that the list of changed file names, from git diff with the name-only option, is contained in the owned set.
+
+Tool isolation. The whitelist is stronger than any instruction, rule 3 of the agents rules file: a reviewer with no Edit tool cannot edit.
+
+Context isolation. Each worker starts fresh and sees only its brief. Its cost, and its lossy report, were priced in class 05, proposition 7.
+
+The pitfall: a worktree isolates files on disk, not work. Two worktrees that edit the same file still conflict, only later, at merge time. That is proposition 5.
+
+Definition 6: autonomy is a dial, with fixed human checkpoints. The deck draws five boxes in a row, shaded darker from left to right. Level 1: suggest, and you apply. Level 2: edit with approval per change. Level 3: auto-accept edits, approve shell commands. Level 4: autonomous in a sandbox, with a budget. Level 5: a background agent opens a PR. An arrow under the row reads: more autonomy needs stronger automated verification and a sandbox.
+
+Decide the level by three things. Verifiability: is there a strong automatic check? Reversibility: can git undo it? Blast radius: what can it touch?
+
+Human checkpoints exist at every level. Approve the plan, before fan-out. Approve each merge, after the checks. And approve any irreversible action: push, deploy, delete, send, pay.
+
+In Claude Code, the permission mode flag takes six values: manual, accept edits, plan, auto, don't ask, and bypass permissions. On top of that come allow and deny rules in the settings. Use bypass only in a sandbox with no secrets.
+
+The working assumptions, and what each one buys. The deck gives a table of six assumptions, each with what it buys and what breaks if you drop it.
+
+First: steps succeed independently. It buys products of probabilities, in propositions 1 and 2. Drop it and errors become correlated, and retries repeat the same mistake.
+
+Second: the check never rejects a correct output. It buys the guarantee that retries cannot hurt. Drop it and flaky tests turn good steps into failures.
+
+Third: workers do not wait on each other. It buys wall time equal to the maximum, proposition 3. Drop it and a worker blocked on an interface serialises the fan-out.
+
+Fourth: merges are serial and each costs m. It buys a closed-form optimum k star, proposition 4. Drop it and conflicts add a random extra cost.
+
+Fifth: workers edit only their scope. It buys zero textual conflicts, proposition 5. Drop it and overlap gives conflicts at merge.
+
+Sixth: caps are enforced per run. It buys a spend bound you can state up front, proposition 6. Drop it and one uncapped run makes the bound infinite.
+
+The footnote: each proposition defines its own symbols. All prices and sizes in the examples are hypothetical, or quoted from list L06's checked solutions; the timings of real runs you must measure.
+
+Recap of part two. A workflow is control flow owned by your code; an agent is a loop where the model owns it, and agents sit as steps inside workflows. There are five patterns: chaining, routing, parallelization by sectioning or voting, orchestrator and workers, and evaluator and optimizer. A plan file lists steps, files and checks; a work item is a seven-part tuple, and a split is parallel-safe when owned sets are disjoint and shared types are frozen on main. The worker contract has seven clauses, and acceptance belongs to the orchestrator. Isolation comes in four kinds, and a worktree gives only one of them. Autonomy is a five-level dial set by verifiability, reversibility and blast radius, with human gates at the plan, the merge and every irreversible action. Six assumptions underpin the propositions, and each one can fail.
+
+You should be able to: say who owns the control flow in a workflow and in an agent; name and draw the five patterns; list the seven parts of a work item and the condition for a parallel-safe split; recite the seven contract clauses and what enforces each; name the four kinds of isolation; place a task on the autonomy dial; and say what each working assumption buys.

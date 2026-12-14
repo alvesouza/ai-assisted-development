@@ -1,0 +1,203 @@
+Class 06, Agentic Workflows: Autonomy, Planning and Multi-Agent Work, part 4 of 5: code, empirical side, pitfalls, exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. MCP is the Model Context Protocol, the standard way to plug tool servers into an agent. CI is continuous integration. A PR is a pull request. An API is an application programming interface, and REST is the common style of web API built on HTTP verbs. SQL is the database query language. JSON is JavaScript Object Notation, the text format the agent's results come back in. USD means US dollars, and MTok means a million tokens. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. FSA is Fundamentals of Software Architecture, by Richards and Ford. TDD is test-driven development. An SLA is a service-level agreement. DB and UI are short for database and user interface. CS146S is the Stanford course this one is modelled on. List L06 is the course's exercise list for this class; "question 10" means a question on that list. Lab 06 is the class's hands-on lab.
+
+Part eight. Code.
+
+This part covers six code frames: the plan item and the items file; launching one worker in Python; the acceptance check; the fan-out and ordered merges; testing the orchestrator with a stub; and launching a worker from C sharp. None of it is read aloud; each is an order of operations.
+
+Code 1: the plan item and the items file. The deck shows two files side by side.
+
+The left file is one plan item, item 3, the export worker, kept in the items subfolder of the plans folder. In order, it says: the goal, that the worker's export job module consumes the export-requested message and writes the file. What it owns: the export job module and the worker tests folder. What it reads, frozen: the export job model in the database models file, and the export-requested message in the API messages module. The check: pytest, quietly, on the worker tests. What to do if blocked: append the blocker to the scheduled-exports plan file and stop, and do not edit other files. And the report: three lines plus the files changed.
+
+The right file is the items JSON file, which is what the orchestrator reads. At the top level: a maximum of 4 parallel workers, and a check-all command, pytest quietly over the whole suite. Then a list of items. The worker item has an id, "worker"; a brief that points the agent at the item 3 plan file; its owned paths, the export job module and the worker tests folder; its tools, Read, Grep, Glob, Edit, and a Bash pattern limited to pytest; its MCP config, the queue server's file; a budget of 5 US dollars and a timeout of 1800 seconds; and its check, pytest quietly on the worker tests. The other items follow in the same shape.
+
+The note: items appear in dependency order, and the orchestrator merges in that order. The brief is self-contained, rule 10 of the agents rules file: paths, constraints, report format.
+
+Code 2: launching one worker, in Python. The routine is called launch. Its inputs are one item from the items file and the path of that item's worktree; its output is Claude Code's JSON result as a dictionary.
+
+The order of operations. First, at module level, read the command to run from an environment variable, defaulting to plain "claude"; in tests that variable points at a stub. Second, build the argument list: print mode with the item's brief as the prompt; JSON output format; the allowed tools flag with the item's tools joined by commas; the max budget USD flag with the item's budget; and the permission prompts flag set to none, because there is no one to ask, so deny. Third, if the item names an MCP config, add the MCP config flag with that file and the strict MCP config flag, so only this item's servers load. Fourth, run the command as a subprocess with the worktree as its working folder, capturing output, with the item's timeout as the wall-clock cap. Fifth, parse standard output as JSON and return it. Two failure paths: if the timeout expires, return a result whose subtype is "timeout"; if the output is not valid JSON, because the worker crashed before printing a result, return a subtype that says "no JSON" with the exit code.
+
+The trap it guards against: a crashed or hung worker must come back as a rejectable result, not as an exception that takes down the whole fan-out.
+
+The note: there is no model id in the code, so Claude Code's configured model runs. To pin one, add the model flag with a value from a MODEL environment variable. Every flag is in the help output.
+
+Code 3: the acceptance check stays with the orchestrator. Two routines.
+
+The first is a small git helper: run git with the given arguments in a given folder, fail loudly on a non-zero exit, and return the standard output as text.
+
+The second is accept. Its inputs are the item, its worktree and the worker's result. It returns a list of reasons to reject; an empty list means accept. The order of operations. One: if the result's subtype is not "success", record that the worker ended with that subtype. Two: run git status in porcelain form in the worktree; if anything is listed, record "uncommitted changes". Three: list the names of files changed between main and the branch head, using git diff with the name-only option and the three-dot range from main; keep any file whose path does not start with one of the item's owned prefixes; if there are any, record "edited outside its scope" with the list. Four: run the item's own check command in the worktree; if it exits non-zero, record "item check failed". Return the reasons.
+
+The note: the scope check is proposition 5, part b's hypothesis, enforced. Claude Code 2.1.346's result has a subtype field, with values such as success and error max budget USD, and a total cost USD field. Inspect one real result before relying on a field.
+
+Code 4: fan out, then merge in plan order. The routine is main; its input is the path of the items file, and it returns an exit code.
+
+The order of operations. One: load the items file, and start an empty map of worktrees and an empty report. Two: for each item, one at a time, create a worktree in a sibling folder named after the item, on a new branch named feat slash the item id, spoken here as "the feat branch for that item". Worktrees are created serially. Three: open a thread pool with as many workers as the file's maximum parallel setting, and launch every item in its worktree, collecting the results in item order. Four: for each item and its result, record the cost from the result's total cost field, and the list of rejection reasons from the acceptance check. Five: go through the items in plan order, which is dependency order. Skip any item with rejection reasons. Otherwise merge its branch into the current branch with a no-fast-forward merge and a message naming the item. If the merge fails, abort the merge, mark the item as conflicted, and stop merging. If it merges, run the check-all command over the whole suite; if that fails, mark the item "merged red" and stop, because a human decides. Otherwise mark it merged. Six: print the report as JSON, and return 0 only if every item was merged, else 1.
+
+The trap: stopping at the first conflict or red suite is deliberate. Continuing would stack later merges on a broken base.
+
+Code 5: test the orchestrator without an API key. Two columns.
+
+The left column is a stub worker, abridged, which stands in for Claude. In order: read the arguments; assert that the first is the print flag and that the output format flag is present; take the brief from the second argument. If the brief contains the word CRASH, exit with code 3. Otherwise, for each line of the brief that starts with the word WRITE, split it into a path and some text, create the folder, and write the text to that path. Then stage everything and commit with the message "worker", and print a JSON result whose type is result, subtype success, and total cost zero.
+
+The right column: what the demo asserts. It runs on throw-away git repositories, with the command environment variable pointing at the stub. Observed: all assertions passed. Five assertions. One: an in-scope item with a green check is merged. Two: an item that also edits the contracts module is rejected, with "edited outside its scope". Three: an item whose check fails is rejected. Four: a crashed worker is rejected, with "no JSON, exit 3". Five: two items with the same scope both pass alone, but the second merge conflicts and is aborted, which is proposition 5 seen from the other side.
+
+The note: verify it yourself. Run the demo; then run one real worker on a toy repository with a 1-dollar cap, and compare its JSON with the stub's. Every number on the proposition frames is asserted in the scratch calculation script, which uses the standard library only.
+
+Code 6: launching a worker from C sharp. The routine is an asynchronous Launch method. Its inputs are the brief, the worktree path, the tools string and a dollar budget as a decimal; its output is a JSON element.
+
+The order of operations. One: read the command from the same environment variable, defaulting to "claude", and split it on spaces. Two: create process start information for the first word, with the worktree as the working folder and standard output redirected. Three: add every remaining word, then print mode with the brief, JSON output, the allowed tools flag, the max budget USD flag with the budget formatted in the invariant culture so a decimal comma never appears, and the permission prompts flag set to none. Each goes into the argument list one by one, with no shell, so there are no quoting bugs. Four: start the process, and create a cancellation token that fires after 30 minutes, the wall-clock cap. Five: read all of standard output and wait for exit, both under that token. Six: if the trimmed output starts with an opening brace, parse it as JSON and return a clone of the root; otherwise return a JSON element whose subtype says "no JSON" with the exit code. Seven: if the token fires, kill the entire process tree and rethrow.
+
+The trap is the one the comment names: building a single command string through a shell invites quoting bugs with briefs that contain quotes or spaces; the argument list avoids them. And a timeout that kills only the parent leaves the child agent running, so the whole tree is killed.
+
+The note: it is a dot NET 10 file-based app, run with dotnet run on the launch file, passing the worktree path. It was tested against the same stub, which gave success, and against a crashing command, which gave "no JSON, exit 3". To fan out, await all the launch tasks together with Task When All over the items.
+
+Recap of part eight. The items file is the plan in machine form, one record per item with owned paths, tools, MCP config, budget, timeout and check. Launch runs one capped, whitelisted, prompt-free headless worker in its worktree and turns timeouts and crashes into results. Accept, owned by the orchestrator, checks success, a clean tree, scope, and the item's own check. Main creates worktrees, fans out in a thread pool, accepts, and merges in plan order, stopping on a conflict or a red suite. A stub lets you test all of this with no API key, and the C sharp launcher does the same job without a shell.
+
+You should be able to: describe the items file; list the steps of launch and its two failure paths; list the four rejection reasons in accept; walk through main and say why it stops on the first conflict; name the five demo assertions; and say why the C sharp version uses an argument list and kills the process tree.
+
+Part nine. The empirical side.
+
+This part covers what to measure, attributing failures and testing proposition 1, threats to validity, and choosing a workflow.
+
+What to measure about a workflow. The deck gives a table of six quantities, each with its estimator and its source.
+
+End-to-end success: accepted changes over runs, with a Wilson interval from class 01. Source: hidden acceptance tests, plus review.
+
+Cost per completed task: total spend over accepted changes. Source: the total cost USD field of each run, summed.
+
+Wall time per completed task: total wall time over accepted changes. Source: timestamps; the deck's word is "measure it".
+
+Per-step failure rate, p hat sub j: failed attempts at step j over attempts at step j. Source: transcripts and check logs.
+
+Merge-conflict rate: conflicted merges over merges. Source: the orchestrator's report.
+
+Human time: review minutes per accepted change. Source: your own log.
+
+Two points. Always divide by accepted changes: a cheap workflow that fails half its runs is not cheap, as worked example 1 showed. And Lab 06's record holds the workflow, wall minutes, tokens in and out, diff lines, and defects found after.
+
+Attributing failures, and testing the model of proposition 1. Three points.
+
+Per-step attribution. For every failed run, read the transcript and the check logs and record the first step whose output was wrong, not the step where it was noticed. Tally by step: that is where checks or briefs need work.
+
+Test independence. Estimate p hat sub j per step. Proposition 1 predicts an end-to-end success equal to the product of the p hat sub j. Compare that with the observed rate. If the observed rate is well below the product, failures cluster: one bad assumption sinks several steps, so fix the plan, not the steps. If the observed rate is above the product, later steps repair earlier ones, through a good verifier or through replanning.
+
+Design. Same spec, same starting commit, same model and effort. Repeat each arm; Lab 06 asks for at least two runs per workflow. And decide the number of runs before looking.
+
+Threats to validity, six of them.
+
+Small n: one feature is one sample, and five runs per arm give wide intervals.
+
+Visible tests: agents fit what they can see. Keep a fixed hidden test set, to count defects the same way for every arm; that is class 07.
+
+Confounded human time: your approval latency is part of wall time. Record it separately, or one arm looks slow because you were at lunch.
+
+Order and learning effects: you learn the feature on run A. Randomise the order of arms, or use a fresh feature per repeat.
+
+Model drift: record the model id and the date; aliases change behind your back.
+
+Survivor bias in attribution: runs that crashed before writing a transcript vanish from per-step tallies. Count them as failures, with the step marked "unknown".
+
+Choosing a workflow. The deck gives a table of five workflows, each with what it fits and when it fails.
+
+A single session fits a small, well-specified change. It fails when the task outgrows one context.
+
+Plan then execute fits a multi-file feature where design choices matter. It fails when the plan is not reviewed, or the steps lack checks.
+
+Planner plus implementer plus reviewer fits a risky change where independent review is wanted. It fails when the roles share context, or the overhead exceeds the task.
+
+Parallel worktrees fit separable modules with frozen contracts. They fail when file sets overlap or contracts move.
+
+Background agents fit many similar, well-tested changes. They fail with weak tests or no sandbox.
+
+The lab makes you measure three of these on the same feature instead of guessing.
+
+Recap of part nine. Measure success, cost, wall time, per-step failure, conflicts and human time, always per accepted change. Attribute each failure to the first wrong step, and compare the observed success with the product of per-step rates to test independence. Guard against small samples, visible tests, confounded human time, order effects, model drift and survivor bias. Choose the workflow by what it fits and when it fails.
+
+You should be able to: name the six quantities and their estimators; explain first-wrong-step attribution; say what it means when observed success is below or above the product; list the six threats to validity; and match each of the five workflows to its fit and its failure.
+
+Part ten. The deck's pitfalls and misconceptions. Each is said as the error and its correction.
+
+The pitfalls frame, five of them.
+
+The error is letting the agent implement before you have read its plan. The correction is a human gate on the plan before any code.
+
+The error is running parallel agents in one working tree, overwriting each other's edits. The correction is one worktree and branch per agent.
+
+The error is a background agent with network access, write tokens, and no budget or step cap. The correction is a sandbox, scoped tokens, and a cap on every run.
+
+The error is a reflection loop with no new evidence: it polishes confident wrong answers. The correction is feedback that carries new information, from tests, compilers or a differently placed reviewer.
+
+The error is more agents as the answer to slow review. Review throughput is the bottleneck; parallelism moves the queue, it does not shorten it. The correction is cheaper review and fewer, better items.
+
+Misconceptions, first frame: about parallel agents.
+
+The error is "four agents finish four times faster". The correction: wall time is the slowest item, plus serial merges, plus conflicts, by propositions 3 and 4. List L06's own numbers give 1.75 times, and eight agents are slower than four.
+
+The error is "separate worktrees mean no conflicts". The correction: worktrees isolate files on disk, not work. Overlapping scopes conflict at merge, by proposition 5, part a; and disjoint scopes still meet through shared meaning, which only frozen contracts and the full suite catch.
+
+The error is "parallel agents are free if they finish sooner". The correction: cost is a sum, and each worker re-reads the shared context cold, by proposition 3 and class 05, proposition 7.
+
+Misconceptions, second frame: about checks and control flow.
+
+The error is "the worker said done, so it is done". The correction: a worker's report is not a check. The orchestrator re-runs the checks and inspects the diff, as code 3 does. Verification stays in the main loop.
+
+The error is "more retries fix a weak test". The correction: silent errors per step are at least one minus p, times one minus d, for any number of retries, by proposition 2. Improve detection first.
+
+The error is "a workflow is less capable than an agent". The correction: it is less flexible. When the path is known, code-owned control flow is cheaper, testable and measurable, as class 03 argued.
+
+Recap of part ten. Gate the plan; one worktree per agent; cap and sandbox background agents; feed reflection with evidence; and do not answer slow review with more agents. Parallel speed-up is bounded by the longest item and the merges; worktrees do not prevent conflicts; parallel cost is a sum; a report is not a check; retries cannot beat weak detection; and a workflow trades flexibility for cost, testability and measurability.
+
+You should be able to: state each of the five pitfalls and six misconceptions as an error with its correction, and name the proposition behind each misconception.
+
+Part eleven. In-class exercises.
+
+There are four. Each question is read, then you pause, then the answer from the deck.
+
+In-class exercise 1: where to put the check. A 6-step chain; each attempt at a step is correct with probability p equal to 0.9, independently. Question one: what is the success probability with one check at the end only, and no retries? Question two: what is it with a perfect check after every step and one retry per step? Question three: which hypothesis of proposition 2 would a flaky test violate?
+
+Pause here and work it out before you go on.
+
+The answer, computed by the scratch script. One: 0.9 to the power 6, which is 0.5314. The end check only tells you that something failed. Two: per step, one minus 0.1 squared, which is 0.99; for the chain, 0.99 to the power 6, which is 0.9415. Three: the hypothesis that the check never rejects a correct output. A flaky test rejects good steps, burns retries, and can fail a run that was right.
+
+In-class exercise 2, list L06, question 8, an original exercise: set the autonomy dial. The levels are: level 1, suggest only; level 2, edit with approval per change; level 3, auto-accept edits, approve shell commands; level 4, fully autonomous in a sandbox with a budget; level 5, a background agent opening a PR. For each task, choose a level and the deciding factor. Task a: rename a private helper used in 40 files of a typed C sharp project with a full test suite. Task b: write the SQL migration that drops a column in production. Task c: upgrade a test-only dependency across 30 services, each with CI. Task d: redesign the public REST API of a payments service. Task e: explore why a flaky test fails one run in fifty.
+
+Pause here and work it out before you go on.
+
+The answer. Task a: level 4, because the compiler and the tests verify it, and it is reversible. Task b: level 2, and running it is gated, because it is irreversible and weakly verified. Task c: level 5, because the changes are repetitive and independent, and each is verified by its own CI. Task d: level 1, because it is judged by taste and hard to reverse. Task e: level 3, because read-only runs are safe; the fix moves back to levels 2 to 4 once a deterministic reproduction exists.
+
+In-class exercise 3, from Biswas and Talukdar, chapter 7, question 5: sequential or parallel? The source: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 7, "Effective Agentic System Design Techniques", the Questions section, question 5, printed page 184, PDF page 209. The answer is given in the book, on printed page 186, PDF page 211. The question, in the book's words: "In workflow optimization, what factors should be considered when deciding between sequential and parallel processing approaches?"
+
+Pause here and work it out before you go on.
+
+The answer. The book lists five factors. Task dependencies: whether there are prerequisites or the tasks are independent. Resource availability: system capacity and external service limits. Time constraints: urgency and SLAs. System load: capacity and queue depths. Performance requirements: throughput and latency. For coding agents, the deck adds three that the book omits. File-scope overlap, which is proposition 5. Merge and check cost per branch, which is proposition 4. And contract stability: if the shared interface may still move, the work is sequential. The book's question 2, which is list L06, question 3, gives the travel-booking version: dependent steps in order, independent searches in parallel.
+
+In-class exercise 4, from FSA chapter 3, questions 4 to 6, and list L06, question 2: connascence and work items. The source: Richards and Ford, Fundamentals of Software Architecture, 2020, the appendix "Self-Assessment Questions", chapter 3, Modularity, questions 4 to 6, printed page 374. There is no answer in the book's appendix; the answers are in chapter 3, in the section on connascence. Question 4: what is the strongest form of connascence? Question 5: what is the weakest form of connascence? Question 6: which is preferred within a code base, static or dynamic connascence? And then: what does this say about how two parallel work items may depend on each other?
+
+Pause here and work it out before you go on.
+
+The answer. Question 4: connascence of identity, which is dynamic and the hardest to see. Question 5: connascence of name. Question 6: static, because it is visible in the source and tools can refactor it. For work items: connect them only by weak, static connascence, meaning the names and types of a frozen interface. Connascence of algorithm, execution order, timing or identity across items means one agent's change silently breaks another's: put that code in one item, or fix the contract before fan-out. This is the semantic conflict that proposition 5, part b, cannot exclude.
+
+Recap of part eleven. A check at the end only diagnoses; checks after each step with one retry lift a 6-step chain from 0.5314 to 0.9415, and flaky tests break the key hypothesis. Autonomy follows verifiability, reversibility and taste. Sequential or parallel depends on dependencies, resources, time, load and performance, plus scope overlap, merge cost and contract stability. Parallel items may share only weak, static connascence.
+
+You should be able to: redo the three parts of exercise 1; place each of the five tasks on the autonomy dial with its reason; list the book's five factors and the deck's three additions; and name the strongest and weakest connascence and say which kind parallel items may share.
+
+Part twelve. Wrap-up: the lab, the readings, the self-check questions, the summary, and the next class.
+
+The lab brief, Lab 06, in the agentic workflows lab folder. Four tasks. One: CS146S's "Coding with Claude Code" assignment, from its week 4 assignment file. Two: build one feature three ways, from the same spec and starting commit, in three worktrees: run A, a single session; run B, plan-then-execute with a reviewed plan file; run C, planner, implementer and reviewer subagents. Three: for each, record wall time, tokens, diff size from git diff with the stat option, acceptance tests passed, and defects found in your review afterwards. Four, run D: an orchestrated fan-out on a change spanning 3 to 4 modules. Write an orchestration file with disjoint owned files; land contracts on main first; give each agent one worktree, one MCP set and one budget; merge in dependency order. Report the number of agents, wall time, tokens, merge conflicts, contract changes, and review time against coding time.
+
+The measurable output: a results file with one row per run, the diffs, the plan file, the transcripts, and a 300-word reflection file written without AI. One feature is one sample: say so.
+
+The readings, as the deck lists them. Core: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 4, Reflection and Introspection; chapter 6, Exploring the Coordinator, Worker, and Delegator Approach; and chapter 7, Effective Agentic System Design Techniques, on sequential and parallel processing. Supporting: Hunt and Thomas, The Pragmatic Programmer, chapter 2, section 10, Tracer Bullets, and section 11, Prototypes and Post-it Notes. Supporting: Russell and Norvig, AIMA, third edition, chapter 11, Planning and Acting in the Real World. For splitting work: Richards and Ford, Fundamentals of Software Architecture, chapter 3, Modularity. Essays, on Anthropic's engineering blog: "Claude Code best practices"; "How we built our multi-agent research system"; and "Effective harnesses for long-running agents". Docs: the Claude Code documentation pages on subagents and on common workflows. Papers, on the arXiv preprint server: Shinn and colleagues, Reflexion; and Huang and colleagues, "Large Language Models Cannot Self-Correct Reasoning Yet". Case studies: Stripe's blog post on Minions, its one-shot end-to-end coding agents; and Spotify's engineering blog post on its background coding agent, part 1, from November 2025. The workflow-pattern names come from Anthropic's "Building effective agents", in the class 03 readings.
+
+The self-check questions are collected in the self-test part near the end, with pause cues.
+
+The summary, six points. One: a workflow is control flow owned by code, and agents are steps inside it. The five patterns are chaining, routing, parallelization, orchestrator and workers, and evaluator and optimizer. Two: chains multiply, p to the k. A check with detection rate d and retries lifts each step, but silent errors stay at least one minus p times one minus d. Three: parallel time is a max and cost is a sum; serial merges give an optimum k star equal to the square root of W over m, usually a few agents, not many. Four: disjoint, enforced scopes make textual conflicts impossible; frozen contracts and the full suite handle the rest. Five: caps on every run bound total spend, and a capped evaluator and optimizer loop terminates. Six: orchestrate with files and code: plan, items, worktrees, accept, and ordered merges, with human gates at the plan and the PR.
+
+The next class: class 07, Testing and verifying AI-written code. Today's propositions all lean on one quantity you have not yet engineered: the check. Class 07 covers tests as the agent's specification, which raises d; catching an agent that games the tests it can see; and pass at k and repeated runs as the measurement of p. Before then, run Lab 06's runs A to C, so you have your own per-step failure tally.
+
+The key idea: every workflow in this class is only as good as its checks. Next class makes the checks good.
+
+Recap of part twelve. The lab builds one feature three ways and once by orchestrated fan-out, and reports per-run measurements plus a reflection written without AI. The readings centre on Biswas and Talukdar chapters 4, 6 and 7, with The Pragmatic Programmer, AIMA chapter 11, FSA chapter 3, three Anthropic essays, two papers and two industry case studies. The summary is six lines, and the next class engineers the check.
+
+You should be able to: describe runs A to D of the lab and its measurable output; name the core readings by chapter; and repeat the six-point summary.

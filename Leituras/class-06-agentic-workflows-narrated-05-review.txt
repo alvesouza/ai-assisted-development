@@ -1,0 +1,232 @@
+Class 06, Agentic Workflows: Autonomy, Planning and Multi-Agent Work, part 5 of 5: pitfalls, formula sheet, routines, readings, self-test, glossary and summary. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. MCP is the Model Context Protocol, the standard way to plug tool servers into an agent. CI is continuous integration. A PR is a pull request. An API is an application programming interface, and REST is the common style of web API built on HTTP verbs. SQL is the database query language. JSON is JavaScript Object Notation, the text format the agent's results come back in. USD means US dollars, and MTok means a million tokens. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. FSA is Fundamentals of Software Architecture, by Richards and Ford. TDD is test-driven development. An SLA is a service-level agreement. DB and UI are short for database and user interface. CS146S is the Stanford course this one is modelled on. List L06 is the course's exercise list for this class; "question 10" means a question on that list. Lab 06 is the class's hands-on lab.
+
+Part thirteen. More pitfalls, from the unit rules file and the agents rules. Each is said as the error and its correction. The deck's own pitfalls were in part ten; these are the ones the rules file adds or words differently.
+
+The error is spawning a subagent to "review" with the same context and blind spots as the author. The correction is a reviewer that gets the diff and the spec, not the transcript, and has no edit tools.
+
+The error is measuring a workflow by how fast code appeared. The correction is time to an accepted, green PR, and cost per accepted change.
+
+The error is skipping explore and plan and asking for code at once. The rules file calls this the most common reason an agent solves the wrong problem. The correction is explore without edits, then a written plan you review, then code one step at a time.
+
+The error is delegating work a handful of tool calls would finish. The correction is to do it in the main loop; each subagent re-establishes context, re-explores, writes a report, and the coordinator then reads it.
+
+The error is a delegated brief that relies on the coordinator's conversation. The correction is a self-contained brief: paths, constraints and the required report format, because workers see none of the coordinator's conversation.
+
+The error is a worker that delegates in turn. The correction is one level of nesting; a worker that delegates produces a call graph nobody can debug and a cost nobody predicted.
+
+The error is a subagent that pastes file contents back. The correction is findings with file and line references, because the coordinator's context is re-sent on every later turn, so a pasted file is paid for many times over.
+
+The error is prompting "double-check your work" as a substitute for a check. The correction is a loop built around external feedback: compilers, tests, linters, evals. On current models such instructions cause over-verification with no capability gain.
+
+The error is a coordinator that re-reads every worker's files. The correction is a thin coordinator that reads short results and re-runs the checks, without rebuilding the context it delegated away.
+
+The error is letting a prototype become the product by accident. The correction is to label prototypes, learn from them, and delete them, while the tracer bullet is kept and grown in small verified increments.
+
+The error is raising autonomy faster than verification allows. The correction is the rules file's principle: a task with a strong automated check tolerates more autonomy than one judged by taste, and irreversible actions, push, deploy, delete and send, stay behind a human gate.
+
+Part fourteen. The spoken key-rules and formula sheet. For each item you will hear its name; pause and say it yourself; then hear the answer.
+
+Key rule one: the tier rule. Pause. Pick the lowest tier that works: single call, then workflow, then agent; every place the model owns control flow compounds errors and varies cost.
+
+Key rule two: the parallel-safe split. Pause. Owned sets are pairwise disjoint, and every shared type lives in the frozen interface, landed on main before fan-out; overlap means sequential work.
+
+Key rule three: who accepts. Pause. The orchestrator accepts, never the worker: success, committed, the diff inside the owned set, and the item's check green.
+
+Key rule four: the autonomy dial. Pause. Set it by verifiability, reversibility and blast radius; human gates at the plan, at each merge, and at every irreversible action.
+
+Formula one: chain reliability. Pause. The probability the chain succeeds equals the product of the p sub i; with equal steps, p to the power k; to reach R, each step needs p at least R to the power one over k.
+
+Formula two: the verified step. Pause. With x equal to one minus p times d, and S equal to one minus x to the r plus one, over one minus x: correct equals p times S; silently wrong equals one minus p, times one minus d, times S; visibly failed equals x to the power r plus one.
+
+Formula three: the perfect check. Pause. With d equal to 1, a step is correct with probability one minus the quantity one minus p, to the power r plus one, and a chain of k such steps succeeds with that, to the power k.
+
+Formula four: the silent-error floor. Pause. Silent errors per step are at least one minus p, times one minus d, whatever the number of retries.
+
+Formula five: fan-out. Pause. Parallel time is the maximum of the t sub i; sequential time is their sum; cost is the sum of the c sub i either way; the speed-up is at most k, with equality only for equal times.
+
+Formula six: the number of agents. Pause. T of k equals C plus W over k plus m k; it is minimised at k star equals the square root of W over m, with minimum C plus two times the square root of W m; the integer optimum is the floor or ceiling of k star.
+
+Formula seven: scope overlap. Pause. Two random sets of sizes a and b in n files share a file with probability one minus n minus a choose b, over n choose b; with disjoint, enforced scopes, there is no textual conflict.
+
+Formula eight: the spend bound. Pause. Total spend is at most B sub zero plus delta, plus the sum over workers of one plus R sub i, times B sub i plus delta.
+
+Formula nine: the bounded loop. Pause. The probability of passing within N rounds is one minus the quantity one minus q, to the N; expected rounds equal that same expression over q, at most the smaller of N and one over q.
+
+Formula ten: majority voting, from class 02. Pause. The majority-of-three success minus p equals p times two p minus one, times one minus p; voting helps only if p exceeds one half and samples are independent.
+
+Key numbers to remember. Pause after each name. The list's feature: 210 minutes alone, 120 with four agents, 170 with two conflicts, 122.5 with eight, 105 at the optimum. Worked example 1: 27.5, 14.9 and 15.4375 dollars per accepted PR. The verifier table at p 0.9 and two retries: a chain of 10 at 0.3487, 0.7986 and 0.9900. Proposition 5 at 40 files and 4 each: 0.3555 for two workers, 0.9432 for four.
+
+Part fifteen. Implementation routines, described.
+
+Routine one, the headless agent in a script, from the unit rules file. Its purpose is to run Claude Code headless in one worktree and return the parsed JSON result. Its inputs are a task string and a worktree path. In order: build the command, Claude in print mode with the task, JSON output, and an allowed-tools list of Read, Grep, Glob, Edit and a Bash pattern limited to pytest; run it as a subprocess with the worktree as working folder, capturing output as text, with a timeout of 1800 seconds; parse standard output as JSON and return it. The trap: as written in the rules file it has no budget flag and no handling for a timeout or for output that is not JSON; the deck's launch routine adds the max budget USD flag, the permission prompts flag, per-item MCP servers, and turns both failures into rejectable results.
+
+Routine two, the Lab 06 comparison record, from the rules file. One record per run, with six fields: the workflow name, single, plan-then-execute, or planner plus implementer plus reviewer; wall minutes; tokens in; tokens out; diff lines, taken from git diff with the short-stat option; and defects found after. The trap: these are raw totals per run; to compare workflows, divide by accepted changes, as worked example 1 does.
+
+Routine three, launch, the deck's worker launcher: build a whitelisted, capped, prompt-free print-mode command, add this item's MCP servers only, run it in the worktree under a wall-clock timeout, and parse the JSON, mapping a timeout and a non-JSON crash to rejectable results.
+
+Routine four, accept: check the result's subtype is success, the worktree is clean, every changed path since main lies inside the owned set, and the item's own check passes; return the list of reasons, empty to accept.
+
+Routine five, the orchestrator's main loop: create worktrees one by one, fan out in a bounded thread pool, accept each result, merge accepted branches in plan order with no fast-forward, abort and stop on a conflict, run the full suite after each merge and stop on red, then print the report and exit non-zero unless everything merged.
+
+Routine six, the stub worker and the demo: a fake Claude that checks its arguments, crashes on a marker word, writes the files the brief names, commits, and prints a success JSON; the demo asserts a merge, a scope rejection, a check failure, a crash rejection, and a same-scope merge conflict.
+
+Routine seven, the C sharp launcher: the same steps as launch, with arguments added one by one and no shell, the budget formatted in the invariant culture, a 30-minute cancellation token, and the whole process tree killed on timeout; fan out with Task When All.
+
+Routine eight, the explore, plan, code and commit sequence: explore with no edits; write the plan file and stop; implement one step, run its tests, show the diff and output, and stop on an unexpected failure; commit citing the step and open a draft PR.
+
+Part sixteen. Reading route and exercises. Addresses only.
+
+The core reading is Biswas and Talukdar, Building Agentic AI Systems, 2025: chapter 4, Reflection and Introspection; chapter 6, Exploring the Coordinator, Worker, and Delegator Approach; chapter 7, Effective Agentic System Design Techniques, on sequential and parallel processing. Then The Pragmatic Programmer, chapter 2, sections 10 and 11. Then AIMA, third edition, chapter 11, Planning and Acting in the Real World. Then Fundamentals of Software Architecture, chapter 3, Modularity. Then the three Anthropic essays, the Claude Code docs on subagents and common workflows, the Reflexion and self-correction papers, and the Stripe and Spotify case studies.
+
+The unit rules file lists two more references that the deck's readings frame does not: Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 9, LLM Workflows, on tasks, assembling the workflow, and roles and delegation; and Huyen, AI Engineering: Building Applications with Foundation Models, 2025, chapter 6, RAG and Agents, on planning, reflection and error correction, tool selection, and agent failure modes. Read them as supporting material.
+
+Exercises, by address. AIMA, third edition, chapter 11, exercise 11.7, printed pages 435 to 436, worked in this class as worked example 4; and exercise 11.1, on maintenance goals, cited in the plan, act, verify frame. Biswas and Talukdar, chapter 7, Questions section, question 5, printed page 184, PDF page 209, with the book's answer on printed page 186, PDF page 211; and question 2 of the same section. Fundamentals of Software Architecture, appendix Self-Assessment Questions, chapter 3, questions 4 to 6, printed page 374, answered in chapter 3's section on connascence.
+
+From list L06, the questions this class uses: question 1, prototypes and tracer bullets; question 2, connascence and work items; question 3, the travel-booking sequencing; question 5, maintenance goals; question 6, plans as hierarchies of actions; question 7, the swap plan; question 8, the autonomy dial; question 9, reflection without feedback; question 10, parts a and b, which workflow wins and parallel agents; question 11, the four-agent build. The list's check scripts reproduce the numbers.
+
+The lab is Lab 06, in the agentic workflows lab folder, with CS146S's week 4 assignment, "Coding with Claude Code".
+
+Part seventeen. Self-test. Each question is followed by a pause; answer aloud, then check against the part named.
+
+Question 1. Name the five workflow patterns. In which one does the model decide the subtasks?
+
+Pause.
+
+Question 2. A 12-step chain has p equal to 0.95 per step. What is its success probability, and which two changes raise it most?
+
+Pause.
+
+Question 3. Why can retries not push silent errors below one minus p, times one minus d?
+
+Pause.
+
+Question 4. Why is parallel wall time a max but cost a sum? What makes cost rise with k?
+
+Pause.
+
+Question 5. With C equal to 20, W equal to 180, and m equal to 10, how many agents? What changes if merges get cheaper?
+
+Pause.
+
+Question 6. Why do disjoint scopes rule out textual conflicts, and what can still conflict?
+
+Pause.
+
+Question 7. State a spend bound for four capped workers. Which hypothesis must you measure?
+
+Pause.
+
+Question 8. What does Reflexion use that intrinsic self-correction lacks?
+
+Pause.
+
+Question 9. Four agents must build a feature touching the API, the database schema, a worker and the UI. What lands on main first, and how are files assigned?
+
+Pause.
+
+Question 10, from the rules file. What artefact does each phase of explore, plan, code and commit produce, and who reviews it?
+
+Pause.
+
+Question 11. Give a task where full autonomy is acceptable and one where it is not. What decides it?
+
+Pause.
+
+Question 12. When does a subagent cost more than it saves? Give two concrete signs.
+
+Pause.
+
+Question 13. Why do parallel agents need separate worktrees, and what still conflicts at merge time?
+
+Pause.
+
+Question 14. Contrast a tracer bullet and a prototype when an agent writes both.
+
+Pause.
+
+Question 15. In the repository's agents folder, why is the scout on a smaller model than the planner?
+
+Pause.
+
+Question 16. Name three signals that running more agents in parallel has stopped paying off.
+
+Pause.
+
+Brief answers, in order. One: chaining, routing, parallelization, orchestrator and workers, evaluator and optimizer; the model decides the subtasks in orchestrator and workers. Two: 0.95 to the 12 is about 0.54; shorten the chain or add checks with retries, and raise p per step. Three: retries only re-run what the check rejects, and a wrong output the check misses is accepted on the spot. Four: workers overlap in time but each still does and pays for its work, and each re-reads the shared context cold. Five: four agents, at 105 minutes; cheaper merges raise k star and lower the total. Six: git merges path by path, so no path changed on two branches means no textual conflict; shared meaning, algorithm, timing and identity can still break. Seven: B sub zero plus delta plus the sum of one plus R sub i times B sub i plus delta, which is 25 dollars in the deck's case; you must measure the overshoot delta. Eight: an external signal, such as test results. Nine: the data model, the API contract, the queue message, shared fixtures and the plan file; each item owns a disjoint set of files and reads the frozen ones. Ten: explore gives research notes, plan gives a plan file, code gives small diffs with test output, and commit gives a commit and a draft PR; you review the plan and the PR. Eleven: decided by verifiability, reversibility and blast radius; a test-only dependency upgrade with CI is fine, a production column drop is not. Twelve: when a handful of tool calls would do, or when the worker needs the coordinator's implicit knowledge; signs are reports that miss the key detail and a coordinator re-reading the worker's files. Thirteen: so they cannot overwrite each other on disk; overlapping files and shared meaning still conflict at merge. Fourteen: the tracer bullet is kept and grown; the prototype is labelled and deleted. Fifteen: the scout only searches and reads, many input tokens and little hard reasoning, so a cheap model suffices, while the planner's reasoning needs the top tier. Sixteen: conflicts in most PRs, agents waiting on each other's interfaces, and a review queue longer than coding time.
+
+Part eighteen. Glossary. One sentence per term.
+
+Step: one unit of work with an input, an output and, ideally, a check.
+
+Check: a program that accepts or rejects a step's output, such as tests, a type checker or a build.
+
+Workflow: LLM calls and checks whose order and branching are fixed by your code.
+
+Agent: a loop in which the model chooses the next action from feedback until it stops or hits a cap.
+
+Prompt chaining: a fixed sequence of calls with gates between them.
+
+Routing: classifying an input and sending it down exactly one specialised path.
+
+Sectioning: running independent subtasks at the same time.
+
+Voting: running the same task several times and keeping the majority or the first that passes.
+
+Orchestrator and workers: a lead that splits a task at run time, delegates the parts and synthesises the results.
+
+Evaluator and optimizer: a loop that generates, evaluates, feeds back and repeats up to a cap.
+
+Plan file: a file of ordered steps, the files each touches and the check that proves each.
+
+Work item: a goal with owned files, readable files, a frozen interface, a check, a budget and allowed tools.
+
+Parallel-safe split: a split whose owned sets are pairwise disjoint, with shared types frozen on main first.
+
+Contracts: the shared interfaces, types, schemas and fixtures landed on main before fan-out.
+
+Git worktree: a second checkout of the same repository on its own branch.
+
+Detection rate: the probability that a check rejects a wrong output.
+
+Silently wrong: a wrong output that the check accepts and that flows on.
+
+Visibly failed: a step whose every attempt was rejected, so the workflow stops and reports.
+
+Execution monitoring: checking each step's outcome while executing a plan, and replanning when it fails.
+
+Maintenance goal: a condition that must hold after every step, such as a green suite.
+
+Reflexion: retrying after a verbal reflection on external feedback kept in context.
+
+Intrinsic self-correction: asking a model to review its own answer with no new information.
+
+Headless mode: running Claude Code in print mode from a script, with JSON output and no questions.
+
+Background session: a Claude Code session that runs detached and can be listed, attached to, and stopped.
+
+Autonomy level: how much the agent may do without approval, from suggest only to a background agent opening a PR.
+
+Blast radius: what an action can touch if it goes wrong.
+
+Tracer bullet: a thin, end-to-end implementation that is kept and grown.
+
+Prototype: throwaway code that explores one risk.
+
+Connascence: coupling in which changing one component requires changing another, from static forms such as name to dynamic forms such as identity.
+
+Spend bound: the most a capped set of runs can cost, the caps plus one overshoot per run.
+
+Part nineteen. The whole topic in five lines.
+
+One. A workflow is control flow owned by your code, agents are its steps, and you choose the lowest tier that works.
+
+Two. Chains multiply their step probabilities, and a check with retries lifts each step only up to its detection rate.
+
+Three. Parallel time is the longest item plus serial merges, cost is the sum, and the best number of agents grows only like the square root of work over merge cost.
+
+Four. Disjoint, enforced scopes and frozen contracts make parallel work safe, and caps on every run bound both spend and loops.
+
+Five. Orchestrate with files and code, plan, items, worktrees, acceptance and ordered merges, with feedback that carries new information and humans at the plan and the pull request.
+

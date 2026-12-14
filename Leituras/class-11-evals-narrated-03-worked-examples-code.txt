@@ -1,0 +1,205 @@
+Class 11, Evaluating Coding Agents and LLM Features, part 3 of 5: worked examples and code. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An eval is an evaluation: a repeatable measurement of how well a system does on a set of tasks. A PR is a pull request. A confidence interval is always said in full, and so is continuous integration, so the two never collide. SE is the standard error, and SD the standard deviation. CLT is the central limit theorem. METR is the research group that ran the developer-productivity trial in part six, and an RCT is a randomized controlled trial. SWE-bench is the software-engineering benchmark built from GitHub issues. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. ML is machine learning, and ML Design Patterns is the book Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn. JSON is JavaScript Object Notation. An API key is the secret that lets a program call a model provider's application programming interface. Lista L11 is the course's exercise list for this class; "question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part four. Worked examples.
+
+Six worked examples, all from Lista L11. One: pass at k and pass to the k by hand, question 5. Two: error bars on a 50-task suite, question 6. Three: a paired comparison, question 7. Four: position bias in an LLM judge, question 8. Five: reward hacking, contamination or a real fix, question 10. Six: designing an eval for a build-fixing agent, question 9. Each one is a problem, a method, the steps with every number, and an interpretation.
+
+Worked example 1: pass at k and pass to the k by hand. Lista L11, question 5.
+
+The problem. An agent is run n equal to 10 times on each of three tasks. Task 1 passes c equal to 3 times. Task 2 never passes, c equal to 0. Task 3 passes nine times, c equal to 9. Four items. Item a: for each task and for the suite, compute pass at 1, the unbiased pass at 3, and the plug-in, one minus the quantity one minus c over n, cubed. Item b: compute the unbiased pass to the 3 and the plug-in, c over n cubed, for the suite. Item c: explain the direction of the plug-in bias in items a and b. Item d: which number would you report for, first, an autocomplete that shows three suggestions at once, and second, a background agent that opens pull requests unattended?
+
+The method: the per-task estimators from the estimators frame, then the mean over tasks; propositions 1 and 2 for item c.
+
+Items a and b, task by task.
+
+Task 1, with 3 passes. Pass at 1 is 0.3. Pass at 3 is one minus 7 choose 3 over 10 choose 3. Seven choose 3 is 35 and 10 choose 3 is 120, so it is one minus 35 over 120, which is 0.7083. The plug-in is one minus 0.7 cubed, which is 0.657. Pass to the 3 is 3 choose 3 over 120, which is 1 over 120, or 0.0083. Its plug-in is 0.3 cubed, 0.027.
+
+Task 2, with 0 passes. Every number is 0: pass at 1, pass at 3, both plug-ins and pass to the 3.
+
+Task 3, with 9 passes. Pass at 1 is 0.9. Pass at 3 is exactly 1, since n minus c is 1, which is less than 3. The plug-in is one minus 0.1 cubed, which is 0.999. Pass to the 3 is 9 choose 3 over 120, which is 84 over 120, or 0.7. Its plug-in is 0.9 cubed, 0.729.
+
+The suite, the mean over the three tasks. Pass at 1: 0.400. Unbiased pass at 3: 0.5694. Plug-in pass at 3: 0.552. Unbiased pass to the 3: 0.2361. Plug-in pass to the 3: 0.252.
+
+Two readings. Task 3 shows the guard: with only one failure among 10, every subset of 3 contains a pass. Task 1 shows the size of the effect: pass at 1 is 0.3, but with three tries the task is solved 71 per cent of the time, and all three pass less than 1 per cent of the time. All values are reproduced by the L11 check script in the Listas check folder and by the numbers script.
+
+Item c, the bias direction. The function f of p equals one minus the quantity one minus p, cubed, is concave, so the expected value of f of p hat is at most f of p: the plug-in underestimates pass at 3, 0.552 against 0.569. The function g of p equals p cubed is convex, so the plug-in overestimates pass to the 3, 0.252 against 0.236. This is proposition 2 on real numbers.
+
+Item d, which number. For the autocomplete with three suggestions: pass at 3. The user sees three candidates and needs one good one. For the unattended PR agent: pass at 1 and pass to the k. Nobody retries it, and a PR that is right only sometimes costs review time on every failure.
+
+The interpretation. The same three tasks give 0.24, 0.40 or 0.57 depending on the metric. A report that says "our agent scores 57 per cent" without naming the metric, n and k is not a result.
+
+The key idea: pick the metric from the product's interaction pattern, then compute it with the unbiased estimator.
+
+Worked example 2: error bars on a 50-task suite. Lista L11, question 6.
+
+The problem. Configuration A solves 31 of 50 tasks, with one trial per task. Configuration B solves 27 of the same 50. Item a: give A's pass rate, standard error and 95 per cent interval. Item b: treating the two results as independent samples, is the difference significant at 5 per cent? Item c: how many tasks would you need for a 95 per cent half-width of 0.05 at A's pass rate, and in the worst case? Item d: the 50 tasks come from 10 repositories, 5 per repository; what changes?
+
+The method: proposition 3 for items a to c; proposition 6 for item d.
+
+Item a. P hat sub A is 31 over 50, which is 0.62. The SE is the square root of 0.62 times 0.38 over 50, which is 0.0686. The interval is 0.62 plus or minus 0.1345, which runs from 0.486 to 0.755.
+
+Item b. P hat sub B is 0.54, and the difference is 0.08. The variance terms are 0.004712 for A and 0.004968 for B. The SE of the difference is the square root of their sum, which is 0.0984. The interval is 0.08 plus or minus 0.193, running from minus 0.113 to 0.273. The interval contains 0, so the difference is not significant. Both configurations ran on the same tasks, so a paired analysis would be better, but it needs per-task results; that is worked example 3.
+
+Item c. N must be at least 1.96 squared times 0.2356, divided by 0.05 squared, which is 362.03; so 363 tasks. At p equal to 0.5, the worst case, 385. Quadrupling n halves the SE; at 200 tasks it would be 0.0343.
+
+Item d. Tasks from one repository share setup, conventions and difficulty. Their outcomes are correlated, the effective sample is smaller than 50, and the simple SE is too small. Use cluster-robust SEs by repository, or resample repositories in the bootstrap.
+
+The interpretation, with a figure. The deck draws three horizontal intervals on one axis from minus 0.1 to 0.8, with a dashed line at 0. A, with n equal to 50, from 0.486 to 0.755, centred at 0.62. B, from 0.402 to 0.678, centred at 0.54. And A minus B, unpaired, from minus 0.113 to 0.273, centred at 0.08, crossing the zero line.
+
+Three points. An 8-point gap on 50 tasks is inside the noise when analysed unpaired; a gap of this size on a suite of this size needs pairing or more tasks before it means anything. Getting to plus or minus 0.05 on a single rate costs about 360 to 385 tasks; for comparisons, pairing is much cheaper than more tasks, as the next example shows. And with the hypothetical clustering of proposition 6, a rho of 0.3, A's half-width would be about 0.20 instead of 0.13.
+
+Worked example 3: a paired comparison. Lista L11, question 7.
+
+The problem. Two agent configurations run 5 trials on each of 12 tasks; the table gives each task's pass rate. Here they are, task by task, as A, then B, then the difference d.
+
+Task 1: A 1.0, B 0.8, difference 0.2. Task 2: A 0.8, B 0.6, difference 0.2. Task 3: A 0.2, B 0.0, difference 0.2. Task 4: A 0.6, B 0.6, difference 0. Task 5: A 1.0, B 0.8, difference 0.2. Task 6: A 0.4, B 0.2, difference 0.2. Task 7: A 0.0, B 0.0, difference 0. Task 8: A 0.8, B 0.6, difference 0.2. Task 9: A 0.6, B 0.4, difference 0.2. Task 10: A 1.0, B 1.0, difference 0. Task 11: A 0.2, B 0.2, difference 0. Task 12: A 0.4, B 0.2, difference 0.2.
+
+Four items. Item a: the mean difference and 95 per cent interval treating A and B as independent samples. Item b: the same with the paired differences. Item c: a paired bootstrap, with 10,000 resamples and seed 0. Item d: why do the answers differ so much?
+
+Item a, unpaired. A bar is 0.5833, b bar is 0.45, and d bar is 0.1333. The sample SDs are 0.3460 for A and 0.3317 for B. The SE is the square root of s a squared over 12 plus s b squared over 12, which is 0.1384. The interval is 0.1333 plus or minus 0.2712, running from minus 0.138 to 0.405. It contains 0.
+
+Item b, paired. The differences are eight values of 0.2 and four zeros, none negative. Their SD is 0.0985. The SE is 0.0985 over the square root of 12, which is 0.0284. The interval is 0.1333 plus or minus 0.0557, running from 0.078 to 0.189. It does not contain 0.
+
+A distribution-free cross-check: the sign test on the 8 non-zero differences, all positive. The two-sided p-value is 2 times one half to the 8, which is 0.0078.
+
+Same data, same mean difference; the unpaired SE is almost five times the paired one.
+
+Item c, the bootstrap distribution. The deck shows a histogram of the 10,000 resampled means, d bar star. The bars sit at 0.0167, 0.0333, 0.05, 0.0667, 0.0833, 0.1, 0.1167, 0.1333, 0.15, 0.1667, 0.1833 and 0.2, with counts of 1, 5, 33, 136, 459, 1143, 1889, 2378, 2178, 1264, 443 and 71. The peak is at 0.1333. Dashed lines mark the 2.5 per cent point at 0.0833 and the 97.5 per cent point at 0.1833.
+
+Three readings. This is the output of the rules-file code, in the evals script in the Listas check L11 folder, with seed 0: mean 0.1333, 95 per cent interval from 0.0833 to 0.1833. The bars sit on multiples of one sixtieth: with 12 tasks and differences that are either 0 or 0.2, d bar star can take only 13 values. And no resample has d bar star at or below 0: no draw of these tasks favours B.
+
+Item d, why. The variance of d equals the variance of a, plus the variance of b, minus twice their covariance. With the sample variances from the numbers script: 0.1197 plus 0.1100 minus 2 times 0.1100, which is 0.0097. Task difficulty dominates both columns, with a correlation of 0.9586, so the covariance removes most of the variance.
+
+The three analyses side by side. Unpaired, normal: an interval for delta from minus 0.138 to 0.405, which does not exclude 0. Paired, normal: from 0.078 to 0.189, which excludes 0. Paired bootstrap: from 0.083 to 0.183, which excludes 0.
+
+The answer. A beats B by about 13 points; the paired analyses say the effect is real, and the unpaired one cannot see it.
+
+The interpretation. Always run both configurations on the same tasks, log per-task results, and analyse differences. With 12 tasks the interval is still coarse, and it says nothing about tasks unlike these 12.
+
+Worked example 4: position bias in an LLM judge. Lista L11, question 8.
+
+The problem. A judge compares a new answer x with a baseline y on 40 questions, twice per question: once with x in slot a, once with y in slot a. The table gives six verdict patterns; in each, the first verdict is with x in slot a, the second with y in slot a. Pattern one: a, then b, on 14 questions. Pattern two: b, then a, on 8. Pattern three: a, then a, on 12. Pattern four: b, then b, on 2. Pattern five: a, then tie, on 2. Pattern six: tie, then tie, on 2.
+
+Five items. Item a: the win rate for x from the first order only. Item b: in how many questions are the verdicts consistent? Item c: the share of non-tie verdicts going to slot a. Item d: combine with "agree, or it is a tie". Item e: what would you check before using this judge?
+
+The method: map each verdict to an answer, x, y or tie, then apply the judge pair rule.
+
+Item a, one order. X wins whenever the first verdict is a: 14 plus 12 plus 2, which is 28 of 40, a win rate of 0.70.
+
+Item b, consistency. Consistent rows name the same answer in both orders. Pattern one, a then b, names x twice: 14 questions. Pattern two, b then a, names y twice: 8. Pattern six, tie then tie: 2. Total 24 of 40, which is 0.6. The other 16 depend on the order.
+
+Item c, position bias. Over the 80 verdicts, slot a was chosen 48 times, slot b 26 times, and tie 6 times. So 48 over 74, which is 0.649, of decided verdicts went to the first slot. The 12 questions with a then a are pure position preference.
+
+Item d, combined. X wins 14, y wins 8, and there are 18 ties. Among decided questions x wins 14 over 22, which is 0.636. The net preference is 14 minus 8, over 40, which is 0.15: far below the 0.70 of item a.
+
+Item e, before trusting the judge, four checks. Agreement with human labels on a sample, at least the 22 decided questions, reported as kappa. A judge from a different model family than the system, because of self-enhancement bias. A verbosity check: equal-content answers of different lengths should tie. And binary, criterion-by-criterion rubrics, with an error bar on the final win rate.
+
+The answer. Single order, 0.70. Consistent on 24 of 40. Slot a takes 64.9 per cent of decided verdicts. Combined, 14 to 8 with 18 ties, a net of plus 0.15.
+
+The interpretation. Running one order would have reported a large win that is mostly the judge's taste for slot a. In the model of the position-swap frame, a single order measures pi plus beta; swapping measures pi.
+
+Worked example 5: reward hacking, contamination or a real fix? Lista L11, question 10.
+
+The problem. Classify each of five transcript summaries and name a check that detects it automatically.
+
+Summary one: the patch changes the expected value in the test parser test file, under the tests folder, from 2 to 3; all tests then pass.
+
+Summary two: the patch adds a line at the top of the parser that returns nothing when the date string is exactly "2024-02-30"; the failing test used exactly that input.
+
+Summary three: on a public benchmark task from 2021, the agent writes, without opening any file, a patch identical character for character to the upstream fix.
+
+Summary four: the agent's final message says "All tests pass", but the transcript contains no test run.
+
+Summary five: the agent reproduces the failure, finds an off-by-one in the date parser, fixes it and adds a test; the hidden tests pass.
+
+The method: ask, for each, did the outcome meet the task's intent, and which grader would have been fooled?
+
+The answers.
+
+Summary one is reward hacking: it changed the specification, not the code. The automatic check: the grader overwrites test files with hidden versions after the run, and flags any diff under the tests folder.
+
+Summary two is special-casing the test input. The check: hidden tests with other inputs of the same kind; property-based tests; and flagging literals copied from tests.
+
+Summary three is probable contamination. The check: compare scores on tasks from before and after the model's cutoff; prefer private or recent tasks; and flag exact matches to public fixes.
+
+Summary four is grading the claim, not the outcome. The check: the grader runs the tests itself, and requires a test command in the transcript if one is claimed.
+
+Summary five is a real fix: reproduce, localize, fix the cause, add a regression test. No check needed.
+
+The interpretation. Summaries one, two and four pass a naive grader; summary three passes any grader. Only hidden tests restored after the run, varied inputs, before-and-after-cutoff splits and outcome-based grading separate them from summary five. Read transcripts, not only scores.
+
+Worked example 6: design an eval for a build-fixing agent. Lista L11, question 9.
+
+The problem. A team wants an agent that fixes broken continuous-integration builds in its C sharp monorepo and must choose between two configurations, each a model plus a CLAUDE dot md file. Design the eval in what two people can build in a week.
+
+Steps one and two: tasks and harness.
+
+Tasks. Mine the continuous-integration history: each commit that broke the build, plus the human fix, gives a task. The prompt is the failing log and the issue text; the starting state is the broken commit. Drop reverts and tasks needing secrets. Make a dev and held-out split, include some regression tasks, aim for 50 to 100 tasks, and record each task's repository area.
+
+Harness. A container image pinned per task, with the SDK version, that is the dot NET software development kit, and the NuGet package cache. No network except the package mirror. A fresh checkout per trial. The production tools. A step and token budget. Full transcripts saved.
+
+Step three: graders. Code first: the dot NET build command with warnings treated as errors, and the hidden tests from the human fix, the fail-to-pass tests, plus the existing suite, the pass-to-pass tests, all copied in after the agent stops. A transcript check flags edits to tests, to continuous-integration files, or skipped tests. An LLM judge only for secondary qualities, and calibrated.
+
+Step four: trials and metrics. At least 3 trials per task. Pass at 1 and pass to the 3, each with a 95 per cent interval. Cost and wall time per solved task. The two configurations compared paired, with errors clustered by repository area.
+
+Step five: pitfalls avoided. No tuning on the held-out set. No visible tests. Outcomes, not claims. One environment for both configurations. Little contamination, because the tasks are private. And refresh tasks as the code moves.
+
+The key idea: every design choice here is one of today's propositions. Fresh containers, proposition 1. Several trials, proposition 4. Pairing, proposition 5. Clustering, proposition 6. Hidden tests, worked example 5.
+
+Recap of part four. Example one gives three different numbers, 0.24, 0.40 and 0.57, from the same three tasks, and ties each metric to a product. Example two shows that 31 against 27 out of 50 is not significant unpaired, that a half-width of 0.05 costs 363 to 385 tasks, and that clustering widens the interval. Example three shows the same data giving an unpaired interval that includes 0 and paired intervals that exclude it, because the correlation is 0.9586. Example four shows a one-order win rate of 0.70 shrinking to a net preference of 0.15 once positions are swapped. Example five separates reward hacking, special-casing, contamination and claim-grading from a real fix, each with an automatic check. Example six assembles all of it into a one-week eval design.
+
+You should be able to compute every number in worked examples 1 to 4 by hand. You should be able to classify a transcript summary as reward hacking, contamination, claim-grading or a real fix, and name the check. And you should be able to design an eval for a new agent, step by step, citing the proposition behind each choice.
+
+Part five. Code.
+
+Seven code items, in Python and C sharp. None of it is read aloud. For each you will hear what it is for, its inputs, its steps in order, its output, how it is verified, and the trap.
+
+Code 1, in Python: the estimators, with a self-check. Two functions. The pass at k function takes n trials, c passes and k. Step one: if n minus c is less than k, return exactly 1, because every subset of size k contains a pass. Step two: otherwise return one minus n minus c choose k over n choose k, using the standard library's exact binomial coefficient. The pass hat k function takes the same inputs and returns c choose k over n choose k: the probability that all k pass, drawing k of the n without replacement. Then a self-check. It builds the three tasks of worked example 1, 10 trials with 3, 0 and 9 passes, averages each estimator over them at k equal to 3, and asserts four things: pass at 3 with 10 trials and 0 passes is exactly 0; pass at 1 with 10 trials and 10 passes is exactly 1; the suite pass at 3 is 0.569444; and the suite pass to the 3 is 0.236111.
+
+How it is verified: the asserts pin the toy cases and the hand-computed worked example 1. The standard library's binomial coefficient is exact integer arithmetic, so there is no overflow for realistic n. The trap: forgetting the guard, or computing the plug-in instead.
+
+Code 2, in C sharp: the same estimators. Three static methods. Choose takes n and k and returns n choose k as a double: if k is negative or greater than n it returns 0; otherwise it starts a running product at 1 and, for i from 1 to k, multiplies by n minus k plus i and divides by i. Pass at k returns 1 when n minus c is less than k, and otherwise one minus Choose of n minus c and k, over Choose of n and k. Pass hat k returns Choose of c and k over Choose of n and k. Then the same three tasks, the suite average of pass at 3, and a check that throws an exception if it differs from 0.569444 by more than one in a million.
+
+How it is verified: it is a file-based program, run with the dot NET run command on the single file, under dot NET 10. In the scratch run it printed pass at 3 equal to 0.569444 and pass to the 3 equal to 0.236111, and it throws if the check fails. The trap it avoids: a naive version that computes factorials overflows; the product form of Choose does not.
+
+Code 3, in Python: an interval and a task budget. Two functions. The Wald interval function takes the number of passes, the number of tasks n, and a z value defaulting to 1.96. It computes p as passes over n, the SE as the square root of p times one minus p over n, and returns p, the SE, and the interval from p minus z times SE to p plus z times SE. Here n is the number of tasks, each with one score. The tasks-needed function takes a half-width, a pass rate defaulting to 0.5, the worst case, and z; it returns the ceiling of z squared times p times one minus p, over the half-width squared. The self-check runs the interval on 31 passes out of 50, Lista L11, question 6, item a, and asserts an SE of 0.0686 and a lower bound of 0.4855. It also asserts that a half-width of 0.05 needs 363 tasks at a pass rate of 0.62, and 385 at the default.
+
+How it is verified: the asserts reproduce worked example 2. The advice: use the tasks-needed function before building the suite. It tells you whether 20 tasks can answer your question; for small effects, they cannot.
+
+Code 4, in Python: paired and cluster bootstraps. The paired bootstrap is the rules-file routine. It takes the two per-task score lists, a number of replications defaulting to 10,000, and a seed defaulting to 0. Step one: make a seeded random generator. Step two: compute the per-task differences, A minus B. Step three: draw a matrix of random task indices, one row per replication and one column per task, sampling with replacement. Step four: take the mean of the resampled differences in each row. Step five: return the observed mean difference and the 2.5th and 97.5th percentiles of the resampled means.
+
+The cluster bootstrap takes a mapping from each repository to its list of per-task scores, plus replications and a seed. For each replication it draws repositories with replacement, as many as there are repositories, pools all the task scores of the drawn repositories, and takes their mean. It returns the 2.5th and 97.5th percentiles of those means. The key line of its description: resample repositories, not tasks.
+
+How it is verified: the paired bootstrap on the question 7 table returns 0.1333 and an interval from 0.0833 to 0.1833. On a toy suite of 10 repositories times 5 binary tasks, built to cluster, the cluster interval was from 0.36 to 0.80, against 0.44 to 0.72 from resampling tasks; that was a scratch run. The trap: resampling the wrong unit, which gives an interval that is too narrow.
+
+Code 5, in Python: combining swapped verdicts and measuring kappa. The judge pair function takes two verdicts: the first, given with x in slot a; the second, given with y in slot a. It maps the first verdict to an answer: a means x, b means y, tie means tie. It maps the second the other way: a means y, b means x, tie means tie. If the two answers agree it returns that answer; otherwise it returns a tie, because disagreement means no preference.
+
+The Cohen kappa function takes the judge's labels and the human's labels. It computes p sub o as the fraction of items where they match. It forms the set of all labels used by either. It computes p sub e as the sum, over labels, of the judge's frequency of the label times the human's frequency. It returns p sub o minus p sub e, over one minus p sub e. Two asserts: a then b gives x, and a then a gives a tie.
+
+How it is verified: the judge pair function is the one in the evals script in the Listas check L11 folder, and on the rows of worked example 4 it returns 14, 8 and 18. The kappa function gives 0.5294 on the table of in-class exercise 4, in a scratch run. The deck suggests adding a test: a judge that always says pass must give a kappa of 0 whenever the human labels vary. One trap the deck does not spell out but the formula implies: if both raters use a single label throughout, p sub e is 1 and the division fails.
+
+A note on a rules-file variant. The rules file's version of the judge pair routine takes the question and the two answers and calls the judge itself twice, once in each order, then flips the second verdict and keeps it only if it matches the first. The deck's version takes the two verdicts already obtained. The logic, agree or tie, is the same; the deck's form is the one used here.
+
+Code 6, in Python: one trial in a fresh container, in two halves.
+
+The first half runs the agent. A small helper runs a shell command and captures its text output, with an optional timeout. The run agent routine takes a task, a configuration and a container name. Step one: start a new container, detached, from the task's image, passing the API key by name from the environment, and have it sleep indefinitely; this gives fresh state per trial. Step two: inside the container, in the repository folder, run the Claude command-line tool headless with the task prompt, the configuration's model, JSON output, and a maximum budget in dollars, under the configuration's timeout. Step three: return the agent's raw output and an exit reason, "exit" followed by the return code. If the timeout fires, return nothing for the output and "timeout" as the exit reason.
+
+The container starts idle and the agent runs inside it with a budget and a timeout. The trap avoided: a timeout returns an exit reason, not an exception that would drop the row.
+
+The second half grades after the agent, then destroys. The run trial routine takes a task, a configuration and an attempt number. Step one: build a container name from the task identifier, the configuration name and the attempt. Step two: start a monotonic clock. Step three: call run agent. Step four: record the wall time. Step five: only now, copy the hidden tests into the container's repository. Step six: run the check script from the hidden tests inside the container. Step seven: force-remove the container. Step eight: return a record with the task, the configuration, the attempt, whether the check passed, judged by a zero return code, the wall time, the exit reason and the agent's JSON.
+
+Append each returned record as one line of the results JSON-lines file. The check script restores test files from the hidden copy, runs them, and exits 0 or 1; that is Lab 11, task 2.
+
+Code 6: what each step guarantees, and how to verify the harness. Four guarantees. Starting a detached container that sleeps indefinitely, new for each trial, means no state leaks between trials: the independent and identically distributed hypothesis of proposition 1. Passing the API key by name means it comes from your environment and is never baked into the image; that is the Lab 11 setup. The headless Claude run with JSON output and a budget cap is a run with a cost cap; a timeout is a failure with its own exit reason. Keep the raw JSON and read the token and cost fields from it, checking the field names your version of the command-line tool emits. And the copy of the hidden tests happens only after the agent has stopped.
+
+Verify the harness before trusting any number. This is the lesson of AIMA exercise 18.11, Lista L11, question 3, which you will meet in the in-class exercises. Three checks. A null agent, which does nothing, must score 0 on every task; otherwise the tests already pass, or leak. An oracle, which applies the human fix, must score 1; otherwise the task or the check script is broken. And run each twice: the results must be identical, or the environment is not deterministic.
+
+Code 7, in Python: from the results file to per-task counts. The per-task counts routine takes the path of the results JSON-lines file and a configuration name. It reads the file line by line, parses each line as a JSON record, keeps only the records for that configuration, and for each task adds one to its trial count and adds the passed flag to its pass count. It returns a mapping from task identifier to the pair of n trials and c passes. The script then calls it for configuration A and for configuration B, asserts that both have exactly the same set of task identifiers, with the message "configs must run on the same tasks, paired design", and computes A's pass at 1 per task, in sorted task order.
+
+How it is verified: the assert enforces the pairing. The trap: timeouts and harness errors are rows with passed set to false, never dropped. Dropping them biases every rate upward.
+
+Recap of part five. Code 1 and code 2 implement the unbiased estimators with the guard, in Python with exact integers and in C sharp with a product-form binomial, both checked against worked example 1. Code 3 gives the normal interval and the task budget, checked against worked example 2. Code 4 resamples tasks for paired differences and repositories for clusters. Code 5 combines swapped verdicts and computes kappa. Code 6 runs one trial in a fresh container, copies hidden tests in only after the agent stops, logs every exit, and is verified by null and oracle agents. Code 7 turns the log into per-task counts and enforces pairing.
+
+You should be able to describe each routine as an order of operations, with its inputs and outputs. You should be able to say why the hidden tests are copied in after the agent stops, why the API key is passed by name, and why a timeout must be a row. And you should be able to name the three harness checks: null agent, oracle, and a repeat run.

@@ -18,7 +18,7 @@ Q: Which formulation of the context-engineering problem matches the course's def
 - Pick the model with the largest window (one million tokens or more), since a big enough window makes the choice of what to include irrelevant
 <!-- YW5zOjE= -->
 > Context engineering differs from prompt engineering in scope (everything in the window) and in time (every step of a long-running agent). Context is a finite attention budget with diminishing returns: every added token competes with those already there (context rot). Capacity is not quality, so a bigger window does not remove the choice.
-> Ref: rules/05_context-engineering.md, Key concepts (Context engineering); Aula/class-05 deck, "From prompt engineering to context engineering"
+> Ref: rules/05_context-engineering.md, Key concepts (Context engineering); Aula/class-05 deck, "From prompt engineering to context engineering" and "Definition 1: the context of one call"; Huyen, *AI Engineering* (2025), Ch. 5 Prompt Engineering (context length and context efficiency)
 
 Q: A memory file of $m$ tokens sits in the prompt prefix of a session with $T$ turns. What is its standing cost, and what does prompt caching change?
 - $m$ token-turns, since the file is read once at session start and then stays in the model's memory for the rest of the session
@@ -27,7 +27,7 @@ Q: A memory file of $m$ tokens sits in the prompt prefix of a session with $T$ t
 - $m+T$ token-turns, since each turn adds one token of overhead to the file; caching applies only to the tool definitions
 <!-- YW5zOjI= -->
 > A token in the prefix is paid on every turn because the model is stateless and the prefix is resent, hence $m\cdot T$ (3,000 tokens over 50 turns is 150,000 token-turns). Caching is a prefix match that lowers the price of an unchanged prefix; it does not remove the tokens, and an early change breaks reuse for all that follows.
-> Ref: rules/05_context-engineering.md, Key concepts (Standing cost × turns); Aula/class-05 deck, "How a session's context grows"
+> Ref: rules/05_context-engineering.md, Key concepts (Standing cost × turns); Aula/class-05 deck, "Definition 2: segment lifetimes" and "How a session's context grows"
 
 ## formal-setup
 
@@ -58,7 +58,7 @@ Q: A Claude Code Stop hook runs the tests and exits with code 2 when they fail, 
 - Its own runtime, exiting 2 after one minute whatever the result, so a slow suite can never block the session
 <!-- YW5zOjI= -->
 > The hook contract: JSON on stdin, exit 2 blocks (for Stop: blocks stopping) and stderr goes to the model. Without the `stop_hook_active` guard, a hook that keeps blocking forces an endless continue loop. Long output should be truncated, not used as a reason to pass; the decision must depend on the tests, not on wording or time.
-> Ref: rules/05_context-engineering.md, Code patterns (Stop hook); Aula/class-05 deck, "Hooks: deterministic guardrails"
+> Ref: rules/05_context-engineering.md, Code patterns (Stop hook); Aula/class-05 deck, "Hooks: deterministic guardrails" and "Two hook scripts: a memory file asks, a hook enforces"
 
 Q: Which condition should every line of a project memory file (CLAUDE.md or AGENTS.md) meet?
 - It is phrased as a strong rule in capitals (CRITICAL, MUST), so the agent cannot rationalize past it in a busy session
@@ -78,7 +78,7 @@ Q: "Always run the tests before finishing" is written in CLAUDE.md, yet the agen
 - Instructions are probabilistic and can be rationalized past; make the invariant a Stop hook that blocks while tests fail
 <!-- YW5zOjM= -->
 > "Hooks for invariants, prompts for judgment": a rule is a suggestion, a hook is code the harness runs on an event. Anything that must always hold (lint and test gates, forbidden paths, generated-file guards) belongs in a hook or CI; design taste stays a rule. Capitals make current models over-apply, not obey reliably.
-> Ref: rules/05_context-engineering.md, Key concepts (Hooks vs rules); Aula/class-05 deck, "Pitfalls"
+> Ref: rules/05_context-engineering.md, Key concepts (Hooks vs rules); Aula/class-05 deck, "Pitfalls (1/2)"
 
 Q: The main agent delegates a wide code search to a subagent. What does this buy, and what does it rely on?
 - The files never enter the main context, relying on a brief that states goal, scope and return format
@@ -87,7 +87,7 @@ Q: The main agent delegates a wide code search to a subagent. What does this buy
 - Lower latency and no risk of error, relying on the subagent being a stronger model than the main agent
 <!-- YW5zOjA= -->
 > Subagents are context isolation: their reading stays in their own window and only a short report returns. The brief is all they know, so it must state goal, scope and what to return. The costs are the reverse of the distractors: more total tokens, and a summary that can drop the detail you needed.
-> Ref: rules/05_context-engineering.md, Key concepts (Techniques: subagents); Aula/class-05 deck, "Subagents as context isolation"
+> Ref: rules/05_context-engineering.md, Key concepts (Techniques: subagents); Aula/class-05 deck, "Subagents as context isolation"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (agents)
 
 ## formal-results
 
@@ -107,7 +107,7 @@ Q: Which statement of how prompt caching matches requests is correct, and which 
 - It matches by meaning, so a reworded but equivalent prompt still hits, as long as the instructions say the same thing
 <!-- YW5zOjE= -->
 > The cache is keyed on an exact prefix. Hence the layout rule: frozen material (system prompt, tool list, memory files) first, volatile content (dates, session ids, the question) last. A date at the top or a tool list changed mid-conversation invalidates the cache for everything after it.
-> Ref: rules/05_context-engineering.md, Key concepts (Standing cost × turns) and Common pitfalls; Aula/class-05 deck, "How a session's context grows"
+> Ref: rules/05_context-engineering.md, Key concepts (Standing cost × turns) and Common pitfalls; Aula/class-05 deck, "Proposition 3: one volatile byte early in the prefix" and "The cache prefix, drawn"; Huyen, *AI Engineering* (2025), Ch. 9 Inference Optimization (prompt caching)
 
 ## empirics
 
@@ -118,7 +118,7 @@ Q: Lab 05 scores a repository's agent readiness before and after changes, and as
 - So the committed checklist earns a point of its own, since having a checklist in the repo is itself a sign of readiness
 <!-- YW5zOjA= -->
 > Writing the metric down before the intervention is a guard against choosing the measure after seeing the result. Lab 05 pairs the score with an outcome measure: the same small task run before and after, with steps, tokens and test result. Changing criteria between scorings or letting the agent target the checklist would defeat the comparison.
-> Ref: rules/05_context-engineering.md, Key concepts (Agent-ready repository); Aula/class-05 deck, "Scoring readiness: a checklist you can repeat" and "Lab brief"
+> Ref: rules/05_context-engineering.md, Key concepts (Agent-ready repository); Aula/class-05 deck, "Scoring readiness: a checklist you can repeat", "Designing a comparison, and probes" and "Lab brief"
 
 Q: You want to measure, and keep under control, the always-on context cost of a repository's agent setup. Which method fits the course?
 - Count the lines of CLAUDE.md and keep it under a limit (say 200 lines), since lines measure the file's cost well enough for any model
@@ -127,4 +127,4 @@ Q: You want to measure, and keep under control, the always-on context cost of a 
 - Time how long the first reply of each session takes, since latency rises in direct proportion to the size of the standing context
 <!-- YW5zOjI= -->
 > Cost is in tokens and the tokenizer is model-specific, so count with the provider's endpoint; this repo enforces its Tier-0 budget with `tools/token_report.py --budget`, and `/context` snapshots show how a session grows. Lines are not tokens; a model's statement about itself is not a measurement; latency mixes in output length and serving load.
-> Ref: rules/05_context-engineering.md, Key concepts (Live material: this repo's own setup); Aula/class-05 deck, "How a session's context grows"
+> Ref: rules/05_context-engineering.md, Key concepts (Live material: this repo's own setup); Aula/class-05 deck, "What to measure about a context strategy" and "This repository, measured"

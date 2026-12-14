@@ -1,0 +1,240 @@
+Class 12, Building LLM-Powered Applications, part 5 of 5: support parts: pitfalls, formula sheet, routines, readings, self-test, glossary. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface, and an SDK is a software development kit, here a provider's client library. RAG is retrieval-augmented generation. JSON is JavaScript Object Notation, the text format the model's structured answers come in. HTTP is the web's request protocol; HTTP 429 is the status code for "too many requests", a rate limit. DDIA is Kleppmann's book Designing Data-Intensive Applications. MLDP is Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn; "DP 16" means its Design Pattern 16. FSA is Fundamentals of Software Architecture, by Richards and Ford. OWASP is the Open Worldwide Application Security Project; "OWASP LLM10" is item 10 of its Top 10 for LLM applications. BM25 is the Best Matching 25 lexical scoring function. RRF is reciprocal rank fusion. CDC is change data capture. TTFT is time to first token. p50 and p95 are the median and the 95th percentile. CI is continuous integration. A PR is a pull request. MCP is the Model Context Protocol. USD is United States dollars. Lista L12 is the course's exercise list for this class; "question 8" means question 8 on that list. CS146S is the Stanford course this one is modelled on.
+
+Part twelve. More pitfalls, from the unit rules file, and where it differs from the deck.
+
+The unit rules file lists seven common pitfalls. Most repeat the deck's; they are said here once more in the error-and-correction form, because hearing them twice is the point of a support part.
+
+The error is parsing free-form text with regexes. The correction is structured output plus validation.
+
+The error is chunking code or docs by character count, splitting functions and tables in half. The correction is to chunk by structure, headings or functions, before fixed size, with modest overlap and the source path and position stored.
+
+The error is evaluating only final answers, so retrieval failures look like model failures. The correction is two-stage evaluation: recall at k of the gold passage, then faithfulness, correctness and citation validity.
+
+The error is mixing vectors from two embedding models in one index. The correction is to re-embed everything when the embedding model changes.
+
+The error is putting user-specific data in the cached prefix, or reordering the prefix and losing cache hits. The correction is a stable prefix of system prompt, tool definitions and long documents, with the variable part last.
+
+The error is no budget on tokens or tool loops, so one bad request runs up the cost. The correction is hard budgets, OWASP LLM10.
+
+The error is logging full prompts that contain personal data. The correction is to log identifiers, per rule 5 of the security rules file.
+
+Three places where the rules file and the deck differ; the deck is newer, and this narration follows it.
+
+First, on getting structured output, the rules file says to use the provider's structured output or a forced tool call where available. The deck adds that some current Claude models reject a forced tool call, and that structured outputs replace that older trick.
+
+Second, the rules file's code pattern for the validated answer uses a Pydantic model whose citations are a non-empty list of plain strings, validated in one step from the JSON text, with a subset check against the allowed sources. The deck's code one uses the lab's schema, where each citation is a path-and-heading pair, and adds the stop-reason check; and the deck's worked example four writes the validator with the standard library only.
+
+Third, the rules file has eight self-check questions; the deck has ten, adding one on why RRF needs no normalisation and one on what a 6 to 1 win on 30 questions means.
+
+The rules file also adds two framing points worth keeping. Reliability, scalability and maintainability, from DDIA chapter 1, apply unchanged, and the fallbacks it names are a cheaper model, a cached answer, or "I don't know". And failures found in production feed back into the unit 11 eval set.
+
+Part thirteen. The spoken key-rules and formula sheet.
+
+For each item, hear the name, pause and say it yourself, then hear the rule or formula.
+
+The cost of one call. Pause. Input tokens times the input price, plus output tokens times the output price, with cached input billed at the write or read multiplier.
+
+Cosine similarity. Pause. The cosine of u and v equals u dot v divided by the length of u times the length of v; it lies between minus one and one.
+
+Recall at k. Pause. One over the number of queries, times the number of queries whose gold chunk has rank at most k.
+
+The budget bound, proposition one. Pause. Total output is at most S times M; the input to call s is at most I zero plus, s minus one, times, M plus T. Total input over the loop grows quadratically in S.
+
+Unit vectors, proposition two. Pause. The squared distance between q hat and d hat equals two minus two times their cosine, so cosine, dot product and distance give the same ranking.
+
+Mixing models, proposition three. Pause. An orthogonal map applied to both sides preserves every cosine; applied to the chunks only, it can change the ranking.
+
+BM25. Pause. The sum over query terms of idf of t, times f sub t c times, k one plus one, divided by, f sub t c plus k one times, one minus b plus b times the chunk length over the mean length.
+
+Inverse document frequency. Pause. idf of t equals the natural log of, N minus n sub t plus 0.5, over n sub t plus 0.5, plus one.
+
+Reciprocal rank fusion. Pause. RRF of d equals the sum over rankers of one over, k plus the rank of d; k equals 60 by default.
+
+The RRF ordering fact, proposition four. Pause. Ranks are invariant to strictly increasing rescaling, so RRF needs no normalisation. A single-ranker find scores at most one over k plus one; a double find within rank L scores at least two over k plus L, which is larger whenever L is less than k plus 2.
+
+The rank weight ratio. Pause. Rank 1 over rank 5 weighs 65 over 61, or 1.07, at k equal to 60, and 6 over 2, or 3, at k equal to 1.
+
+Accuracy decomposition, proposition five. Pause. P of A equals P of R times P of A given R, plus one minus P of R, times P of A given not R. If answers need the gold chunk, P of A is at most recall at k. With 0.8, 0.9 and 0.1 it is 0.74; a perfect generator reaches 0.82.
+
+The caching break-even, proposition six. Pause. Caching pays when the hit share h is at least w minus one, over w minus r. With 1.25 and 0.1 that is 0.2174, independent of P, V and p.
+
+Caching costs per request. Pause. Uncached: P plus V, times p. Cache write: w P plus V, times p. Cache read: r P plus V, times p.
+
+Independent retries. Pause. Three independent failures at 0.05 each happen with probability 0.05 cubed, 1.25 times 10 to the minus 4; correlated faults make it worse.
+
+The Wilson interval. Pause. Centre: p hat plus z squared over 2 n, over one plus z squared over n. Half-width: z over one plus z squared over n, times the square root of p hat times one minus p hat over n, plus z squared over 4 n squared.
+
+The exact sign test. Pause. With b and c discordant pairs, under no difference each pair is a fair coin; for 6 and 1, the two-sided p-value is 2 times, 7 choose 0 plus 7 choose 1, over 2 to the 7th, which is 0.125.
+
+The compatibility rules. Pause. Backward: new code reads old data. Forward: old code reads new data. Add optional fields; never rename or repurpose; remove last.
+
+The shape rule. Pause. Single call, then workflow, then agent; move right only when an eval shows the simpler shape fails; code owns control flow whenever it can.
+
+The output rule. Pause. Constrain at generation, validate syntax, shape and semantics at receipt, retry once with the error, then fail closed and log.
+
+Part fourteen. Implementation routines, as order of operations.
+
+Routine one, the validator. Decode the JSON; require an object; require the three fields; check the answer string is non-empty; check citations is a non-empty list of strings; check confidence is a number, not a boolean, between zero and one; check every citation is in the retrieved set; return the typed answer. The trap: Python's boolean passes as an int unless rejected first.
+
+Routine two, the call wrapper. Set a client timeout and count the SDK's built-in retries; call with structured output and a cached system block; check the stop reason before reading content; run the semantic check; on rejection, retry once with the error; then fail closed and log. The trap: a second retry loop stacked on the SDK's without jitter.
+
+Routine three, the tool loop. Loop up to the step budget; call the model; append its content; stop if it did not ask for a tool; otherwise run each handler, which authorizes, catching exceptions into error results; truncate each output; append all results as one message; raise when the budget is exhausted. The trap: authorization written in the prompt instead of the handler.
+
+Routine four, the chunker. Walk the document line by line; on a heading, flush the buffer as one or more size-capped, overlapping chunks tagged with path and heading; start a new buffer; flush at the end. The trap: a hash-mark comment inside a fenced code block read as a heading.
+
+Routine five, BM25. Tokenize into lowercase word runs; per chunk, count terms and length; compute the mean length and document frequencies; score each chunk by summing idf times the saturated, length-normalised term count. The trap: no stemming, so "refreshing" never matches "refresh".
+
+Routine six, hybrid retrieval. Run BM25 and dense retrieval for the top 50 each; fuse with RRF at k equal to 60; keep the top 20; rerank to the top 5; render them into the prompt after the cache breakpoint. The trap: passing the fused top 3 straight to the model, which drops single-ranker finds like d7.
+
+Routine seven, the two-stage eval. For each question, record whether the gold chunk was in the top k and whether the answer was correct; compute recall at k and accuracy per configuration on the same questions; classify each wrong answer as a retrieval or generation failure; report intervals and the paired test. The trap: judging only final answers.
+
+Routine eight, proving the cache. Put the stable prefix first with the cache marker; send the same request twice; read the cache creation and cache read counters; assert the second shows reads above zero; if not, diff the two rendered prompts. The trap: a timestamp or an unordered tool list in the prefix.
+
+Routine nine, keyed batches. Give each request a custom id; submit the batch; poll until it has ended; join succeeded results by custom id; report the missing ids. The trap: joining by position.
+
+Routine ten, the request log. Write one JSON line per request with the request id, the four versions, the retrieved chunk ids and ranks, the token split by cache status, the latencies, the validation result, the error and the refusal flag, using identifiers instead of personal data; then replay a logged request to test the log. The trap: a log that is never replayed.
+
+Routine eleven, the stateless endpoint. Validate the input length at the boundary; link a cancellation token to the request and cancel after the latency budget; call the service; return the answer with its versions; keep no session state in the instance. The trap: conversation history held in instance memory.
+
+Routine twelve, changing the embedding model. Re-embed the whole corpus and the queries with the new model; build the new index side by side; store the model id with every vector; evaluate recall at k on both; switch atomically; keep the old index for rollback. The trap: re-embedding only the chunks.
+
+Routine thirteen, keeping the index fresh. Read the source's change log in order; for each insert or update, re-chunk and re-embed the document; for each delete, remove its chunks; bump the index version. The trap: propagating inserts but not deletions.
+
+Part fifteen. The reading route and exercises.
+
+The reading route, by layer, with the addresses as the deck and the rules file give them.
+
+Reliability, faults and failures: Kleppmann, Designing Data-Intensive Applications, chapter 1, page 6 for the definition of reliability and page 8 for systematic faults.
+
+Indexes and the postings list: DDIA chapter 3, Storage and Retrieval, page 79.
+
+Compatibility and evolution: DDIA chapter 4, Encoding and Evolution, page 112 for backward and forward compatibility, and page 121 on Protocol Buffers and Thrift.
+
+Change data capture: DDIA chapter 11, Stream Processing, page 454.
+
+Embeddings: Lakshmanan, Robinson and Munn, Machine Learning Design Patterns, chapter 2, Design Pattern 2, Embeddings. Serving: chapter 5, Design Pattern 16, Stateless Serving Function, and Design Pattern 20, Keyed Predictions. Reproducibility: chapter 6, for example Design Pattern 27, Model Versioning.
+
+Architecture characteristics: Richards and Ford, Fundamentals of Software Architecture, chapter 4, pages 56 to 57; chapter 5, pages 65 to 66, Table 5-1 on page 67, and pages 70 to 71.
+
+Enterprise knowledge agents: Biswas and Talukdar, Building Agentic AI Systems, chapter 10, Common Use Cases and Applications, the use case on pages 226 to 228.
+
+The rules file adds further references, by chapter only. Berryman and Ziegler, Prompt Engineering for LLMs, 2024: chapter 4, Designing LLM Applications; chapter 5, Prompt Content, on retrieval-augmented generation; chapter 7, Taming the Model, on logprobs, LLMs for classification, and choosing the model. Jurafsky and Martin, Speech and Language Processing, the third-edition draft of 12 January 2025: chapter 6, Vector Semantics and Embeddings, for the cosine; chapter 14, Question Answering, Information Retrieval, and RAG, sections 14.1 on information retrieval, 14.2 on dense vectors, 14.3 on answering questions with RAG, and 14.4 on evaluating question answering. Huyen, AI Engineering, 2025: chapter 2, on structured outputs; chapter 4, on model selection and build versus buy; chapter 6, RAG and Agents; chapter 7, Finetuning, on when to finetune and finetuning versus RAG; and chapter 10, on AI engineering architecture, guardrails, model routers and gateways, and caches.
+
+Web readings: Lewis and colleagues on RAG; the Claude tool use docs and the Claude Agent SDK overview; OpenAI's practical guide to building agents; the Berkeley LLM Agents Fall 2024 lectures on LlamaIndex, DSPy and grounding; Anthropic's Building effective agents and Contextual Retrieval.
+
+The exercises, by address only. Lista L12, questions 1 and 2: architecture characteristics of an LLM feature. Question 3: choosing the top few characteristics. Question 4: time to market. Question 5: scalability against elasticity. Question 6: the enterprise knowledge agents of Biswas and Talukdar. Question 7: choosing the shape. Question 8: hybrid search with RRF. Question 9: cosine similarity and a model change. Question 10: validating structured output. Question 11: prompt caching cost.
+
+From the books: Fundamentals of Software Architecture, Appendix "Self-Assessment Questions", chapter 4 question 1, and chapter 5 questions 3 and 4, all on printed page 374, with no answers in the book. Building Agentic AI Systems, chapter 10, Question 4, printed page 236, with its answer on printed page 237.
+
+Part sixteen. Self-test.
+
+Ten questions, the deck's self-check list, which includes the rules file's eight. After each, pause and answer aloud, then hear the answer.
+
+Question one. When is a fixed workflow better than an agent for an application feature? Pause here and answer before you go on. When the steps are known in advance, so your code can decide the next step. A workflow is cheaper, predictable, and evaluated step by step; move to an agent only when an eval shows the fixed path fails.
+
+Question two. Why validate structured output even when the provider guarantees the schema? Pause here and answer before you go on. Constrained decoding guarantees shape at best, never meaning. A fabricated or injected citation is schema-valid, as R5 showed, and model output is untrusted input, OWASP LLM05.
+
+Question three. Give two query types where lexical retrieval beats dense retrieval, and why. Pause here and answer before you go on. Queries hinging on exact identifiers, such as error codes like ERR 4012, and API or function names. Embeddings encode meaning and blur rare tokens, while BM25 matches exact tokens and weights rare ones heavily through idf.
+
+Question four. What must you do to an index when you change embedding model, and why? Pause here and answer before you go on. Re-embed the whole corpus and the queries with the new model, build the new index side by side, evaluate it, and switch atomically. Vectors from two models live in unrelated coordinates; even an orthogonal map applied to one side only can move the best chunk from first to last.
+
+Question five. How do you tell whether a wrong RAG answer is a retrieval or a generation failure? Pause here and answer before you go on. Check whether the gold chunk was in the retrieved top k. If not, it is a retrieval failure; if it was, it is a generation failure. This needs the retrieved chunk ids in the log and gold sources in the eval set.
+
+Question six. Which parts of a request should form the cached prefix, and what breaks the cache? Pause here and answer before you go on. The tools, the system prompt and the long reference documents, in a fixed order, with the retrieved chunks and the question after the breakpoint. Any byte change before the breakpoint breaks it: a timestamp, a tool list from an unordered set, a reordered document list, or the user's name placed first. Prefixes below the model's minimum are not cached at all.
+
+Question seven. What does DDIA chapter 4 teach about changing an output schema that clients already parse? Pause here and answer before you go on. Old and new readers and writers coexist, so keep both backward and forward compatibility. Add optional fields; never rename or repurpose a field in one step. Add the new field alongside, migrate the readers, remove the old one last, and log the schema version with every response.
+
+Question eight. What do you log per request so a bad answer from last week can be reproduced? Pause here and answer before you go on. The request id; the prompt, schema and index versions; the model id; the retrieved chunk ids and scores; the input tokens by cache status and the output tokens; latency; cost; the validation result; and feedback, using identifiers rather than personal data.
+
+Question nine. Why does RRF need no score normalisation, and what does it lose? Pause here and answer before you go on. It reads only ranks, and ranks do not change under any strictly increasing rescaling of a ranker's scores, so unbounded BM25 scores and bounded cosines can be fused directly. It loses the margins: how much better one chunk was than the next.
+
+Question ten. Your hybrid configuration beats dense by 6 questions to 1 on 30. What can you conclude? Pause here and answer before you go on. Not much. Only the 7 discordant pairs carry information, and the exact sign test gives a two-sided p-value of 0.125. Report the counts and the test, treat it as a direction to investigate, and rerun to see the noise.
+
+Part seventeen. Glossary.
+
+Agent: a loop in which the model chooses the next tool call until it stops or a budget runs out.
+
+Architecture characteristic: a nondomain design consideration that influences structure and is critical to success.
+
+Backward compatibility: newer code can read data written by older code.
+
+Batching: sending many offline requests together to trade latency for cost, with results returned in any order.
+
+BM25: a lexical scoring function that sums, over query terms, the term's idf times a saturated, length-normalised count.
+
+Change data capture: observing every change written to a database and extracting it so derived systems, such as a search index, can be updated.
+
+Chunk: a contiguous span of one document, with an id, its text and metadata for citation.
+
+Compound AI system: an application built as a program of modules, such as retrieve, generate and check.
+
+Cosine similarity: the dot product of two vectors divided by the product of their lengths.
+
+Dense index: an index storing one embedding per chunk and returning nearest neighbours.
+
+DSPy: a framework that optimises the prompts of a program's modules against a metric.
+
+Elasticity: the ability to handle bursts of requests.
+
+Embedding: a learned vector representation in which related meanings lie close together.
+
+Fail closed: on a validation error, return a safe refusal instead of the unvalidated output.
+
+Fault: one component deviating from its specification.
+
+Failure: the system as a whole no longer providing the required service.
+
+Faithfulness: every claim in the answer is supported by the retrieved text.
+
+Forward compatibility: older code can read data written by newer code.
+
+Hybrid search: running lexical and dense retrieval together and fusing their rankings.
+
+Idempotent request: one that can be repeated without changing the result beyond the first time.
+
+Inverted index: a map from each term to the postings list of documents containing it.
+
+Keyed predictions: the client supplies a key with each input so asynchronous outputs can be joined back.
+
+Output contract: a JSON Schema plus a validator that checks shape and context-dependent semantics.
+
+Prompt cache: stored model state for a marked prompt prefix, reused when a later request starts with identical tokens.
+
+Prompt version: the identifier of the template that rendered the prompt.
+
+RAG: retrieval-augmented generation, conditioning generation on passages retrieved for the query.
+
+Recall at k: the share of queries whose gold chunk appears in the top k.
+
+Reciprocal rank fusion: summing one over, k plus rank, across rankers to fuse rankings.
+
+Reranker: a cross-encoder or LLM that reads query and chunk together to reorder a short candidate list.
+
+Scalability: the ability to handle many concurrent users without serious degradation.
+
+Stateless serving function: a function whose outputs depend only on its inputs, deployed behind an endpoint so it scales horizontally.
+
+Step budget: the hard cap on model calls in a tool loop.
+
+Stop reason: the field saying why the model stopped, such as end turn, tool use, max tokens or refusal.
+
+Structured output: a provider mode that constrains generation to a given JSON Schema.
+
+Time to first token: the delay before the first piece of a streamed answer arrives.
+
+Workflow: a program whose code fixes the sequence of model calls and checks.
+
+Part eighteen. The whole topic in five lines.
+
+One. An LLM call is a slow, costly, non-deterministic remote dependency whose output can be wrong and whose inputs can be hostile: give it timeouts, budgets, counted retries and honest fallbacks.
+
+Two. Use the simplest shape that passes your evals; code owns the control flow whenever it can, and authorization always lives in code.
+
+Three. Constrain output with a schema, then validate shape and meaning at receipt; retry once, fail closed, and turn every rejection into an eval case.
+
+Four. RAG is retrieval engineering: structure-aware chunks, hybrid search fused with RRF, reranking and citations; recall at k caps answer quality, so evaluate retrieval first.
+
+Five. Cache the stable prefix and prove it from the usage counters, and treat prompts, schemas and indexes as versioned data formats whose versions are logged with every answer.
+

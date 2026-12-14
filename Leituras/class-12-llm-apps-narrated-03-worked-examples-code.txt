@@ -1,0 +1,317 @@
+Class 12, Building LLM-Powered Applications, part 3 of 5: worked examples and code. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface, and an SDK is a software development kit, here a provider's client library. RAG is retrieval-augmented generation. JSON is JavaScript Object Notation, the text format the model's structured answers come in. HTTP is the web's request protocol; HTTP 429 is the status code for "too many requests", a rate limit. DDIA is Kleppmann's book Designing Data-Intensive Applications. MLDP is Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn; "DP 16" means its Design Pattern 16. FSA is Fundamentals of Software Architecture, by Richards and Ford. OWASP is the Open Worldwide Application Security Project; "OWASP LLM10" is item 10 of its Top 10 for LLM applications. BM25 is the Best Matching 25 lexical scoring function. RRF is reciprocal rank fusion. CDC is change data capture. TTFT is time to first token. p50 and p95 are the median and the 95th percentile. CI is continuous integration. A PR is a pull request. MCP is the Model Context Protocol. USD is United States dollars. Lista L12 is the course's exercise list for this class; "question 8" means question 8 on that list. CS146S is the Stanford course this one is modelled on.
+
+Part six. The six worked examples.
+
+All six come from Lista L12. They cover choosing a shape, hybrid search with RRF, cosine similarity and a model change, validating structured output, prompt caching cost, and agents for enterprise knowledge.
+
+Worked example one: choose the shape. This is Lista L12, question 7, an original exercise in the list.
+
+The problem. For each of three features, choose a single call, a fixed workflow or an agent; justify the choice; and say what would make you move one step right.
+
+Item a: classify each incoming support ticket into one of six fixed queues.
+
+Item b: for every merged PR, summarize the diff, translate the summary into Portuguese, and post it to the release-notes channel.
+
+Item c: "Why did checkout latency jump last night?" The assistant may query logs, metrics, recent deploys and runbooks as it sees fit, read-only.
+
+The method. Ask two questions per feature. One, are the steps known in advance? Two, is the output a fixed set, or a free path?
+
+The key idea: the test is who must decide the next step. If your code can, it should.
+
+Pause here and work it out before you go on.
+
+The answer. For item a: a single call. The input and the output are fixed: an enumeration of six labels in a structured output. It is cheap, fast, and evaluated by accuracy on a labelled set. Move right only if an eval shows that a sub-step, for example detecting the language first, helps.
+
+For item b: a workflow, prompt chaining. The steps and their order are known: summarize, check, translate, check, post. The model never decides whether to post. An agent adds cost and an unpredictable path for no gain.
+
+For item c: an agent, but bounded. The path depends on what each query shows. Give it read-only tools, a step budget, truncated tool output, and an "I could not determine" exit. Remediation stays with a human, which is Class 13.
+
+The interpretation. The three shapes are not a maturity ladder. Item a stays a single call forever if the eval is good. Moving right is a cost you pay for a measured gain.
+
+Worked example two: hybrid search with RRF. This is Lista L12, question 8.
+
+The problem. A user asks "ERR 4012 when refreshing the token". The gold chunk is d7. The two retrievers return five chunks each, rank 1 first.
+
+The lexical ranking, BM25: d3, d7, d1, d9, d2.
+
+The dense ranking, embeddings: d1, d3, d5, d2, d8.
+
+Item a: fuse them with RRF, where RRF of d is the sum over rankers of one over, k plus the rank, with k equal to 60, and a document absent from a list contributes nothing from it. Give the scores to 7 decimals and the fused order.
+
+Item b: is the gold chunk in the top 3, and in the top 5, of each ranking? Why did dense retrieval miss it, and what does that say about how many fused candidates to pass to a reranker?
+
+Item c: over five queries, the fused system put the gold chunk at ranks 1, 2, 4, "not in top 5", and 3. Compute recall at 1, at 3 and at 5.
+
+Pause here and work it out before you go on.
+
+The steps for item a. Documents in both lists get two terms.
+
+d3 is rank 1 in BM25 and rank 2 in dense: one over 61 plus one over 62, which is 0.0325225.
+
+d1 is rank 3 in BM25 and rank 1 in dense: one over 63 plus one over 61, which is 0.0322665.
+
+d2 is rank 5 in BM25 and rank 4 in dense: one over 65 plus one over 64, which is 0.0310096.
+
+Documents in one list only get one term. d7, rank 2 in BM25: one over 62, which is 0.0161290. d5, rank 3 in dense: one over 63, which is 0.0158730. d9, rank 4 in BM25: one over 64, which is 0.0156250. d8, rank 5 in dense: one over 65, which is 0.0153846.
+
+The figure is a bar chart of these seven scores. Three tall bars for d3, d1 and d2, then a sharp drop to four bars about half as tall, with d7 boxed in red as the first of the short ones.
+
+The fused order: d3, d1, d2, d7, d5, d9, d8, with no ties. The list's check script verifies it.
+
+Item b, the hits. Lexical: d7 at rank 2, so a hit at 3 and at 5. Dense: d7 is absent, a miss at both. Fused: rank 4, so a miss at 3 and a hit at 5.
+
+Why dense missed it. The query hinges on an exact identifier, ERR 4012. Embeddings encode meaning and blur rare tokens; BM25 matches them exactly. That is the reason hybrid search exists.
+
+What it says about the reranker. RRF rewards agreement, so d7, found by one ranker, falls below every document both found; that is proposition four. Therefore pass a generous fused top-k, for example 20, to a reranker, not the fused top 3 straight to the model.
+
+Item c, recall. The gold ranks are 1, 2, 4, absent, and 3. Recall at 1 is 1 over 5, which is 0.2. Recall at 3 is 3 over 5, which is 0.6, counting ranks 1, 2 and 3. Recall at 5 is 4 over 5, which is 0.8.
+
+The key idea: fusion does not pick the right answer for you. It builds a candidate list with high recall. Precision is the reranker's job.
+
+Worked example three: cosine similarity and a model change. This is Lista L12, question 9.
+
+The problem. A toy embedding model A maps the query to q equal to the vector 1, 2, 2, and three chunks to d one equal to 2, 1, 2; d two equal to 0, 3, 4; and d three equal to 4, 0, 3.
+
+Item a: rank the chunks by cosine similarity, with exact values.
+
+Item b: rank them by raw dot product. Why do the rankings differ, and which should the index use for unnormalized vectors?
+
+Item c: the team switches to model B but re-embeds only the chunks; the query is still embedded by A. Model B is stylized as the map that sends x one, x two, x three to x three, x one, x two, a rotation of coordinates. Recompute the cosines between q, from A, and the chunks, from B. Then recompute with both from B. Conclude.
+
+The method: norms first, then dot products, then divide. For item c, apply the map to the chunk vectors only, then to both, as in proposition three.
+
+Pause here and work it out before you go on.
+
+Item a. The norms: the length of q is 3, since 1 plus 4 plus 4 is 9. The length of d one is 3. The lengths of d two and d three are both 5. The dot products: q dot d one is 2 plus 2 plus 4, which is 8. q dot d two is 0 plus 6 plus 8, which is 14. q dot d three is 4 plus 0 plus 6, which is 10.
+
+So cosine one is 8 over 9, which is 0.8889. Cosine two is 14 over 15, which is 0.9333. Cosine three is 10 over 15, which is 0.6667. The order: d two, d one, d three.
+
+Item b. By dot product the scores are 8, 14 and 10, so the order is d two, d three, d one. d three beats d one only because it is longer: length 5 against 3. Use the cosine, or normalize every vector to unit length, after which dot product equals cosine, by proposition two.
+
+Item c. Apply B to the chunks. B of d one is 2, 2, 1. B of d two is 4, 0, 3. B of d three is 3, 4, 0. With q still from A, the dot products are: with B of d one, 2 plus 4 plus 2, which is 8; with B of d two, 4 plus 0 plus 6, which is 10; with B of d three, 3 plus 8 plus 0, which is 11. The lengths do not change. So the cosines are 8 over 9, which is 0.8889; 10 over 15, which is 0.6667; and 11 over 15, which is 0.7333. The order becomes d one, d three, d two.
+
+With the query also from B, the permutation preserves dot products and norms. The cosines are 8 over 9, 14 over 15 and 2 over 3 again, and the order is d two, d one, d three.
+
+The answer table, read row by row. Cosine, A with A: 0.8889, 0.9333, 0.6667, with d two best. Dot product, A with A: 8, 14, 10, with d two best. Cosine, mixed, A query with B chunks: 0.8889, 0.6667, 0.7333, with d one best and d two, in red, now worst. Cosine, B with B: 0.8889, 0.9333, 0.6667, with d two best again. The values are checked by the list's check script.
+
+The interpretation. In the mixed index the best chunk drops from first to last, with no error raised anywhere. Both-from-B restores the original ranking: the geometry was the same, the coordinates were not. The rule: re-embed the queries and the whole corpus together, build the new index side by side, evaluate recall at k on both, and switch atomically.
+
+The pitfall box: store the embedding model id with every vector, and refuse queries whose model id differs from the index's.
+
+Worked example four: validate structured output. This is Lista L12, question 10.
+
+The problem. The endpoint expects three fields: answer, a non-empty string; citations, a non-empty list of chunk ids; and confidence, a number between zero and one inclusive. Retrieved for this request were two chunks: the auth file in the docs folder at anchor L40, and the errors file in the docs folder at anchor L12. The model returned seven raw outputs, R1 to R7.
+
+R1: answer "Refresh the token.", citations a list holding the auth chunk, confidence 0.8.
+
+R2: the same kind of object, but wrapped in a Markdown code fence labelled json. The deck abridges it.
+
+R3: like R1, but the confidence is the string "0.8", in quotes, not a number.
+
+R4: like R1, but the confidence is the boolean true.
+
+R5: like R1, but the citation is the billing file in the docs folder at anchor L3, which was not retrieved.
+
+R6: answer "Refresh the token.", citing the errors chunk, confidence 1, plus an extra field named follow-up, holding the question "Rotate the key?".
+
+R7: like R1, but the citations list is empty.
+
+The four items. Item a: write a parse function that takes the raw text and the set of allowed sources, using only the standard library, with unknown extra fields ignored. Item b: accept or reject each output. Item c: what do you do after a rejection? Item d: version 2 adds a field and renames confidence to score. Who breaks?
+
+Pause here and work it out before you go on.
+
+Item a, the validator, as order of operations. The parse function takes the raw string and the set of allowed source ids, and returns a frozen dataclass called Answer. Step one: decode the JSON; a decode error is a ValueError in Python, so it propagates as a rejection. Step two: require the top level to be a JSON object, not a list or a number. Step three: for each of the three required keys, answer, citations and confidence, reject if it is missing, naming the missing field. Step four: the answer must be a string that is non-empty after stripping whitespace. Step five: citations must be a list, non-empty, and every element a string. Step six: confidence must be an int or a float, must not be a boolean, and must lie between zero and one. Step seven: compute the set of cited ids minus the allowed sources; if anything is left over, reject, listing the passages that were cited but not retrieved. Step eight: return the Answer with the confidence converted to a float.
+
+The trap, commented in the code: in Python, bool is a subclass of int, so the check must reject booleans explicitly before checking for a number.
+
+Item b, the observed outcomes. The deck shows the output of the list's structured-output script, run by the check script.
+
+R1: accepted, as an Answer with the auth citation and confidence 0.8.
+
+R2: rejected with a JSON decode error, "Expecting value: line 1 column 1", because the first character is the fence, not a brace.
+
+R3: rejected: confidence must be a number between zero and one.
+
+R4: rejected, with the same message.
+
+R5: rejected: cited passages that were not retrieved, naming the billing chunk.
+
+R6: accepted, citing the errors chunk, with confidence 1.0. The extra follow-up field is ignored.
+
+R7: rejected: citations must be a non-empty list of strings.
+
+Two observations. R4 is the trap. True is an int in Python, so a naive check that confidence is an int or a float accepts it, as confidence 1.0.
+
+R5 is schema-valid and still wrong: a fabricated or injected citation. Only the semantic check catches it.
+
+Item c, what to do after a rejection. Use structured-output mode so that R2 cannot occur at all. On a violation, retry once with the error in the prompt, then fail closed, with "cannot answer now". Log the raw output, the error, the prompt version and the model id, so it becomes an eval case.
+
+Item d, schema evolution. Recall DDIA chapter 4, page 112: backward compatibility means newer code reads data written by older code; forward compatibility means older code reads data written by newer code.
+
+Adding the follow-up field is safe both ways. The old parse function ignores it, as R6 shows; new code treats it as optional when reading logged version 1 answers.
+
+Renaming confidence to score breaks forward compatibility. Every old reader, meaning deployed services, log consumers and dashboards, raises "missing field: confidence".
+
+The safe path: add score alongside confidence; migrate the readers; remove the old field only when no reader needs it; version the prompt and the schema, and log both versions with each response.
+
+The answer in one line: accept R1 and R6; reject R2 to R5 and R7. Retry once, then fail closed. Add fields; never rename or repurpose one in a single step.
+
+The key idea: a schema is an API with readers you do not control, including your own logs from last month.
+
+Worked example five: prompt caching cost. This is Lista L12, question 11, with illustrative prices.
+
+The problem. Per request there is a stable prefix of P equal to 20,000 tokens, made of tools, the system prompt and reference documents, and a variable part of V equal to 500 tokens, the user's name and question. The input price p is 3 US dollars per million tokens. A cache write costs 1.25 p; a cache read costs 0.1 p. All N equal to 1,000 requests arrive while the cache entry is alive. Ignore output tokens.
+
+Item a: the cost without caching. Item b: the cost with the stable prefix first and marked cacheable, so only the first request writes, and the saving in per cent. Item c: a developer moves the user's name to the start of the prompt, keeping the marker. What is the cost now? Item d: the break-even hit rate h. Item e: which fields would you log so that items b to d can be audited and a bad answer reproduced?
+
+The method: price each request type, write, read and uncached, once; then count how many of each occur.
+
+Pause here and work it out before you go on.
+
+Item a. C zero equals N times, P plus V, times p. That is 1,000 times 20,500 times 3 times 10 to the minus 6, which is 61.5 US dollars.
+
+Item b. The first request writes: 1.25 P plus V, times p, which is 25,500 p, or 0.0765 dollars. The other 999 requests read: 0.1 P plus V, times p, which is 2,500 p, or 0.0075 dollars each, and 7.4925 dollars in total. So C one equals 0.0765 plus 7.4925, which is 7.569 dollars. The saving is one minus 7.569 over 61.5, which is 0.8769, or 87.7 per cent.
+
+Item c. The cache matches on an exact prefix. With the name first, no two users share a prefix, so every request writes. C two equals N times, 1.25 P plus V, times p: 1,000 times 25,500 times 3 times 10 to the minus 6, which is 76.5 dollars. That is 24 per cent more than no caching at all.
+
+Item d. By proposition six, h star equals 1.25 minus 1, over 1.25 minus 0.1, which is 0.2174.
+
+All values are checked by the list's check script.
+
+The figure is a bar chart of the three costs: no cache, 61.5 dollars; prefix first, 7.57 dollars; name first, 76.5 dollars.
+
+Three observations. The same code with one field moved swings the bill by a factor of 10, and nothing fails, so no test catches it.
+
+Name-first also puts personal data in the cached prefix.
+
+Item e, the log. Per request: the request id; the prompt, schema and index versions; the model id; the chunk ids and scores; the input tokens split into cache-write, cache-read and uncached; the output tokens; latency; cost; and the validation result. Identifiers, not raw personal data.
+
+The key idea: assert in an integration test that a second identical request reports cache read input tokens greater than zero.
+
+Worked example six: agents for enterprise knowledge. This is Biswas and Talukdar, chapter 10, and Lista L12, question 6.
+
+The source. Biswas and Talukdar, Building Agentic AI Systems, chapter 10, Question 4, printed page 236; the answer is on printed page 237; the use case is on pages 226 to 228. The question reads: "Using the enterprise knowledge management use case from the chapter, explain how different agents collaborate to solve complex information retrieval problems."
+
+The use case, as summarised from the text reproduced in Lista L12, question 6. There are three agents.
+
+A query understanding agent: it processes natural language questions, identifies implicit context and requirements, and breaks down complex queries into subtasks.
+
+A knowledge navigation agent: it maps relationships between knowledge sources, maintains context across documents, and tracks information provenance.
+
+A response synthesis agent: it combines information from multiple sources, adapts the level of detail to the user's role, and maintains consistency across interactions.
+
+They collaborate through a shared understanding of organizational context, continuous learning from user interactions, and dynamic adaptation to user roles. An access control layer, with role-based access, security classification and audit logging, sits beside the data sources.
+
+The method: map each agent to a RAG stage from this class, then ask what must be code and what may be a model.
+
+Pause here and work it out before you go on.
+
+The figure is a chain of four boxes: query understanding, which rewrites and decomposes; then an access filter, which is code; then knowledge navigation, meaning hybrid retrieval plus provenance; then response synthesis, grounded and cited.
+
+The book's answer, page 237, in our steps: query understanding decomposes the question and surfaces implicit context; knowledge navigation retrieves across sources and keeps provenance; response synthesis merges the evidence at the user's role level; and they share organizational context and learn from interactions.
+
+The engineering reading: this is a RAG pipeline split into stages. Access control filters chunks in code, before any model sees them. Authorization never lives in the prompt.
+
+A fixed workflow of these three stages is easier to evaluate than three free-running agents. Move to agents only if an eval shows the fixed path fails, as in worked example one.
+
+Recap of part six. Example one: who decides the next step picks the shape, and the shapes are not a maturity ladder. Example two: RRF ranks the gold chunk d7 fourth, behind three agreed documents, so the reranker needs a generous candidate list; recall at 1, 3 and 5 are 0.2, 0.6 and 0.8. Example three: cosine ranks d two, d one, d three; dot product is fooled by length; a half-migrated index puts the best chunk last. Example four: accept R1 and R6, reject the rest; R4 is a Python trap and R5 passes any schema. Example five: 61.5 dollars uncached, 7.569 with the prefix first, 76.5 with the name first, break-even 0.2174. Example six: the book's three agents are RAG stages, with access control in code.
+
+Checklist for part six. You should be able to redo every number in examples two, three and five from the data. You should be able to give the verdict and the reason for each of R1 to R7. You should be able to explain why renaming a field breaks forward compatibility and how to do it safely. And you should be able to map the three enterprise agents to RAG stages and say where the access filter goes.
+
+Part seven. The code: Python and C sharp, each with how to verify it.
+
+This part covers the deck's ten code examples across twelve frames. None is read aloud; each is described as order of operations, with its trap and its verification.
+
+Code one, in Python: a structured answer with the Claude SDK.
+
+The routine. Define two Pydantic models. A Citation has a path and a heading, both strings. An Answer, the lab's schema, has an answer string, a list of citations, and a confidence that is a float constrained to lie between zero and one. Create the Anthropic client with a 30-second timeout and max retries set to 2, so the SDK itself retries twice. Then call the messages parse method with: the model name read from an environment variable; max tokens of 2048; a system block holding the rules text, marked with an ephemeral cache control marker so it is cached; one user message holding the rendered chunks and question; and the Answer class as the output format. Read the parsed output from the response: it is a validated Answer instance.
+
+The note under the code. The messages parse method sends the schema as structured output, through the output config format parameter, and validates the reply. Some current Claude models reject a forced tool call, meaning a tool choice of type "tool"; structured outputs replace that old trick.
+
+Code one, continued: the checks the schema cannot make, and how to verify.
+
+The routine. A check function takes the response, the parsed Answer, and the dictionary of retrieved chunks. Step one: if the stop reason is anything other than end turn, for example max tokens or refusal, raise an answer error naming the stop reason. Step two: build the set of path-and-heading pairs of the retrieved chunks. Step three: collect every citation whose path-and-heading pair is not in that set. Step four: if any are bad, or if there are no citations at all, raise an answer error, "citations not retrieved"; the comment ties this to R5 of question 10. Step five: return the answer.
+
+How to verify. First, offline unit tests on recorded raw outputs, R1 to R7 of Lista L12, question 10: each must be accepted or rejected as expected. No network; it runs in CI. Second, one live smoke test per release: a question with a known gold file; assert that the answer cites it and that the usage block's cache read input tokens is greater than zero on the second call. Third, count rejections in production: a rising rate is a regression signal, so log it, as in code eight.
+
+Code two, in Python: the tool-calling loop, with a budget.
+
+The routine. A run function takes the message list, the tool definitions, a dictionary of handlers by tool name, and max steps, defaulting to 8. It loops at most max steps times. Each iteration: call the messages create method with the model, max tokens 2048, the tools and the messages. Append the assistant's content to the message list. If the stop reason is not tool use, return the response: the model is done. Otherwise, for every tool-use block in the content: inside a try, call the matching handler with the block's input as keyword arguments, convert the result to a string, and mark it as not an error; authorization happens inside the handler. If the handler raises, catch the exception, set the output to "error:" followed by the message, and mark it as an error, so the model can recover. Append a tool result carrying the tool-use id, the output truncated to 10,000 characters, and the is-error flag. After all blocks, append all the results as one user message. If the loop runs out of steps, raise "step budget exhausted"; the comment cites OWASP LLM10.
+
+The trap is sending results one message per tool; the code sends all results in one message.
+
+How to verify: use a fake client that always asks for a tool. The loop must stop after exactly max steps calls, as proposition one requires. And a handler that raises must yield a result with is-error true, not a crash.
+
+Code three, in Python: chunk Markdown by heading, standard library only.
+
+The routine. A chunk function takes a path, the text, a maximum of 1,500 characters and an overlap of 200. It keeps a list of chunks, a current heading that starts as "top", and a buffer of lines. An inner flush step joins the buffer into a body and strips it; then walks through the body in steps of max characters minus overlap, that is 1,300; and for each start position appends a chunk with an id made of the path and a running number, the path, the current heading, and the slice of up to 1,500 characters. The main loop goes line by line: a line that matches one to three hash marks followed by a space is a heading; it flushes the current chunk, sets the new heading with the hash marks stripped, and empties the buffer. Any other line goes into the buffer. At the end, flush once more and return the chunks.
+
+The run, on the unit 12 rules file, from the scratch retrieval script: 9 chunks under 6 headings, the longest exactly 1,500 characters. Key concepts is long enough to be split with overlap.
+
+The known ceiling: a comment line starting with a hash mark inside a fenced code block is taken for a heading. A real chunker tracks fences, or uses a Markdown parser.
+
+Code four, in Python: BM25 over the chunks, standard library only.
+
+The routine. A tokenizer lowercases the text and finds all runs of word characters; word characters include the underscore, so ERR 4012 stays one token. A BM25 class is built from the documents, with k one of 1.5 and b of 0.75. On construction it computes, per document, a counter of term frequencies; per document, the length in tokens; the average length; the document frequency of each term, meaning in how many documents it occurs; and N, the number of documents. The idf method is the natural log of, N minus the document frequency plus 0.5, over the document frequency plus 0.5, plus one, exactly the formula of part four. The scores method tokenizes the query and, for each document, sums over the query tokens idf times the term count times k one plus one, divided by the term count plus k one times, one minus b plus b times the document length over the average.
+
+The run, on three toy chunks, about token refresh, about ERR 4012 being revoked, and about billing. The query "ERR 4012 when refreshing the token" scores 0.740, 1.608 and 0.149. The identifier chunk wins; the billing chunk scores only through the word "the". And the query "refreshing" alone scores zero everywhere: no stemming.
+
+Code five, in Python: fuse and measure recall at k.
+
+The routine, RRF. It takes any number of rankings and k, defaulting to 60. It keeps a score dictionary. For each ranking, and each document with its rank counted from one, it adds one over, k plus rank, to that document's score. It returns the documents sorted by score, highest first.
+
+The routine, recall at k. It takes a gold dictionary from query to gold chunk, a retrieved dictionary from query to its ranked list, and k. It counts the queries whose gold chunk is in the first k of their list, and divides by the number of queries.
+
+A regression test with Lista L12, question 8: fuse the BM25 list d3, d7, d1, d9, d2 with the dense list d1, d3, d5, d2, d8, and assert that the result is d3, d1, d2, d7, d5, d9, d8.
+
+Two remarks. Both functions are the code patterns of the unit 12 rules file. The assertion is the hand computation of worked example two: if someone "improves" the RRF function, the test says so. And run recall at k for dense only, BM25 only and fused, on the same gold set, before any prompt tuning.
+
+Code six, in Python: streaming, and proving the cache works.
+
+The routine. Record the start time and set time to first token to empty. Open a streaming call with the messages stream method: the model, max tokens 2048, a system block holding the stable prefix, meaning tools, rules and docs with no user data, marked with an ephemeral cache control, and one user message with the rendered chunks and question. For each text fragment in the stream: if time to first token is still empty, set it to now minus the start; then send the fragment to the client. After the stream ends, get the final message and read its usage block. Update the log record with time to first token, total time, the uncached input tokens, the cache creation input tokens as cache write, the cache read input tokens as cache read, and the output tokens.
+
+Two remarks. The input tokens counter is only the uncached remainder: the prompt size equals uncached plus cache write plus cache read.
+
+How to verify: send the same request twice; the second must show cache read greater than zero. If not, diff the two rendered prompts: something in the prefix changes.
+
+Code seven, in Python: offline jobs with keyed batches.
+
+The routine. Import the request types for batches. Create a batch with one request per eval question: each request carries a custom id equal to the question's id, and non-streaming message parameters with the model, max tokens 1024, and one user message with the rendered eval question. Then poll the batch's retrieve method until the processing status is "ended". Then iterate over the batch results: for each result whose type is "succeeded", store its message content in an answers dictionary under its custom id, joining by key, not by position. Finally compute the missing set: the ids of all questions minus the ids that have answers. Those errored or expired, and must be reported.
+
+The remarks. This is Keyed Predictions, MLDP Design Pattern 20, in practice: results arrive in any order. Use batches for the lab's eval runs, not for the interactive ask path. Verify that the missing set is reported, never silently dropped.
+
+Code eight, in Python: one log line per request.
+
+The routine. Build one record per request with these fields: the request id; a timestamp; a hash of the session, ids not names; the prompt version, for example "ask-v3"; the schema version, "answer-v2"; the index version, "idx-2026-12-01-hybrid"; the model; the retrieved chunks, each with its id, its BM25 rank and its dense rank; the token counts, uncached, cache write, cache read and output; the time to first token and the total time; whether it was valid; the error; and whether the model refused. Open the requests JSON-lines file in the logs folder in append mode with UTF-8 encoding, and write the record as one JSON line.
+
+The remarks. This is the lab's task 5. Each field answers a question: the versions reproduce; the chunk ids separate retrieval failures from generation failures; the token split audits the cache; the valid flag tracks the contract.
+
+How to verify: replay one logged request with the logged versions and compare. A log you never replay is not tested.
+
+Code nine, in C sharp: a stateless, versioned endpoint.
+
+The routine, in ASP dot NET minimal-API style. Map a POST handler for the ask route that receives the request record, an answer service, and the request's cancellation token. Step one: if the question is null, empty or whitespace, or longer than 2,000 characters, return a bad-request result, "question must be 1-2000 characters". Step two: create a cancellation token source linked to the request's token, and set it to cancel after 30 seconds, the hard latency budget. Step three: await the service's ask method with the question and the linked token. Step four: return an OK result with the answer. Two records are declared: the request, holding the question; and the Answer, holding the text, the citations, the prompt version, the model and the index version.
+
+The remarks. Input is validated at the trust boundary. Every call has a timeout, and the linked token also cancels if the client disconnects. There is no session state in the instance. The versions travel with the answer.
+
+How to verify: an integration test in which a 2,001-character question gets HTTP 400, and a stubbed slow service is cancelled.
+
+Code ten, in C sharp: the same validator with System dot Text dot Json.
+
+The routine. A static Parse method takes the raw string and a read-only set of allowed ids, and returns an Answer. Step one: parse the raw text into a JSON document, inside a using block; it throws a JSON exception if the text is not JSON. Step two: if the root element is not an object, throw a format exception. Step three: try to get the answer property; if it is missing, not a string, or null or whitespace, throw "answer must be a non-empty string". Step four: try to get the citations property; if it is missing, not an array, of length zero, or has any element that is not a string, throw "citations must be a non-empty list of strings". Step five: try to get the confidence property; if it is missing, not a number, or its double value is below zero or above one, throw "confidence must be a number in the range zero to one". The comment notes that JSON true has its own value kind, True, so it is rejected here. Step six: collect the citation strings, find any not in the allowed set, and if there are any, throw, listing the passages that were cited but not retrieved. Step seven: return the Answer.
+
+Code ten, run on R1 to R7. The deck shows the output of dotnet run, on dot NET 10, over the seven outputs of question 10, in the scratch C sharp project.
+
+R1: accepted, confidence printed as "0,8". R2: rejected with a JSON reader exception: the backtick is an invalid start of a value, at line 0, byte position 0. R3: rejected: confidence must be a number in range. R4: rejected, same message. R5: rejected: cited passages that were not retrieved, naming the billing chunk. R6: accepted, confidence 1. R7: rejected: citations must be a non-empty list of strings. And the last line: all 7 outcomes as expected.
+
+Three remarks. Same verdicts as Python. The R4 trap does not exist here, because JSON true has its own value kind. Each language has its own trap, so each port needs the same test table.
+
+The JSON reader exception derives from the JSON exception class: catch the public base type. And "0,8" with a comma is the machine's culture formatting the number, not a parsing issue.
+
+How to verify: the program throws if any outcome differs from the expected table. It is its own test.
+
+Recap of part seven. Code one constrains with a Pydantic schema through messages parse, then checks the stop reason and the citations in code. Code two is the bounded tool loop with errors returned as results. Code three chunks by heading with overlap, with a known ceiling on fenced code. Code four is BM25 in a few lines, with no stemming. Code five is RRF and recall at k, pinned by a regression test. Code six measures time to first token and proves the cache. Code seven joins batch results by key and reports the missing. Code eight writes one log line per request. Code nine is a stateless endpoint with validation and a timeout. Code ten is the C sharp validator, with the same verdicts and a different trap.
+
+Checklist for part seven. You should be able to describe, step by step, the validator in either language and the trap each language sets. You should be able to describe the tool loop and how to test its budget with a fake client. You should be able to say how to prove the cache works from the usage block. You should be able to say why batch results are joined by custom id. And for every code frame you should be able to name its verification.

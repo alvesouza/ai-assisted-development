@@ -1,0 +1,165 @@
+Class 12, Building LLM-Powered Applications, part 1 of 5: motivation and formal setup. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 12 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 12 slide deck, every one of its frames, and from the unit rules file for unit 12. It is not a summary. Every definition, all six propositions with their proofs, every worked number, every code frame, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has eighteen parts. Parts one to eleven follow the deck in order: one, motivation, from a demo to a product; two, the formal setup, nine objects; three, the mechanism from choosing the shape to the tool-calling loop; four, retrieval; five, caching, reliability, evolution and observability; six, the six worked examples; seven, the code, in Python and C sharp, each with how to verify it; eight, the empirical side; nine, the deck's pitfalls; ten, the in-class exercises; eleven, the lab, readings, self-check, summary and next class. Parts twelve to eighteen are the support parts: more pitfalls from the unit rules file, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface, and an SDK is a software development kit, here a provider's client library. RAG is retrieval-augmented generation. JSON is JavaScript Object Notation, the text format the model's structured answers come in. HTTP is the web's request protocol; HTTP 429 is the status code for "too many requests", a rate limit. DDIA is Kleppmann's book Designing Data-Intensive Applications. MLDP is Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn; "DP 16" means its Design Pattern 16. FSA is Fundamentals of Software Architecture, by Richards and Ford. OWASP is the Open Worldwide Application Security Project; "OWASP LLM10" is item 10 of its Top 10 for LLM applications. BM25 is the Best Matching 25 lexical scoring function. RRF is reciprocal rank fusion. CDC is change data capture. TTFT is time to first token. p50 and p95 are the median and the 95th percentile. CI is continuous integration. A PR is a pull request. MCP is the Model Context Protocol. USD is United States dollars. Lista L12 is the course's exercise list for this class; "question 8" means question 8 on that list. CS146S is the Stanford course this one is modelled on.
+
+A few letters appear in formulas. m is the model id, x the rendered prompt, y the output. v sub p, v sub i and v sub s are the prompt, index and schema versions. In the budget proposition, S is the step budget, M the maximum output tokens per call, T the cap on tool-result tokens, and I zero the tokens in the initial prompt. In the caching proposition, P is the prefix length in tokens, V the variable part, p the base price per token, w the cache-write multiplier, r the cache-read multiplier, and h the share of requests that hit the cache. In retrieval, k is either the cut-off in "recall at k" or the constant in RRF; you will be told which each time. Numbers such as 0.0325225 are said as written; "per cent" replaces the symbol.
+
+Code, command lines, JSON payloads and configuration are never read aloud. You will hear what each piece does, in order, its inputs and output, and the one trap that breaks it. Tables become spoken lists. Where the deck shows a figure, you will hear what it shows and its takeaway.
+
+Scope notes. The prices in the caching example are illustrative, and the deck says so; the cache-read multiplier varies by model, so check the provider's price list. The counts in the uncertainty and paired-comparison frames are illustrative too. The contextual-retrieval numbers are Anthropic's reported results on their own test sets, to be treated as a hypothesis for your corpus. Two of the in-class exercises are original exercises built on the class material, and are labelled as such. The model course, CS146S, touches this topic only lightly, so the model lectures come from Berkeley's LLM Agents course. All the books this unit uses are on disk; none is missing.
+
+Part one. Motivation: a demo is not a product.
+
+This part covers the opening frames of the deck: where the class sits, the learning goals, and three motivating frames.
+
+Where this sits. The deck draws three boxes in a row. Class 11, evaluating coding agents and LLM features, points to Class 12, building LLM-powered applications, which points to Class 13, delivery, operations and measuring impact.
+
+So far the LLM was a tool for building software. Now it is a component inside the software you ship.
+
+The model course is CS146S, Fall 2025, week 8, Automated UI and App Building, which touches this only lightly. So the model lectures come from Berkeley CS294 and 194-196, Large Language Model Agents, Fall 2024: LlamaIndex knowledge assistants, enterprise agents and RAG and grounding, and compound AI systems and DSPy.
+
+Prerequisites: Classes 03 and 04, the agent loop, tools and MCP; Class 10, prompt injection and the OWASP LLM Top 10; and Class 11, evals and error bars.
+
+The learning goals. By the end of this class you can do six things. One, choose between a single call, a fixed workflow and an agent for an application feature, and justify it. Two, get machine-readable output reliably: structured outputs, validation in code, one retry, fail closed. Three, build a RAG pipeline, meaning chunking, embeddings, hybrid retrieval, reranking and citations, and evaluate retrieval separately from generation. Four, use prompt caching, streaming and batching for cost and latency, and compute when caching pays. Five, treat prompts, schemas and indexes as versioned, evolvable artefacts, which is DDIA chapter 4. Six, serve, log and observe an LLM feature like any other production service.
+
+The first motivating frame: a demo is not a product.
+
+Friday demo: "ask the docs" over the team wiki. Forty lines of code, one prompt, the whole wiki pasted into the context. It answers three questions well. Then Monday, in production, five things happen.
+
+First. A user asks about an error code written E R R, underscore, 4012; call it ERR 4012 from here on. The answer is fluent, confident, and about a different error.
+
+Second. The UI crashes: the model wrapped its JSON in a Markdown code fence, one time in fifty.
+
+Third. The bill for the week is far above the estimate: every request resends the whole wiki.
+
+Fourth. Someone asks "why did you say that?", and nobody can reproduce last Tuesday's answer, because the prompt was edited twice since.
+
+Fifth. The provider returns HTTP 429 during a burst; requests hang until the user gives up.
+
+The key idea of the frame: each failure has an engineering fix taught today. Hybrid retrieval for the wrong error code. Structured output with validation for the fenced JSON. Prompt caching and budgets for the bill. Versioning and logs for the irreproducible answer. Timeouts and fallbacks for the hang.
+
+The second motivating frame: an LLM call is a remote dependency with four bad habits.
+
+The figure shows your service on the left and the LLM API on the right. An arrow goes out carrying the prompt, tools and schema; an arrow comes back carrying text or a tool call, labelled "maybe". Beside the API, in warning colour, the four bad habits: slow, taking seconds; costly, billed per token; non-deterministic; and it can fail or return malformed output.
+
+Three points follow. First, the same reliability toolbox applies as for any remote call, from DDIA chapter 1: timeouts, retries with backoff, idempotency, fallbacks, rate limits.
+
+Second, two new habits on top. The output can be well-formed and wrong. And the input can be hostile: retrieved text and tool results are untrusted, as Class 10 taught.
+
+Third, a cost model: you pay per token, every time. OWASP LLM10, Unbounded Consumption, is a design concern, not an operations footnote.
+
+The third motivating frame: the architecture characteristics of an LLM feature, from FSA chapters 4 and 5.
+
+Richards and Ford, Fundamentals of Software Architecture, chapter 4, printed page 56. An architecture characteristic meets three criteria. One, it specifies a nondomain design consideration. Two, it influences some structural aspect of the design. Three, it is critical or important to application success. Implicit characteristics, page 57, are not written down but still needed: security, and bounded cost.
+
+For an "ask the docs" assistant, the deck names four characteristics and what each forces. Latency under a stated budget forces streaming, timeouts and caching. Cost per request forces retrieval instead of whole-corpus context, and budgets. Auditability forces citations, versioned prompts and request logs. Elasticity, page 70, forces queueing and backoff under provider rate limits. These are Lista L12, questions 1 and 2.
+
+The key idea: pick the top few characteristics and resolve the trade-offs explicitly. Supporting all of them produces a generic, unwieldy design. That is FSA chapter 5, pages 65 to 66, and Lista L12, question 3.
+
+Recap of part one. The LLM has moved from tool to component. A demo that works on Friday fails five ways on Monday, and each failure maps to a fix: retrieval, validation, caching and budgets, versioning and logs, timeouts and fallbacks. An LLM call is a slow, costly, non-deterministic remote dependency whose output can be wrong and whose inputs can be hostile. Architecture characteristics, per FSA, are nondomain, structural and critical.
+
+Checklist for part one. You should be able to list the five Monday failures of the demo and the fix for each. You should be able to name the four bad habits of an LLM call and the two habits that ordinary remote calls do not have. You should be able to state FSA's three criteria for an architecture characteristic, and map latency, cost, auditability and elasticity to the design choices they force.
+
+Part two. The formal setup: nine objects.
+
+This part defines the nine objects the rest of the class reasons about: the call, the three application shapes, the output contract, the corpus and index, embeddings and cosine, rankings and recall at k, the cacheable prefix, versions and compatibility, and faults and failures.
+
+Object one: the model call.
+
+Definition. A call is a function: y is drawn from f sub m of x. Here m is the model id, and x is the rendered prompt, made of four pieces in order: the tools, the system prompt, the context, and the question. The output y is either final text or a tool call, which is a name plus JSON arguments. The function f sub m is stochastic: two calls with the same x may differ.
+
+Three remarks. First, the prompt version v sub p identifies the template that renders x. Together with the model m, the index version v sub i and the schema version v sub s, it is what you need to reproduce a request.
+
+Second, a call can end in a fault: a timeout, an HTTP error, truncated output because it hit the max tokens limit, a refusal, or output that violates the contract.
+
+Third, the cost of a call: the input tokens times the input price, plus the output tokens times the output price, with cached input billed differently, which comes later in this class.
+
+Object two: three application shapes.
+
+Definition. A single call computes y equals f sub m of x, once. A workflow is a program whose code fixes the sequence of calls and checks; the named patterns are prompt chaining, routing, parallelization, orchestrator-workers, and evaluator-optimizer. An agent is a loop in which the model chooses the next tool call until it stops or a budget runs out.
+
+The distinction is who owns the control flow: your code, or the model.
+
+Anthropic's article Building effective agents says: start with the simplest shape that works, and add complexity only when it demonstrably improves outcomes.
+
+And from Berkeley's Fall 2024 course, in Omar Khattab's lecture: a compound AI system treats the app as a program of modules, such as retrieve, generate and check. DSPy optimises the modules' prompts against a metric, instead of hand-tuning strings.
+
+Object three: the output contract.
+
+Definition. A structured output contract is a pair, S and V. S is a JSON Schema that fixes the shape of y. V is a validator: V of y and the request context returns either "accept" or "reject with error e". It checks S and also the semantic rules that depend on the request context, for example that every citation was retrieved for this request.
+
+The deck separates three levels. Syntax: is y JSON at all? Shape: does it match S, meaning the types, required fields, enumerations and ranges? Semantics: do the values make sense in context, for example are the citations a subset of the retrieved ids, and are the dates in range? No schema can express the semantic level.
+
+Model output is untrusted input. That is OWASP LLM05, Improper Output Handling, from Class 10: it is validated at the boundary like any user payload.
+
+And a design rule: keep schemas small and flat; use enumerations for any field that code branches on.
+
+Object four: corpus, chunks and index.
+
+Definition. A corpus is a set of documents. A chunk c is a triple: an id, a text, and metadata. It is a contiguous span of one document, and its metadata holds at least the source path and the position, for citations. An index is a data structure over chunks that returns, for a query q, a ranked list of chunk ids.
+
+Four remarks. First, an index is derived data, in the sense of DDIA chapter 3, Storage and Retrieval: it can be rebuilt from the documents at any time, so it is versioned and replaceable.
+
+Second, a lexical index maps each term to the list of chunks that contain it, which is called the postings list, DDIA chapter 3, page 79.
+
+Third, a dense index, or vector index, stores one embedding per chunk and returns nearest neighbours.
+
+Fourth, the chunk is the unit of retrieval and also the unit of citation. Its boundaries decide what the model can see and what the user can check.
+
+Object five: embeddings and cosine similarity.
+
+Definition. An embedding model E maps a text t to a vector E of t in d-dimensional real space, such that texts with related meaning map to nearby vectors. The deck quotes ML Design Patterns, chapter 2, Design Pattern 2, Embeddings: "a learnable data representation that maps high-cardinality data into a lower-dimensional space".
+
+Similarity is the cosine. The cosine of u and v equals the dot product of u and v, divided by the product of the length of u and the length of v. It lies between minus one and one.
+
+Two remarks. First, the query and the chunks must be embedded by the same model E. Vectors from two models live in unrelated coordinate systems.
+
+Second, the raw dot product of u and v also grows with the vectors' lengths; the cosine removes the length.
+
+Object six: rankings and recall at k.
+
+Definition. A retriever returns a ranking r, a list of chunks c one, c two, and so on. The rank of a chunk c in r is its position, with 1 meaning best; it is undefined if c is absent. Now take a set of queries Q, with one gold chunk g sub q for each query. Then recall at k equals one over the number of queries, times the sum over all queries of an indicator that equals one when the rank of the gold chunk in that query's ranking is at most k, and zero otherwise.
+
+In plain words, recall at k is the share of queries for which the gold chunk appeared in the top k.
+
+Three remarks. Recall at k asks: was the evidence among the first k chunks we put in front of the model? It is a retrieval metric. Answer correctness, faithfulness to the retrieved text and citation validity are generation metrics, from Class 11. And with several gold chunks per query, use either the share of gold chunks found or "all found", and say which.
+
+Object seven: the prompt prefix and the cache.
+
+Definition. Render the request as a token sequence x one up to x n, in a fixed order: tools, then system, then messages. A prompt cache stores the model state for a prefix x one up to x j that is marked as a breakpoint. A later request hits if its first j tokens are identical; otherwise it writes a new entry.
+
+The cost model used today. The base input price is p per token. A cache write costs w times p; a cache read costs r times p; w is greater than one and r is less than one. Lista L12, question 11, uses w equal to 1.25 and r equal to 0.1. Those are illustrative: the read multiplier varies by model, so check the provider's price list.
+
+Any change in the prefix, such as a timestamp, a reordered tool list or a user's name, changes every token after it, so nothing after it can hit.
+
+Verify, do not assume: the response's usage block reports two counters, the cache creation input tokens and the cache read input tokens.
+
+Object eight: versions and compatibility, from DDIA chapter 4.
+
+Definition, Kleppmann, DDIA chapter 4, page 112. Backward compatibility: newer code can read data that was written by older code. Forward compatibility: older code can read data that was written by newer code.
+
+Three remarks. First, in an LLM app the "data formats" are the output schema, the prompt template, the logged records and the stored embeddings. Old and new versions coexist during every rollout.
+
+Second, DDIA page 121, on Protocol Buffers and Thrift: every field added after the first deployment must be optional or have a default, and a removed field's tag can never be reused. The JSON analogue: add optional fields; never rename or repurpose one.
+
+Third, a versioned artefact carries an explicit version id that is logged with every response that used it.
+
+Object nine: faults and failures, from DDIA chapter 1.
+
+Definition, DDIA chapter 1, page 6. Reliability means, roughly, "continuing to work correctly, even when things go wrong". A fault is one component deviating from its spec. A failure is the system as a whole no longer providing the required service. Fault-tolerance mechanisms prevent faults from becoming failures.
+
+For an LLM feature the faults are: a provider outage, HTTP 429, a timeout, truncated or malformed output, retrieval that finds nothing, and an injected document.
+
+The failure to avoid is a wrong answer presented as right, or a hang. "I cannot answer that from the course materials" is a correct response, not a failure.
+
+And DDIA page 8: systematic faults are correlated across nodes, like a bad input that crashes every instance, and they cause more failures than independent faults. Keep this in mind when you count on retries.
+
+Recap of part two. A call draws y from a stochastic f sub m of x; four versions, prompt, model, index and schema, reproduce it. The three shapes differ in who owns control flow. A contract is a schema plus a validator, and the validator checks syntax, shape and semantics. Chunks are the unit of retrieval and citation, and an index is derived, rebuildable data. Cosine compares direction, not length. Recall at k is a retrieval metric. The cache matches an exact prefix. Compatibility comes in two directions. And a fault is not yet a failure.
+
+Checklist for part two. You should be able to define a call, its four version ids and its five fault kinds. You should be able to say who owns control flow in a single call, a workflow and an agent. You should be able to state the contract as a pair and name the three levels a validator checks. You should be able to write recall at k in words. You should be able to state the cache cost model with w and r, and define backward and forward compatibility in DDIA's words. And you should be able to distinguish a fault from a failure, with an example of each for an LLM feature.

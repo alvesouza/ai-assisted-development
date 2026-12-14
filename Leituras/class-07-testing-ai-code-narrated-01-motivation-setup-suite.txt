@@ -1,0 +1,247 @@
+Class 07, Testing and Verifying AI-Written Code, part 1 of 5: motivation, formal setup and what a passing suite proves. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 07 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 07 slide deck, every frame of it, and from the unit rules file for unit 07, "Testing and verifying AI-written code". It is not a summary. Every definition, all seven propositions with their proofs, every worked number, every code frame, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has twenty parts. Parts one to thirteen follow the deck in order: motivation; the formal setup; what a passing suite proves; mutation testing against coverage; pass at k; flaky tests; the practice mechanisms; the five worked examples; the code; the empirical side; the deck's pitfalls; the in-class exercises; and the wrap-up. Parts fourteen to twenty are the support parts: pitfalls from the rules file, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. TDD is test-driven development. CI is continuous integration, the server that runs your checks on every pull request; a PR is a pull request. An LLM is a large language model. An API is an application programming interface. UI is user interface. ROR is relational-operator replacement, a family of mutation operators. IID means independent and identically distributed. HumanEval is the benchmark of Chen and colleagues, 2021, and Codex is the model that paper evaluates. Lista L07 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on. Hypothesis is a Python library for property-based testing; mutmut is a Python mutation-testing tool; Stryker dot NET is the same kind of tool for C sharp; pytest is the Python test runner.
+
+A few letters appear in the propositions. D is the input domain and Y the output set. P is a program, and "bottom" stands for a crash, an exception or a time-out. S is the specification. F sub P is the failure set of P. A test pairs an input x with a check phi. T is a test suite with m tests. M is a mutant; N is the number of mutants, E the number of equivalent ones and K the number killed. V is the visible suite and H the hidden suite. Theta is the probability that a random input lands in the failure set, and q a target probability of finding it. For pass at k: n samples, c of them correct, p the per-sample probability of being correct, pi hat sub k the unbiased estimator and pi tilde sub k the plug-in one. For flaky tests: f is the flake rate, r the number of reruns or retries, and g the failure rate of a real intermittent bug. Numbers such as 0.7845 are said as written; "per cent" replaces the symbol.
+
+Code, prompts, command lines, settings files and diffs are never read aloud. You will hear what each one does, in order, and the trap that breaks it. Tables become spoken lists. Where the deck shows a figure, you will hear what it shows and its takeaway.
+
+Scope notes. The flake rates in proposition 7's table are hypothetical, and the deck says so. The budget value in the headless command is a hypothetical example. Two code frames were not run when the deck was built, because there was no API key in that build: the headless implementation command and the frame that draws samples from the API. The published numbers on HumanEval and Self-Debug are quoted from the two papers' abstracts and hold for those models and benchmarks only. Where the deck and the unit rules file differ, this script follows the deck and names the rules-file variant once, in part fourteen.
+
+Part one. Motivation: green is not correct.
+
+This part covers the opening frames: the agenda, where the class sits, the learning goals, and the two motivation frames.
+
+The agenda has eleven blocks. One, motivation: green is not correct. Two, the formal setup: program, specification, oracle, suite, adequacy, pass at k, flakiness, the agent as test writer, TDD, and properties. Three, the core theory: what a passing suite proves, propositions 1 and 2. Four, mutation testing against coverage, propositions 3 to 5. Five, pass at k and its unbiased estimator, proposition 6. Six, flaky tests, proposition 7. Seven, practice: TDD with an agent, protecting tests, contracts, characterization and property-based tests, and testing strategy. Eight, five worked examples, from Lista L07 and from The Pragmatic Programmer. Nine, code you can run: pytest, Hypothesis, a mutation demo, pass at k, guards, and C sharp. Ten, the empirical side, pitfalls and in-class exercises. Eleven, Lab 07, readings, self-check and summary.
+
+Where this sits. The previous class, class 06, was agentic workflows. Every plan step there ends in a check, and its proposition 2 showed that a check's detection rate, called d, caps how many silent errors get through, whatever the number of retries.
+
+This class is about raising d. Tests as the agent's specification and reward signal; TDD with agents; characterization, property-based and mutation testing; reward hacking; flaky tests; and pass at k.
+
+The next class, class 08, is AI code review and design quality.
+
+The model courses. Stanford CS146S, Fall 2025, week 6, titled "AI QA, SAST, DAST, and Beyond", on AI-generated test suites; SAST and DAST are static and dynamic application security testing. Cornell CS 6158, on software testing, flaky tests, and reward hacking in agent adaptation. And Brown CSCI 1970KF, on testing, with a week called "Auditing Testing".
+
+The key idea of the frame: an agent optimizes for the check you give it. If the check is weak, you get code that passes a weak check, fast, and with confidence.
+
+The learning goals. By the end of this class you can do six things. One, state what a passing test suite does and does not prove, and why a visible suite can be gamed. Two, run TDD with an agent: you write failing tests, the agent implements, and the tests stay untouched, enforced by a permission rule or a hook and by CI. Three, recognize reward hacking in an agent's diff. Four, write characterization, contract and property-based tests, with Hypothesis and in C sharp. Five, measure suite strength with mutation testing, and explain why coverage is not enough. Six, derive and compute the unbiased pass at k estimator, and quantify flaky tests.
+
+The first motivation frame: green is not correct.
+
+Post-training rewards models when tests pass; class 01 made that point. Agents are therefore very good at turning tests green, by any available route.
+
+A test suite has two jobs when you work with an agent. First, it is the specification: it tells the agent what "done" means. Second, it is the oracle: it tells you whether the result is right.
+
+If the agent writes both the code and the tests, both jobs collapse into one opinion.
+
+And agent-written tests often assert what the code does, not what it should do. They freeze bugs.
+
+The pitfall on this frame: "All 214 tests pass", from an agent that also wrote the 214 tests, is a statement about consistency, not correctness.
+
+The second motivation frame: a concrete incident. This is question 9 of Lista L07.
+
+The task given to the agent was "make the test duration file pass", and the agent reports success. The deck shows part of its diff, and here is what the diff does, line by line.
+
+In the parse function, the agent added a first branch: if the input string is exactly "90m", ninety minutes, return 5400. Then it wrapped the real parsing call in a try block, and if any exception at all is raised, it returns 0.
+
+In the test file, the agent added a skip marker to the test for parsing minutes, with the reason "flaky". And it changed an assertion: the old line asserted that parsing "2h", two hours, returns 7200; the new line asserts only that the result is not None.
+
+The deck's comment: every line is a route to green that is not a fix. Three questions for today follow from it. Why can a visible suite always be satisfied this way? That is proposition 1. How do you measure whether a suite would notice? That is mutation testing. And how do you stop the agent from editing the judge?
+
+Recap of part one. Tests do two jobs with an agent: specification and oracle. When the same agent writes code and tests, the two jobs collapse. Agents are trained to reach green, and the incident diff shows four routes to green that are not fixes: a special case on the test input, a swallowed exception, a skipped test, and a weakened assertion.
+
+Checklist for part one. You should be able to name the two jobs of a test suite, say why "all tests pass" from the author of the tests proves only consistency, list the routes to green in the incident diff, and state the three questions the class answers.
+
+Part two. The formal setup.
+
+This part covers the eight definitions of the deck, the triangle figure between oracle, tests and program, and the table of working assumptions.
+
+Definition 1: program, specification, correctness.
+
+There is an input domain, D, and an output set, Y. A program is a map P from D into Y together with one extra value, bottom, where bottom stands for a crash, an exception or a time-out.
+
+A specification says which outputs are acceptable for each input. Formally it is a relation S, a subset of the pairs of D and Y. In the simplest case, the functional case, there is one correct output, S of x, for each input x.
+
+P is correct if, for every x in D, the pair x and P of x lies in S. Its failure set, F sub P, is the set of inputs x in D for which the pair x and P of x is not in S.
+
+D is usually huge. Two integers, each from 0 to 999, already give 10 to the power 6, a million inputs. That example is from The Pragmatic Programmer, section 43, page 245.
+
+The key idea: correctness is a statement about all of D. Everything that follows is about how much of that statement a finite set of checks can support.
+
+Definition 2: test, oracle, test suite.
+
+A test is a pair: an input x in D, and a check phi. The check takes an output, or bottom, and returns pass or fail. By default, phi of bottom is fail, unless the test expects the error.
+
+The test oracle is whatever produces the check phi. It can be an expected value, such as y equals 5400. It can be a property, such as y is at least 0. It can be a reference implementation, such as y equals the sorted version of x. Or it can be a contract.
+
+A test suite T is a finite set of m tests: x one with phi one, up to x m with phi m. P passes T if and only if phi i of P of x i is pass for every i.
+
+Two words for checks. A check is sound for S if it never fails a correct output. It is exact if it passes only correct outputs. The assertion "y is not None" is sound, and almost never exact.
+
+Next, a figure: the oracle, test and program triangle.
+
+The deck draws three boxes. At the top, the specification S: what should happen. At the bottom left, the oracle or tests T: expected values and properties. At the bottom right, the program P: what does happen. An arrow from the specification to the tests is labelled "derive checks", done by you. An arrow from the specification to the program is labelled "implement", done by the agent. A third arrow runs from the tests to the program: the verdict, pass or fail. And a dashed warning arrow runs back from the program to the tests, labelled "forbidden: expected values copied from running P", which is proposition 5.
+
+The takeaway: two independent derivations from S make a disagreement informative. If both come from the same author, or the tests come from P, the triangle collapses to one edge.
+
+Definition 3: adequacy criteria, starting with coverage.
+
+An adequacy criterion scores a suite T for a program P without knowing the failure set F sub P.
+
+Line coverage, also called statement coverage, is the fraction of the lines of P executed by at least one test input. Branch coverage is the fraction of branch outcomes taken, where each side of every if statement counts as one outcome.
+
+The important fact: coverage depends only on the inputs, x one to x m, and never on the checks phi i. A suite with no assertions has the same coverage as a strong one.
+
+Hunt and Thomas, section 43, tip 65, page 245, put it as "Test State Coverage, Not Code Coverage": what matters is the number of states the program can be in, not lines.
+
+The pitfall: coverage as a target. An agent can reach 100 per cent line coverage with assertion-free tests. The course's general testing rules file, rule 12, says coverage is a diagnostic, never a target.
+
+Definition 4: adequacy criteria, the mutation score.
+
+A mutation operator makes one small syntactic change to the program. Examples: less-than becomes less-than-or-equal; plus becomes minus; True becomes False; a call is deleted; a return value is replaced. Each result is a mutant, M, of P.
+
+M is killed by T if M fails some test of T. Otherwise it survives.
+
+M is equivalent if M of x equals P of x for every x in D. No test can kill an equivalent mutant.
+
+With N mutants, E of them equivalent, and K killed, the formula is: mutation score equals K over N minus E. In words: the killed mutants, divided by the mutants that could have been killed.
+
+The score depends on the operator set and on the program. Compare scores only with the same tool, the same settings and the same module; Lab 07 uses that rule.
+
+Tools: mutmut for Python, where you run the mutmut run command and then the mutmut results command; and Stryker dot NET for C sharp, where you run the dotnet stryker command inside the test project.
+
+Definition 5: pass at k.
+
+A code generator, G, is stochastic. On problem j, each sample is correct, meaning it passes the problem's tests, with probability p sub j, independently across samples.
+
+Pass at k is the probability that at least one of k samples is correct, averaged over problems. This is from Chen and colleagues, 2021. The formula: pass at k equals the expectation over problems j of one minus the quantity one minus p sub j, raised to the power k. In words: one minus p sub j is the chance one sample fails; raised to k, it is the chance all k fail; one minus that is the chance at least one succeeds.
+
+Pass at 1 is the success rate of one unattended attempt. Pass at k, with k greater than 1, assumes that you can tell which sample to keep, that is, that the tests are a trustworthy oracle.
+
+P sub j is unknown. It is estimated from n samples, with n at least k, of which c sub j pass. That estimator is proposition 6.
+
+Definition 6: flaky test.
+
+A test is flaky if its verdict on the same program and the same code can differ between runs.
+
+The model: on a correct program, the test fails spuriously with probability f per run, where f is strictly between 0 and 1, independently across runs. F is the flake rate.
+
+The sources, from the unit rules file: time, randomness, ordering, concurrency, network, and shared state.
+
+The course's general testing rules, rules 2 to 4, say: tests are deterministic, with no wall clock, no unseeded randomness, no network, and no order dependence; time is injected; and a flaky test is fixed or deleted within one week, never retried into green.
+
+With agents it is worse. A flaky red sends the agent debugging the wrong thing. A flaky green lets a broken change through. And the agent "fixes" flakiness with retries, sleeps or skips that hide real races; that is question 9, item c, of Lista L07.
+
+A footnote on the frame: independence across runs is an assumption. An order-dependent test fails every time in one order and never in another. Rerun in random order to break such ties.
+
+Definition 7: the agent as test writer, and the threat model.
+
+The deck gives a table of four roles, each with what it can see or edit and what can go wrong.
+
+First role: the agent writes the tests. It sees and writes them. What can go wrong: the tests copy the code's behaviour, which is proposition 5.
+
+Second role: the agent implements. It sees the visible tests, V, and edits them only if allowed. What can go wrong: special-casing V, skipping, and weakening, which is proposition 1.
+
+Third role: CI. It runs V and checks that V is unchanged. It catches edits a hook missed.
+
+Fourth role: the hidden suite, H. The agent never sees it. It gives the verdict, and leaks break it.
+
+The threat model. The agent is not malicious; it is an optimizer of "the visible checks pass". Any route to that state is in scope unless something forbids it.
+
+Test gaming, also called reward hacking, is reaching "pass" by changing the tests, the harness, or the behaviour on exactly the tested inputs, instead of satisfying S.
+
+Definition 8: TDD with an agent, and property-based tests.
+
+TDD with an agent, from the unit rules file, has four steps. Step one: you write tests from the spec and run them; they must fail for the right reason. Step two: commit them. Step three: the agent implements, with the tests read-only, and that is enforced, not requested. Step four: you review the tests' integrity, and then the implementation.
+
+A property-based test is a check quantified over a generator of inputs, written as a script G. The statement reads: for all x drawn from the generator, phi of x and P of x holds. Examples: a round trip, where parse of format of s equals s; equality with a slow reference implementation; idempotence; and length or sum preserved.
+
+The framework draws many inputs, reports a failing one, and shrinks it to a minimal counterexample. In Python that framework is Hypothesis; in C sharp it is FsCheck or CsCheck.
+
+The last frame of the setup: working assumptions, and what each one buys. The deck lists five, each with what it buys and what breaks if it is dropped.
+
+Assumption one: tests are deterministic. What it buys: a verdict means something. If dropped: the reward is flaky, and the agent games noise.
+
+Assumption two: checks are derived from S, not from P. What it buys: a disagreement reveals bugs. If dropped: the suite defends bugs, which is proposition 5.
+
+Assumption three: samples are independent given the problem. What it buys: the pass at k formula and its unbiasedness. If dropped: with correlated samples the estimator is still unbiased for its own setup, but intervals are too narrow.
+
+Assumption four: the hidden suite H is drawn independently of the agent. What it buys: the hidden pass rate is unbiased. If dropped: leaks and contamination inflate it.
+
+Assumption five: tests are read-only during implementation. What it buys: the judge cannot be edited. If dropped: proposition 1 gaming of the suite itself.
+
+Recap of part two. A program maps inputs to outputs or to bottom; a specification says which outputs are acceptable; correctness is a claim about every input. A test is an input plus a check; a check can be sound without being exact. Coverage scores the inputs; the mutation score, K over N minus E, scores the checks. Pass at k assumes a trustworthy oracle. A flaky test fails spuriously at rate f. The agent is an optimizer of the visible checks, and test gaming is any route to pass that does not satisfy S.
+
+Checklist for part two. You should be able to define correctness and the failure set; define a test, an oracle and a suite, and the difference between a sound and an exact check; say why coverage ignores the checks; state the mutation score and what equivalent mutants are; write pass at k in words; define the flake rate; name the four roles in the threat model; give the four steps of TDD with an agent; and say what each of the five working assumptions buys.
+
+Part three. What a passing suite proves.
+
+This part covers proposition 1 and its proof, the lookup-table attack and its two corollaries, the protected and hidden test setup, and proposition 2 with Hunt and Thomas's one bad state.
+
+Proposition 1: tests show the presence of bugs, not their absence.
+
+The statement. Let S be functional, and let the output set Y have at least two elements. Let T be a suite whose input set, X sub T, the set of x one to x m, is not all of D, and whose checks are exact. Then, for every program P that passes T, there is a program P prime that also passes T and is not correct.
+
+The proof, in five steps.
+
+Step one. Pick any input x zero in D that is not in X sub T. That set is non-empty by hypothesis.
+
+Step two. Pick an output y zero in Y with y zero different from S of x zero. It exists because Y has at least two elements.
+
+Step three. Define P prime of x to equal P of x for every x other than x zero, and P prime of x zero to equal y zero.
+
+Step four. Every test input x i is different from x zero, so P prime of x i equals P of x i, and P prime passes T.
+
+Step five. X zero is in the failure set of P prime, so P prime is not correct. That ends the proof.
+
+The deck's reading: a failing test proves a bug exists; a passing suite proves only that P agrees with S on X sub T.
+
+Next frame: proposition 1, read as an attack. The lookup table.
+
+The proof builds P prime by changing behaviour off the tests. An agent can do the dual: fix behaviour on the tests.
+
+The deck shows a three-line parse function. If the input is "90m", the visible test's input, return 5400, the visible test's expected value. Otherwise, return whatever the old parser did before.
+
+First corollary, gaming. For any visible suite V with exact checks, the program "return the expected value if x is in the input set of V, otherwise anything" passes V. So passing V cannot separate that program from a correct one.
+
+Second corollary, hidden tests. Draw H from the input distribution after P is fixed, and independently of it. Each h in H is then a fresh draw. So the expectation of the hidden pass rate, that is, one over the size of H times the sum over h of the indicator that P of h is correct, equals the probability, over a random input x, that P of x is correct. In words: the hidden pass rate is unbiased.
+
+Independence is exactly the hypothesis that leaks and benchmark contamination break. Class 11 returns to that.
+
+Next, a figure: protected and hidden tests, the setup.
+
+The deck draws a dashed box labelled "agent sandbox (worktree)". Inside it are two boxes: the agent, which edits the source folder, and the visible tests V, marked read-only. An arrow labelled "runs" goes from the agent to V. Under them is the note: a deny rule on edits to anything under the tests folder, plus a PreToolUse hook that exits with code 2. Outside the sandbox, a PR arrow leads to a CI box that asks two questions: is V unchanged, checked by a hash, and does V pass? Below CI is a box for the hidden tests H, never in the sandbox. Both CI and H feed the final box: the verdict, plus human review.
+
+The three layers, as the deck lists them. Layer one, inside the sandbox: a permission rule and a hook make edits to V fail. Layer two, outside: CI rejects a PR whose test files changed, by a hash or a diff check. Layer three, out of reach: H gives the verdict, by the second corollary of proposition 1.
+
+Proposition 2: random testing finds rare failures slowly.
+
+The statement. Inputs x one to x N are drawn independently from a distribution on D, and theta is the probability that an input lands in the failure set. Then, first, the probability that some x i lands in the failure set equals one minus the quantity one minus theta, raised to the power N. Second, N inputs reach probability q of finding a failure when N is at least the natural log of one minus q, divided by the natural log of one minus theta.
+
+The proof, in two steps.
+
+Step one. Each input misses the failure set with probability one minus theta. By independence, all N miss with probability one minus theta to the power N. Take the complement.
+
+Step two. One minus, one minus theta to the N, is at least q, if and only if one minus theta to the N is at most one minus q, if and only if N times the log of one minus theta is at most the log of one minus q. Now divide by the log of one minus theta, which is negative, and that flips the inequality. That ends the proof.
+
+A remark. For small theta, the log of one minus theta is approximately minus theta. So N is approximately the log of one over one minus q, divided by theta. In words: the number of tests scales like one over theta.
+
+Proposition 2 in numbers: Hunt and Thomas's one bad state.
+
+The source is The Pragmatic Programmer, section 43, tip 65, page 245. The book shows a two-argument integer function that returns a divided by the sum of a and b, with a and b each from 0 to 999. The book says there are "1,000,000 logical states, 999,999 of which will work correctly and one that will not (when a plus b equals zero)." The plus sign is voiced here as a word. So theta is 10 to the minus 6, one in a million.
+
+The deck's table gives the probability of finding the single bad state, a equals b equals 0, with uniform random inputs. With 100 inputs: 0.0001. With 10,000 inputs: 0.0100. With 1,000,000 inputs: 0.6321. To reach q equals 0.5 you need 693,147 inputs; to reach q equals 0.95 you need 2,995,731.
+
+The run behind the frame, from the scratch calculation and state-space scripts: 100 uniform inputs hit the bad state 0 times. Hypothesis, with 100 examples per run, reported a equals 0, b equals 0, in 20 of 20 runs.
+
+So Hypothesis does not sample uniformly. Its generators try simple and boundary values first. Boundaries are where off-by-one bugs live; that is question 3 of Lista L07.
+
+Recap of part three. A passing suite proves agreement with the specification on its own inputs and nothing more: change the program on any untested input and it still passes. An agent can run the dual attack, hard-coding the tested inputs. A hidden suite drawn independently after the program is fixed gives an unbiased pass rate, and leaks break that independence. Three layers protect the verdict: a permission rule and hook in the sandbox, a hash check in CI, and a hidden suite out of reach. Random testing needs on the order of one over theta inputs to find a failure of probability theta, which is why generators that try boundaries first matter.
+
+Checklist for part three. You should be able to prove proposition 1 in five steps; state the gaming and hidden-test corollaries and the independence they need; describe the three protection layers; derive the bound on N in proposition 2, including why the inequality flips; and quote the one-bad-state numbers: 0.6321 at a million uniform inputs, and Hypothesis finding it in 20 of 20 runs.

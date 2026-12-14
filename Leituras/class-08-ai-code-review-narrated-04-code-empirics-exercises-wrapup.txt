@@ -1,0 +1,181 @@
+Class 08, AI Code Review and Design Quality, part 4 of 5: code, empirical side, pitfalls, exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. A PR is a pull request. CI is continuous integration, the build that runs on every pull request. SAST is static application security testing, meaning tools that scan source code for insecure patterns without running it. SQL is the database query language. An API is an application programming interface. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. GoF, the Gang of Four, is the book Design Patterns, by Gamma, Helm, Johnson and Vlissides. DRY means Don't Repeat Yourself. CS146S is the Stanford course this one is modelled on. Lista L08 is the course's exercise list for this class; "question 10" means a question on that list. When the deck says "rule number 4" without a file, it means rule 4 of this repository's general code-review rules file, the code review rules file in the rules folder.
+
+Part five. The code: scoring a reviewer, and fitness functions in Python and C sharp.
+
+Four code frames, each with a companion frame on running or verifying it. Code is described as an order of operations, never read.
+
+Code 1, in Python: score a reviewer against planted defects. There are two functions.
+
+The first is called score. Its inputs are two sets of defect ids, the planted ones and the reported ones; an id looks like "PR3, Orders dot cs, line 42", meaning pull request, file and line. In order: step one, take the intersection of the two sets, and call its size TP. Step two, recall is TP over the number planted. Step three, precision is TP over the number reported, or zero if nothing was reported. Step four, list the planted ids that were not reported, sorted, as "missed". It returns the three as a small record.
+
+The second is called by class. Its inputs are a mapping from each planted id to its class, which is logic, security or design, and the set of reported ids. For each class, in sorted order, it collects the planted ids of that class, counts how many were reported, and writes the result as a "found out of total" string. It returns one such string per class.
+
+Two notes. Score is the rules file's code pattern. By class reports counts, not percentages, because in the lab ten defects give only a coarse estimate. And the trap: ids are matched exactly, so the matching rule, which finding counts as which defect, must be applied before scoring, by a human, using the sealed defect list.
+
+Code 1, running it, and what to check. Ten planted defects, 4 logic, 3 security and 3 design; the reviewer reports 12 ids, 7 of which are planted. The output: recall 0.7; precision 0.5833333333333334, that is, 7 over 12; and three missed ids, one in pull request 2 at a file called b, line 9, one in pull request 4 at a file called d, line 20, and one in pull request 5 at a file called e, line 50. By class: design, 1 of 3; logic, 3 of 4; security, 3 of 3.
+
+Four points. This output was observed from a score script in the scratch folder: made-up ids, real computation. The headline recall of 0.7 hides the pattern: security 3 of 3, design 1 of 3. That is exactly what proposition 1 predicts, because design defects have witnesses outside the diff. Here the 5 non-matching ids all count as false positives; in the lab, first separate real-but-unplanted issues from noise, then compute precision both ways and report both. And verify the scorer itself: score of a set against itself must give recall and precision of 1; score of a set against the empty set must give recall 0 and precision 0.
+
+Code 2, in Python: FSA's two fitness functions, using only the standard library.
+
+It imports the topological sorter and its cycle error from the standard graph library.
+
+The first function, metrics, takes a dependency map, where the entry for each module lists the modules it depends on, plus the count of abstract types and the count of all types per module. In order. Step one: for each module, compute C sub a by counting how many other modules list it among their dependencies. Step two: for each module, C sub e is the length of its own dependency list. Step three: I is C sub e over C sub a plus C sub e, or zero if that sum is zero. Step four: A is abstract types over all types. Step five: D is the absolute value of A plus I minus one. It returns the five numbers for each module.
+
+The second function, fitness, takes the same inputs plus a tolerance, 0.5 by default. Step one: build a topological sorter over the dependency map and call its prepare step, which raises a CycleError if there is a cycle; this is FSA example 6-2, the cycle check. Step two: compute the metrics and return, sorted, every module whose D is above the tolerance.
+
+Notes from the deck. The code lives in the fitness script of the Lista L08 checker. The tolerance of 0.5 is FSA example 6-3's, which calls it "project-dependent". In CI you assert that fitness returns an empty list. It was verified on worked example 4: it returned Shared, and raised CycleError once the cycle was added.
+
+Code 3, in Python: a layering rule as a failing build.
+
+The script imports the abstract-syntax-tree module, the path library and sys. It defines a forbidden map from a layer to the layers it may not import: shop dot domain may not import shop dot infra; said plainly, the domain package may not import the infrastructure package.
+
+The violations function takes a root folder. In order. Step one: walk every Python file under the root, sorted. Step two: turn the file's path relative to the root into a dotted module name. Step three: parse the file and walk every node of its syntax tree. Step four: for a plain import statement, collect the imported names; for a from-import with a module, collect that module; skip every other node. Step five: for each forbidden pair, if the current module starts with the source layer, check each imported name; if it equals a banned layer or starts with the banned layer followed by a dot, yield a line with the file path, the line number, the module and what it imports.
+
+The main routine prints the violations and exits with status 1 if there are any.
+
+The limits the deck names: relative imports, which have a level above zero, and dynamic imports are not resolved. The import-linter tool's "layers" contract is the maintained tool for this job.
+
+Code 3: how to verify a fitness function. A fitness function that never fails proves nothing. Plant a violation first, the way class 07 checks a test by making it fail.
+
+The demo has three files. In the domain package, an order module with a planted line that imports save from the infrastructure database module. In the infrastructure package, a database module that imports sqlite3. And in the infrastructure package, a repository module that imports the domain's order module, which is the allowed direction.
+
+Running the layers script on the demo folder printed one line: the domain order file, line 1, module shop domain order imports shop infra db. The exit status was 1.
+
+Three points. This is observed output from the scratch folder. The allowed direction, infrastructure importing domain, is not flagged; the forbidden one is, with file and line, so it reads like a finding. Remove the planted line, and the script prints "no violations" and exits 0. Both outcomes are needed before you trust it as a gate. And agents add imports to make code compile; FSA chapter 6 describes the same reflex with IDE auto-import, "swatting the auto-import dialog away".
+
+Code 4, in C sharp: the same rule with NetArchTest.
+
+It is an xUnit test, a Fact, using the API as in FSA chapter 6, example 6-5. The test is named "Domain does not depend on infrastructure". In order: take the types in the current domain; select those that reside in the Shop Domain namespace; state that they should not have a dependency on Shop Infrastructure; get the result; and assert that the result is successful.
+
+Three notes. The Java equivalent is FSA example 6-4: ArchUnit's layered-architecture rule, with "may only be accessed by layers". Verify it the same way: add a using directive for Shop Infrastructure, with a real reference, in a domain type, and watch dot NET test fail. The deck says plainly that this was not run here; run it in the lab's service. And FSA: "Architects must ensure that developers understand the purpose of the fitness function before imposing it on them."
+
+Recap of part five. The scorer intersects planted and reported ids, reports recall, precision and what was missed, and breaks recall down by class, which exposes the design gap. The Python fitness functions compute C sub a, C sub e, I, A and D, fail modules above a tolerance, and fail on any cycle. The layering script and NetArchTest turn "domain must not import infrastructure" into a failing build. Every gate is verified by planting a violation and watching it fail, then removing it and watching it pass.
+
+You should be able to: describe the score routine and its two self-checks; explain why matching must be done before scoring; describe the metrics and fitness routines step by step; say what the layering script does not resolve and which maintained tool replaces it; and say how to verify a fitness function before trusting it.
+
+Part six. The empirical side: planting defects, uncertainty, and threats.
+
+Measuring a reviewer: the planted-defect protocol. The figure is a flow. A sealed defects file feeds "plant in 3 to 5 pull requests". From there two branches: your own review, with no AI, done first; and the AI reviewer. Both feed "classify: true positive, real, or false positive", which feeds "results by class".
+
+Three rules. The defect list is written and sealed before any review runs, so the matching cannot drift towards what was found. Mix the classes deliberately; in the lab, about 4 logic, 3 security and 3 design, because recall differs by class. And record every finding in a findings CSV file, with the pull request, the reviewer, the finding, the class and the verdict, together with the reviewer's configuration: the model, the prompt and the rules file.
+
+How uncertain is "7 of 10"? A recall of x over n is a binomial proportion. The deck uses the Wilson 95 per cent interval, with z equal to 1.96 and p hat equal to x over n.
+
+The formula, dictated. The centre is p hat plus z squared over 2 n, all divided by one plus z squared over n. The half-width is z over one plus z squared over n, times the square root of p hat times one minus p hat over n, plus z squared over 4 n squared. The interval is the centre plus or minus the half-width.
+
+What it means: the Wilson interval pulls the centre slightly towards one half and stays inside zero to one, which matters for small counts.
+
+The deck's table, as three cases. 7 of 10 planted defects: p hat 0.70, interval from 0.397 to 0.892. 7 of 8, which is worked example 3's run A: p hat 0.875, interval from 0.529 to 0.978. 70 of 100: p hat 0.70, interval from 0.604 to 0.781.
+
+These were computed by the numbers script in the scratch folder. With 10 defects, "70 per cent recall" is compatible with anything from about 40 per cent to 89 per cent. So the lab reports counts, and a comparison of two reviewers on 10 defects is a smoke test, not a verdict. Class 11 covers evals and error bars.
+
+Threats to validity, and what a team measures. Two columns.
+
+The threats, five of them. Unrepresentative defects: planted bugs are easier, or harder, than real ones. Leakage: the defect list, branch names or commit messages reach the reviewer's context. Non-determinism: one run per pull request hides variance; rerun, and report the spread. Grader bias: the same person plants, reviews and classifies; fix the matching rules in advance. Order effects: reviewing yourself after the bot anchors you; do yours first.
+
+In production, where there is no planted set, a team measures four things. The share of bot comments acted on, a precision proxy. Escaped defects later traced to reviewed pull requests, a recall proxy. The time from opening a pull request to its first review, and to merge. And the distribution of pull request sizes over time.
+
+The values: measure them on your own repository. Agile Application Security chapter 10 reports, for Microsoft, 2 to 6 hours a week of reviewing per developer, and about a day of waiting for feedback.
+
+Recap of part six. Seal the defect list first, mix defect classes, review yourself before the bot, and log every finding with its verdict and the reviewer's configuration. Ten defects give a wide Wilson interval, roughly 0.40 to 0.89 around 0.70, so report counts and treat comparisons as smoke tests. Guard against unrepresentative defects, leakage, non-determinism, grader bias and order effects; in production, use proxies.
+
+You should be able to: describe the planted-defect protocol and why the list is sealed; state the Wilson interval in words and give the interval for 7 of 10; name the five threats; and name the four production proxies and which of precision and recall each approximates.
+
+Part seven. The deck's pitfalls.
+
+Three frames of pitfalls.
+
+Pitfalls 1: trusting the gate. An AI reviewer as the only gate: it is a second opinion, not an owner, and a green AI review is read as approval, which is automation bias. Approving because the agent's own tests pass: audit the tests first, as unit 07 teaches; the same agent wrote both. Merging code nobody can explain: the cost arrives at the first incident. Relying only on automated review: Agile Application Security chapter 10 says automated scanning is "not a substitute for manual code reviews. This is a case of AND, not OR."
+
+The pitfall box: an AI reviewer that reads untrusted pull request text is itself an injection target, a topic for class 10. Do not give it write or merge permissions.
+
+Pitfalls 2: noise and lost recall. A flood of low-confidence nits: reviewers then skim and miss the one real defect; rule 12 says one high-value finding well explained beats ten shallow ones. "Only report high-severity issues": it silently caps recall, by proposition 3; rank instead. Measuring a reviewer by how many comments it writes, instead of recall and precision against known defects. Prompt rules instead of build rules: if a property matters, make CI fail on it. Findings without scenarios, like "this looks suspicious", which is rule 16: they cannot be refuted, so they cost the author time.
+
+Pitfalls 3: design judgements gone wrong. Reviewing the diff in isolation: missed invariants, duplicates and new coupling live in unchanged code, by proposition 1. Treating textual similarity as duplication and "fixing" it into a wrong abstraction: DRY is about knowledge, and two rules that look alike today may diverge tomorrow. Demanding interfaces everywhere: the Gang of Four's "program to an interface" targets things likely to vary; a one-implementation interface plus a factory is slop, as in worked example 5. Blocking on taste, which is rule 20: distinguish "this is wrong" from "I'd prefer". Including a working exploit payload in a security finding, rule 6: describe the class, the path and the fix.
+
+Recap of part seven. The pitfalls fall into three groups: trusting a single automated gate or the agent's own tests; drowning real defects in noise or filtering them away; and design judgements that ignore context, confuse text with knowledge, demand needless interfaces, block on taste, or ship an exploit.
+
+You should be able to name at least four pitfalls from each group and the rule or proposition behind each.
+
+Part eight. The in-class exercises.
+
+Four exercises. Each is read, then a pause, then the answer with its reasoning.
+
+Exercise 1: Colada. This is The Pragmatic Programmer, exercise 26, and Lista L08 question 3. Hunt and Thomas, chapter 5, section 26, exercise 26, printed page 143. "Determine if the method calls shown are allowed according to the Law of Demeter." This example is in Java.
+
+The class Colada has two private fields: a Blender called my blender, and a Vector called my stuff. Its constructor creates both, a new Blender and a new Vector. A private method, do something, makes one line of calls: it asks my stuff for its elements, and passes that result to my blender's add-ingredients method.
+
+Pause here and decide which calls are allowed before you go on.
+
+The answer. My blender and my stuff are fields of Colada, and the constructor creates both, so they are directly held components, and also objects it created. My stuff's elements method returns an Enumeration that is only passed on, never called. Passing a value along is not a Demeter violation; calling methods on it would be.
+
+So both calls, add-ingredients and elements, are allowed. That agrees with the book's answer in Appendix B, page 294.
+
+The key idea: an AI reviewer that flags every chained-looking line is noisy. Demeter is about whose methods you call, not how many dots appear.
+
+Exercise 2: physical decoupling. This is The Pragmatic Programmer, exercise 24, and Lista L08 question 5. Chapter 5, section 26, exercise 24, printed page 143. "Which of the following C plus plus header files is more tightly coupled to the rest of the system?"
+
+Two C plus plus headers side by side. The first, person1 dot h, includes the date header, and declares a class Person1 with a private Date member, my birthdate, held by value, and a public constructor taking a reference to a Date. The second, person2 dot h, has only a forward declaration of class Date, and declares a class Person2 with a private pointer to a Date, my birthdate, and a public constructor taking a reference to a Date.
+
+The deck also cites the book's box "Physical Decoupling", on page 142: large projects that ignore physical design "wind up with build cycles that are measured in days and unit tests that may drag in the entire system as support code".
+
+Pause here and decide which header is more tightly coupled before you go on.
+
+The answer. Person1 holds a Date by value, so the compiler needs the size of Date; the date header must be included, and every client of Person1 includes it too. Person2 holds a pointer and takes a reference, both of known size, so the forward declaration of class Date suffices. So person1 dot h is more tightly coupled. That is the same as the book, Appendix B, page 293.
+
+The review angle. The same holds for C sharp project references and Python imports: an import edge is efferent coupling, C sub e, even when no method is called across it. A rule "no new project reference without a reason" catches the agent habit of adding references to make code compile.
+
+Exercise 3: which Split is more orthogonal? This is The Pragmatic Programmer, exercise 1, and Lista L08 question 1. Chapter 2, section 8, exercise 1, printed page 43. "You are writing a class called Split, which splits input lines into fields. Which of the following two Java class signatures is the more orthogonal design?"
+
+Split1 has a constructor that takes an input stream reader, a method read-next-line that may throw an input-output exception, a method num-fields, and a method get-field that takes a field number. Split2 has a constructor that takes a line, as a string, plus the same num-fields and get-field methods.
+
+Pause here and choose before you go on.
+
+The answer: Split2. It does one job, splitting a line, and ignores where lines come from, so a new input source never touches it, and its tests need no reader. Split1 mixes input and output with splitting. That agrees with the book, Appendix B, page 279.
+
+Exercise 4: compute and decide. Two items.
+
+Item a: a review bot makes 40 comments, 8 of them useful, all matching planted defects, and flags 6 of 10 planted defects. Compute precision, recall and F1. Is it worth keeping?
+
+Item b: a module has C sub a equal to 6 and C sub e equal to 2. Compute I. Is it stable?
+
+Pause here and work out both before you go on.
+
+The answers, from the numbers script.
+
+For item a: precision equals 8 over 40, which is 0.2. Recall equals 6 over 10, which is 0.6. F1 equals two times 0.2 times 0.6, over 0.8, which is 0.3. Four out of five comments are noise: people will stop reading it, and its practical recall collapses. Keep it only if it can rank, so that people read the top few, or if it can be narrowed to the classes where it is precise. And measure again on more than 10 defects before deciding: the Wilson 95 per cent interval for 6 of 10 runs from 0.313 to 0.832.
+
+For item b: I equals 2 over 6 plus 2, which is 0.25. It is fairly stable: many modules depend on it, so changes to it ripple and deserve a careful review.
+
+Recap of part eight. Demeter is about whose methods you call: passing a returned value along is fine. A by-value member forces an include and couples every client. Orthogonality means one job per class, with input kept out of parsing. And a bot with precision 0.2 trains people to ignore it unless it ranks or narrows.
+
+You should be able to answer all four exercises without notes and give the reason behind each answer.
+
+Part nine. The wrap-up: lab, readings, self-check, summary and next class.
+
+The lab brief. Lab 08, AI code review: recall on planted defects. It lives in the lab-08 AI code review folder under Labs, and uses C sharp, an ASP.NET Core minimal API, and xUnit. Five tasks.
+
+One, do CS146S's Code Review Reps, from week 7 of the Fall 2025 assignments repository. Two, build a small orders API with passing tests, using dot NET build and dot NET test. Three, write 5 custom review rules where your reviewer reads them. Four, plant 10 known defects, about 4 logic, 3 security and 3 design, across 3 to 5 pull requests, and seal the defects file first. Five, review each pull request yourself first, then run the AI reviewer, and classify every finding.
+
+The measurable output: recall, overall and by class; false positives; and real unplanted issues, for you and for the AI reviewer; plus how many of the 5 custom rules fired correctly. Report counts.
+
+The deliverables: the service folder; the defects file; the rules file; the findings CSV file; a results file; a transcript folder; and a reflection file of 300 words, written without AI.
+
+The readings. Books first. Gamma and colleagues, Design Patterns, chapter 1, Introduction, and chapter 2, A Case Study, for designing for change. Hunt and Thomas, The Pragmatic Programmer, chapter 2, sections 7 and 8, and chapter 5, section 26, for DRY, orthogonality and Demeter. Richards and Ford, Fundamentals of Software Architecture, chapter 3, Modularity, and chapter 6, for metrics and fitness functions. Bell and colleagues, Agile Application Security, chapter 10, Code Review for Security, for security review.
+
+Then the web readings, by name. "How to review code effectively", by a GitHub staff engineer, on the GitHub blog. Cloudflare's "AI code review", on the Cloudflare blog. Greptile's "How to build a code review agent", on the Greptile blog. Graphite's "AI code review implementation best practices", in Graphite's guides. The paper "AI-Assisted Assessment of Coding Practices in Modern Code Review", on arXiv. And the SlopCodeBench site.
+
+The self-check questions are the eight that open the self-test, part fourteen; you will hear them there with pause cues and answers.
+
+The summary, six lines. One: generation is cheap; acceptance is the bottleneck; review judges intent, design and risk. Two: a finding is location, claim, scenario, severity and confidence; without a scenario it cannot be refuted. Three: a reviewer is a classifier; measure precision and recall on sealed planted defects, by class, with honest error bars. Four: reviewers miss what they cannot see, which is proposition 1; severity filters cap recall, proposition 3; ranking loses nothing, proposition 2. Five: layer the pipeline: deterministic gates, AI specialists with rules and context, humans by risk. Six: defend design, meaning DRY, orthogonality, Demeter, and D from the main sequence, with fitness functions in CI, not with prompts alone; and ask "what would I delete?".
+
+Next class. The figure shows class 08, review and design quality, pointing to class 09, debugging, refactoring and legacy code with AI. Today the code was new and the question was whether to accept it. Next, the code is old, untested, and nobody understands it. The main book is Feathers, Working Effectively with Legacy Code: seams, characterization tests, and dependency-breaking techniques. Carry over: fitness functions and the review checklist become the safety net for agent-driven refactors.
+
+The key idea, as homework: before next class, pick a module in your repository with no tests that you would be afraid to let an agent change.
+
+Recap of part nine. The lab measures recall by class on ten sealed, planted defects, for you and for the AI reviewer, and reports counts. The readings are four books and six web pieces. The summary is six lines, ending with "what would I delete?".
+
+You should be able to list the lab's five tasks, its measurable output and its seven deliverables, and recite the six summary lines.

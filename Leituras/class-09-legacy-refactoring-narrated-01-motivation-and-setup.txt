@@ -1,0 +1,167 @@
+Class 09, Debugging, Refactoring and Legacy Code with AI, part 1 of 5: motivation and formal setup. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 09 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 09 slide deck, every frame of it, and from the unit rules file for unit 09, legacy refactoring. It is not a summary. Every definition, all three propositions with their arguments, the bisection bound, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has sixteen parts. Parts one to nine follow the deck in order: motivation; the formal setup; the mechanism, which is the longest part; the six worked examples; the code; the empirical side; the deck's pitfalls; the in-class exercises; and the wrap-up, with the lab, the readings and the summary. Parts ten to sixteen are the support parts: more pitfalls from the unit rules file, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition; "section 18" means its numbered section 18. Hard Parts is Software Architecture: The Hard Parts, by Ford, Richards, Sadalage and Dehghani. "Feathers" on its own means Michael Feathers' book Working Effectively with Legacy Code, and "chapter 25" means a chapter of that book unless another book is named. SWE-bench is the software engineering benchmark of Jimenez and colleagues, built from real GitHub issues. Fail-to-pass and pass-to-pass are its two test sets; the deck sometimes writes them as F2P and P2P. A PR is a pull request. An IDE is an integrated development environment. Roslyn is the compiler platform of dot NET, which also provides automated refactorings. UTC is coordinated universal time. JSON is the JavaScript Object Notation file format. Lista L09 is the course's exercise list for this class; "question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+A few letters appear in the formal parts. P is a program unit and P prime the changed unit. Lowercase x is one input, and capital X the whole input domain. "Obs of P and x" is everything an outside observer can see when P runs on x. S is the finite sample of inputs a test suite records, D is the set of inputs on which P prime behaves differently from P, and E is a set of recorded expectations. A SWE-bench task uses R sub c for the repository at commit c, I for the issue text, and delta for a candidate patch. In the bisection bound, N is the number of commits and k the number of test runs. Numbers such as 0.95 are said as written; "per cent" replaces the symbol.
+
+Code is never read aloud. That covers the C sharp, Python, C and Java listings, the shell commands, and the file layouts. You will hear what each one is for, its inputs, its steps in order, its output, and the trap that breaks it. Tables become spoken lists. Where the deck shows a figure, you will hear what it shows and its takeaway.
+
+Scope notes. This class is not one of the course's foundational classes, so this is the standard narration. All the books for this unit are on disk. The deck's readings are Feathers, The Pragmatic Programmer and Hard Parts. The unit rules file adds four more references that the deck does not use: Fowler's Refactoring, second edition, chapters 1, 2, 3, 6 and 10; Software Engineering at Google, chapters 15 and 22; Ousterhout's A Philosophy of Software Design, chapter 16; and Fowler's online refactoring catalogue. You will hear them again in the reading route. Fowler's book on disk is a web-reader print with no printed page numbers, so it is cited by chapter and refactoring name only. Where the deck and the rules file differ, this script follows the deck and says the rules-file variant once.
+
+Part one. Motivation: an agent in code nobody dares to touch.
+
+This part covers the opening frames: the agenda, where the class sits, the learning goals, and three motivating frames.
+
+The agenda has nine items. One, motivation: an agent in code nobody dares to touch. Two, the formal setup: legacy code, behaviour, unit tests, sensing and separation, seams, characterization tests, and SWE-bench tasks. Three, the mechanism: the change algorithm, three propositions about safety nets, the dependency-breaking catalogue, sprout and wrap, monster methods, debugging, SWE-bench and Agentless, and migrations. Four, six worked examples, five of them from Lista L09. Five, code: golden masters, seams and differential tests, in Python and C sharp. Six, the empirical side: measuring agent bug fixing and refactor safety. Seven, pitfalls. Eight, in-class exercises. Nine, the lab, readings, self-check and summary.
+
+Where this sits. The deck draws three boxes in a row. Class 08, AI code review and design quality, points to class 09, debugging, refactoring and legacy code, which points to class 10, security of AI code and agentic systems.
+
+Class 08 asked whether to accept new code. Today the code is old, untested, and nobody fully understands it.
+
+Stanford CS146S has no legacy-code unit. The course's syllabus research calls this gap (b), and this class fills it. Research depth comes from Cornell CS 6158, Fall 2026, which has paper weeks on fault localization for repair agents and on code translation. Agent foundations come from Berkeley CS294 and 194-196, Fall 2024, and its lecture "Agents for Software Development: SWE-agent, OpenHands", by Graham Neubig. The main book is Michael Feathers, Working Effectively with Legacy Code.
+
+The learning goals. By the end of this class you can do six things. One, reproduce, localize and fix a bug with an agent, SWE-bench style: issue text in, a patch plus a regression test out. Two, explain Feathers' definition of legacy code and why it matters more when an agent is the editor. Three, put an untested module under characterization tests before any agent refactor. Four, find seams and their enabling points, and break a dependency with a named technique. Five, add behaviour to untested code with sprout and wrap, and take a monster method apart in safe steps. Six, plan a large migration or translation as many small, verifiable, mechanical changes.
+
+The rules file lists five goals. It folds seams into a single goal, "find and use seams to break dependencies so code can run in a test harness", and it has no separate goal for sprout, wrap and monster methods. The deck's six goals are the ones followed here.
+
+The first motivating frame: legacy code, and why agents make it both easier and riskier.
+
+Feathers' working definition: legacy code is code without tests. Age and language do not matter.
+
+Agents are good at the slow parts of legacy work: reading large files, tracing call graphs, summarising history, generating many test inputs.
+
+Agents are also confident editors. Without a safety net they change behaviour "while they are there", and nobody notices until production.
+
+So the order of work is fixed. First get the code under test, then let the agent change it.
+
+The frame contrasts two ways of working, both named in Feathers chapter 2. The first, shown in a warning colour, is Edit and Pray. You plan carefully, edit, and then "poke around further to make sure that you didn't break anything". The second, shown in a safe colour, is Cover and Modify. "Covering software means covering it with tests"; the tests tell you quickly whether the effects of a change were good or bad.
+
+The second motivating frame: a concrete problem, "fix the December discount".
+
+The deck shows a short C sharp class called Invoice Service with one method, Total, which takes an invoice id. In order, the method does four things. Step one: it runs a query through a static Database helper, against the real database, to fetch the invoice's lines. Step two: it calls another static on the same helper to get the tax rate, again from the real database. Step three: it sums quantity times price over the lines. Step four: if the current month, read from the system clock, is December, it multiplies the sum by 0.95, a five per cent discount. Finally it returns the sum times one plus the tax rate, rounded to two decimal places. The deck's comments flag the three hidden dependencies: two statics that hit the real database, and a hidden clock.
+
+A ticket says the December discount is wrong. You ask an agent to fix it. It edits three lines, "tidies" the rounding, and the build is green, because there are no tests.
+
+Which behaviour did it change besides December? Nobody can say. This is Edit and Pray at machine speed.
+
+The third motivating frame: why the feedback loop has to come first.
+
+Feathers chapter 2 says good unit tests do two things: they run fast, and they help us localize problems. The deck recomputes his arithmetic with the class's numbers script. Take 30,000 tests: 3,000 classes, with 10 tests each. If each "slow" unit test takes 0.1 seconds, the whole suite takes 50 minutes. If each fast unit test takes 0.01 seconds, the whole suite takes 5 minutes.
+
+Feathers' own words: "A unit test that takes" one tenth "of a second to run is a slow unit test." So one tenth of a second is already slow.
+
+He also says, in chapter 2, what is not a unit test. A test is not a unit test if it talks to a database, communicates across a network, touches the file system, or needs special environment setup.
+
+Here is why this matters for agents. An agent runs the suite after every step. If one run takes 50 minutes, it will stop running it, and you are back to Edit and Pray. The deck adds: your own timings, measure them.
+
+Recap of part one. Legacy code is code without tests, whatever its age. Agents speed up the slow parts of legacy work, but they are confident editors, so the order is fixed: cover first, then modify. A fast suite is what keeps an agent honest, because an agent will only run a suite that finishes in minutes.
+
+You should be able to state Feathers' definition of legacy code, contrast Edit and Pray with Cover and Modify, name the three hidden dependencies in the December discount example, and redo the 50 minute versus 5 minute arithmetic.
+
+Part two. The formal setup.
+
+This part covers nine frames: the definition of legacy code, the four reasons to change software, behaviour stated precisely, sensing and separation, the two sides of a fake object, seams and enabling points, characterization tests, SWE-bench tasks as objects, and the coupling count of an extraction.
+
+Two point one. Legacy code: the definition we use.
+
+The definition is from Feathers' preface. Quote: "To me, legacy code is simply code without tests." And further: "Code without tests is bad code. It doesn't matter how well written it is … With tests, we can change the behavior of our code quickly and verifiably. Without them, we really don't know if our code is getting better or worse."
+
+Three consequences. First, the definition is operational: it points to the remedy, add tests, not to a judgement about age or style.
+
+Second, a clean module written by an agent last week, with no tests, is legacy code by this definition.
+
+Third, a corollary for agent work: the amount of autonomy an agent can take on a module is bounded by how much of the module's behaviour is pinned by fast tests.
+
+Two point two. Four reasons to change software, from Feathers chapter 1.
+
+The deck gives a table of four kinds of change, each with what changes and what must stay the same. First, adding a feature: new functionality changes; existing functionality must stay the same. Second, fixing a bug: a small part of functionality changes; everything else must stay the same. Third, refactoring, which is improving design: the structure changes; functionality must stay the same. Fourth, optimizing: resource usage changes, meaning time or memory; functionality must stay the same.
+
+Feathers: "In all four cases, we want to change some functionality, some behavior, but we want to preserve much more." And: "The big deal is that we often don't know how much of that behavior is at risk when we make our changes."
+
+Refactoring, in his words, is "improving design without changing its behavior", done as "a series of small structural modifications, supported by tests".
+
+Two point three. Behaviour, stated precisely.
+
+The first definition is observable behaviour. Take a program unit P and an input x from its input domain, capital X. The input domain includes the arguments, the state, the clock, files, and the responses of collaborators. Then obs of P and x is everything an outside observer can see: the return value, any exception, and every effect on collaborators, meaning writes, calls and messages.
+
+The second definition is a behaviour-preserving change, which is what a refactoring is. A change from P to P prime preserves behaviour on X if and only if obs of P prime and x equals obs of P and x, for every x in X.
+
+Two remarks. Exceptions and side effects are part of obs: "throws on an unknown region" is behaviour to keep.
+
+And hidden inputs, such as the clock, a global, or a database row, belong to x. If you cannot control them, you cannot even state what to preserve.
+
+Two point four. Sensing and separation, from Feathers chapter 3.
+
+The deck defines the two reasons to break a dependency, in Feathers' words. Sensing: "We break dependencies to sense when we can't access values our code computes." Separation: "We break dependencies to separate when we can't even get a piece of code into a test harness to run."
+
+In the notation just introduced: separation means you cannot run P on a chosen x, because it needs the real database or the real clock. Sensing means you cannot see part of obs of P and x, because it writes to a display, a socket, or a global.
+
+A fake object "impersonates some collaborator of your class when it is being tested". It serves both purposes.
+
+A mock object is a fake that performs "assertions internally". Feathers adds: "simple fake objects suffice in most situations."
+
+Two point five. A fake object has two sides, again from chapter 3.
+
+The deck draws Feathers' point-of-sale example with C sharp names. A box for the class Sale, with its scan method taking a barcode, calls an interface, I Display, which has a Show Line method. The interface has two implementations: the real cash register display, and a Fake Display that keeps a Last Line property. A test box reads Last Line from the fake. A note under Sale says the class under test sees only the interface side.
+
+The takeaway: one side of the fake implements the collaborator's interface, which is separation; the other side exposes to the test what was asked of it, which is sensing.
+
+Feathers: "Fake objects support real tests." The test does not prove the screen works, but it localizes a failure to Sale or not. In the book, the original classes are Sale, Display, and Fake Display with a get-last-line method; the deck has redrawn them with C sharp names.
+
+Two point six. Seams and enabling points, from Feathers chapter 4.
+
+Definition of a seam: "A seam is a place where you can alter behavior in your program without editing in that place."
+
+Definition of an enabling point: "Every seam has an enabling point, a place where you can make the decision to use one behavior or another."
+
+The deck tabulates three kinds of seam, each with how behaviour is swapped and where the enabling point is. First, the preprocessing seam, in C and C plus plus: a macro replaces a call, and the enabling point is a preprocessor define, for example one named TESTING. Second, the link seam: you link or load a different library, and the enabling point is the build script or the classpath, outside the program text. Third, the object seam: you pass or create a different object, and the enabling point is wherever the object is chosen, such as an argument or a constructor.
+
+Feathers' verdict: "In general, object seams are the best choice in object-oriented languages."
+
+Two point seven. Characterization tests, from Feathers chapter 13.
+
+The definition, in his words: "A characterization test is a test that characterizes the actual behavior of a piece of code. There's no 'Well, it should do this' or 'I think it does that.' The tests document the actual current behavior of the system."
+
+Feathers' algorithm has five steps. Step one: use a piece of code in a test harness. Step two: write an assertion that you know will fail. Step three: let the failure tell you what the behaviour is. Step four: change the test so that it expects the behaviour that the code produces. Step five: repeat.
+
+In the class's notation: choose a finite sample S, a subset of X, and record obs of P and x for each x in S.
+
+And Feathers' warning about their status: characterization tests "don't have any moral authority". They record what the code does, not what it should do.
+
+Two point eight. SWE-bench tasks, stated as objects.
+
+The definition, after Jimenez and colleagues. A SWE-bench task is a tuple of four things: R sub c, I, the fail-to-pass set, and the pass-to-pass set. R sub c is repository R at commit c, where c is the parent of the real fix. I is the issue text. The two test sets are hidden, and both are taken from the fixing PR.
+
+The fail-to-pass set, written in the benchmark in capitals with an underscore, contains the tests that fail on R sub c and pass after the gold patch, the patch that was actually merged.
+
+The pass-to-pass set contains the tests that pass both before and after.
+
+A candidate patch delta resolves the task if and only if every test in the union of the fail-to-pass and pass-to-pass sets passes on R sub c plus delta, that is, on the repository with the patch applied.
+
+Three remarks. The fail-to-pass set encodes the issue; the pass-to-pass set encodes "do not break anything else".
+
+The resolve rate of an agent equals the number of resolved tasks divided by the number of attempted tasks.
+
+And the tests are applied by the harness after the agent stops. The agent sees only R sub c and I.
+
+Two point nine. The coupling count of an extraction, from Feathers chapter 22.
+
+Definition: the coupling count is "the number of values that pass into and out of the method you are extracting." Accesses of instance variables do not count.
+
+The deck shows Feathers' Java example in two columns. On the left, a method called process takes three integers, a, b and c. It declares a local called maximum and sets it with an if-else: if a is greater than b, maximum is a, otherwise maximum is b. On the right, after extraction, the if-else is gone and maximum is set by one call to a new max method that takes a and b.
+
+The count. Two values go in, a and b, plus one value comes out, maximum. Two plus one equals 3.
+
+Low count means fewer places to get a type or a variable wrong. A count of zero, a command with no parameters and no result, is the safest of all.
+
+Use the count as a risk score when you review an agent's Extract Method steps.
+
+Recap of part two. Legacy code is code without tests, and that definition names its own remedy. Of the four reasons to change software, refactoring is the one that must keep all functionality. Behaviour is everything observable, including exceptions, side effects, and hidden inputs such as the clock. You break dependencies to separate, so you can run the code, or to sense, so you can see what it does. A fake object serves both. A seam lets you change behaviour without editing that place, and its enabling point is where the choice is made. Characterization tests record actual behaviour on a sample. A SWE-bench task is a repository at a commit, an issue, and two hidden test sets. The coupling count scores how risky an extraction is.
+
+You should be able to define observable behaviour and a behaviour-preserving change in the class's notation, say the difference between sensing and separation, name the three kinds of seam and their enabling points, recite Feathers' five-step characterization algorithm, state when a SWE-bench patch resolves a task, and compute the coupling count of Feathers' max example.

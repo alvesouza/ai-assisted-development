@@ -1,0 +1,167 @@
+Class 08, AI Code Review and Design Quality, part 2 of 5: the mechanism and the review pipeline. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. A PR is a pull request. CI is continuous integration, the build that runs on every pull request. SAST is static application security testing, meaning tools that scan source code for insecure patterns without running it. SQL is the database query language. An API is an application programming interface. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. GoF, the Gang of Four, is the book Design Patterns, by Gamma, Helm, Johnson and Vlissides. DRY means Don't Repeat Yourself. CS146S is the Stanford course this one is modelled on. Lista L08 is the course's exercise list for this class; "question 10" means a question on that list. When the deck says "rule number 4" without a file, it means rule 4 of this repository's general code-review rules file, the code review rules file in the rules folder.
+
+Part three. The mechanism: what a reviewer can see, ranking versus filtering, the main sequence, and the layered pipeline.
+
+This is the longest part. It has four propositions, then the three-layer review pipeline, then the practical tools of review: smells of AI diffs, a checklist, reviewing tests first, custom rules, and a workflow that scales.
+
+Proposition 1: a reviewer cannot flag what it cannot see. It is called evidence locality.
+
+The hypotheses. A defect d in change delta is witnessed by a set of code or documents, W sub d: the lines that, read together, show the failure scenario. A reviewer with context C reports d with a concrete scenario only if W sub d is a subset of C.
+
+The claim. If W sub d is not a subset of C, the reviewer can at best guess, and a guess fails rule 1, because it has no concrete scenario.
+
+The argument, in three steps. Step one: a concrete scenario names inputs or state and the wrong outcome; establishing the outcome needs every line on the path, that is, all of W sub d. Step two: if some witness w in W sub d lies outside C, the reviewer must assume what w does. The finding is then conditional, of the form "if the caller passes None …". Step three: rule 2, verify before reporting, removes conditional findings. So recall on d drops to zero for a disciplined diff-only reviewer.
+
+The key idea: recall on a defect class is bounded by how often its witnesses fit in the reviewer's context. Give the reviewer context, or route that class of defect elsewhere.
+
+Where the witnesses live. The deck draws a figure with the diff in the centre, inside a dashed box. The diff says that a function called find user now returns None. To its left, an unchanged caller that calls find user and then reads the user's email; a red arrow labelled "breaks" runs from the caller to the diff. To its right, the unchanged tests, which cover only the happy path. Above, the linked issue, carrying the intent. Below, the schema, the migrations and other services. All four point into the diff.
+
+The dashed box is a diff-only context. The changed return type is in the diff; the dereference that now fails is in an unchanged caller. So a diff-only reviewer has half of W sub d.
+
+Rule 10 of the code review rules file says it in words: "A diff-only review cannot see the caller that now passes null, the invariant established two functions up, or the lock the new code should have taken."
+
+Giving the reviewer context, and saying what it did not check. The deck splits this into two columns.
+
+Context worth retrieving before commenting, six items. The callers and callees of every changed symbol. The tests that exercise the changed code. The linked issue or spec, which carries the intent. Existing helpers with similar names, for DRY. The project's rules file and its module layering. And the recent history of the touched files.
+
+Honest gaps, two rules. Rule 11: "Say plainly when a check could not be performed — no test coverage available, the dependency is opaque, the migration cannot be evaluated statically. A silent gap reads as a pass." Rule 18: a 3,000-line diff is split, or reviewed in coherent slices with the slices named.
+
+In this repository, the slash pr-review skill gives the read-only reviewer subagent and the security-reviewer subagent the same diff range, the same intent and the same output contract. The rules file adds that the skill fans the review passes out to those two subagents and then merges and ranks the results.
+
+Proposition 2: ranked output, recall and precision at k. It is called monotonicity.
+
+The statement. Let the findings f sub 1 to f sub n be sorted by confidence, and let t sub k equal one if f sub k is a true positive and zero otherwise, with each defect matched at most once. Then R at k, which equals one over the size of D times the sum of t sub j for j up to k, is non-decreasing in k. But P at k, which equals one over k times that same sum, need not be monotone.
+
+The proof, in three steps. Step one: R at k plus one, minus R at k, equals t sub k plus one over the size of D, which is greater than or equal to zero because t sub k plus one is either zero or one. Step two: P at k plus one, minus P at k, equals k times t sub k plus one, minus the sum of t sub j for j up to k, all over k times k plus one. That is positive when t sub k plus one is one and P at k is below one, and negative when t sub k plus one is zero and P at k is above zero. Step three: so reading further down a ranked list never loses recall, while precision moves up and down with each label.
+
+The consequence: the reader chooses k, their attention budget, after the fact. Nothing is lost by the reviewer reporting everything.
+
+The precision and recall curve of run A, from Lista L08 question 8. Eight defects were planted. Run A reports 14 findings. Sorted by confidence, their labels are: true, true, true, false, true, true, false, true, false, false, true, false, false, false.
+
+The figure plots k from 1 to 14 on the horizontal axis. Precision at k, the solid line, starts at 1 for k equals 1, 2 and 3, drops to 0.75 at k equals 4, climbs to 0.8 at 5 and 0.833 at 6, falls to 0.714 at 7, rises to 0.75 at 8, then 0.667 at 9, 0.6 at 10, 0.636 at 11, 0.583 at 12, 0.538 at 13, and ends at 0.5 at 14. Recall at k, the dashed line, goes 0.125, 0.25, 0.375, stays at 0.375 at k equals 4, then 0.5, 0.625, stays at 0.625, then 0.75, flat at 0.75 for k equals 9 and 10, then 0.875 from k equals 11 to the end. Two red dots at k equals 4 mark run B: precision 0.75 and recall 0.375.
+
+The takeaways. Recall at k only rises; precision at k zig-zags. At k equals 6, precision is 5 over 6, which is 0.833, and recall is 5 over 8, which is 0.625, both better than run B. The values were computed by a numbers script in the scratch folder and by the Lista L08 checker script.
+
+Proposition 3: a severity filter caps recall. It is called the filtering bound.
+
+The hypotheses: the instruction "only report issues of severity at least tau" is obeyed, and D sub tau, a subset of D, is the set of defects with severity at least tau. The claim: recall is at most the size of D sub tau over the size of D, whatever the model's skill.
+
+The proof, in two steps. Step one: every reported finding has severity at least tau, so every true positive is in D sub tau, which means TP is at most the size of D sub tau. Step two: divide both sides by the size of D.
+
+The example from Lista L08 question 8. The size of D is 8, with three high-severity defects. Run B, told "only high severity", gets recall 3 over 8, which is 0.375: exactly the cap. Its recall is 3 out of 3 on high-severity defects and 0 out of 5 on medium ones.
+
+The model did not get better. The threshold moved, and the medium defects vanished without trace.
+
+Rule 4 of the code review rules file: "instructions to report only high-severity issues measurably reduce recall on current models — they obey, and real defects go unreported. Coverage first, ranking second."
+
+Proposition 4: D, here meaning the distance from the main sequence, is a normalised distance.
+
+The statement. If A and I both lie between zero and one, then D, the absolute value of A plus I minus one, lies between zero and one; and D equals the square root of two times the Euclidean distance from the point with coordinates I and A to the line A plus I equals one.
+
+Step one: the ranges. A is a count of abstract types over all types, so A lies between zero and one. For I: C sub a and C sub e are both at least zero. If their sum is positive, then C sub e lies between zero and C sub a plus C sub e, which gives I between zero and one. Otherwise I is zero by convention.
+
+Step two: the range of D. A plus I lies between zero and two, so A plus I minus one lies between minus one and one, and its absolute value lies between zero and one. D equals zero exactly on the main sequence. D equals one only at the two corners, the origin and the point where both are one.
+
+Step three: the geometry. The distance from a point x, y to the line a x plus b y plus c equals zero is the absolute value of a x plus b y plus c, over the square root of a squared plus b squared. With a and b both one and c equal to minus one, the distance is the absolute value of I plus A minus one, over root two, which is D over root two. That completes the proof.
+
+The deck's check, from the numbers script: at I equals 0.5 and A equals 0.125, D is 0.375, the Euclidean distance is 0.2652, and the ratio is 1.4142, the square root of two.
+
+The main sequence, with the five modules of Lista L08 question 7. The figure is a unit square with I on the horizontal axis and A on the vertical. A blue diagonal runs from the top-left corner to the bottom-right: the main sequence. A red quarter-circle at the origin is labelled pain; a grey quarter-circle at the top-right corner is labelled uselessness. Five modules are plotted. Api at I equals 1, A equals 0, on the line. Orders at I 0.5, A 0.125. Billing at I 0.75, A 0.1667. Contracts at I 0, A 0.8. And Shared at the origin.
+
+The comments. Shared has I equals 0, A equals 0, and D equals 1. It is concrete code that others depend on: every change ripples, and nothing can be substituted. Agents tend to add "helpers" to such a shared module; the review question is whether the knowledge belongs to one owning module. Contracts has I equals 0, A equals 0.8, D equals 0.2: stable and abstract, as it should be.
+
+FSA chapter 3, quoted: "Classes that fall too far into the upper-righthand corner enter into what architects call the zone of uselessness" … "the lower-lefthand corner enter the zone of pain".
+
+The layered review pipeline. The figure is a row of five boxes. A pull request from an agent goes to layer 1, deterministic: build, lint, types, tests, SAST and fitness functions. Then to layer 2, AI specialists with rules and repository context. Then to layer 3, human review scaled by risk. Then to merge. A red arrow returns from layer 1 to the pull request: on failure, back to the author or the agent.
+
+Three points. Order the layers by cost: each layer is more expensive per finding than the one before, so the cheap layers filter first. The unit rules file says "Never spend model tokens on what a linter decides"; likewise, never spend human attention on what a model reliably catches. And the CS146S Fall 2026 week 6 reading is called "Layered Code Review and Risk-Based Human Oversight".
+
+Layer 1: the deterministic gate. Anything a tool can decide with certainty belongs here: formatting, compile errors, type errors, failing tests, known insecure patterns, and forbidden dependencies.
+
+The deck shows one shell line for C sharp, taken from the rules file's code patterns. In order: run dot NET format in verify-no-changes mode, so it fails if any file would be reformatted; if that passes, run dot NET build with warnings treated as errors; if that passes, run dot NET test. The steps are chained so the first failure stops the gate. The trap: without the verify flag, the formatter silently rewrites files instead of failing.
+
+Treating warnings as errors matters. For example, the C sharp compiler warning CS0472, "always false", fires on a null check of a decimal; worked example 5 relies on that.
+
+SAST: Semgrep rules, or Bandit with its check B608 for SQL built from strings, flag f-string SQL on every pull request. That is Lista L08 question 10, item b.
+
+Fitness functions, shown in the code part: a forbidden import or a dependency cycle fails the build before any human reads the pull request.
+
+The key idea: a rule enforced by a failing build beats a rule in a prompt. Rule 14: no style comments where a formatter or linter exists.
+
+Layer 2: review architectures. The figure shows "diff plus repository context" fanning out to three specialists, security, correctness and design, which all feed a coordinator that dedupes, ranks and caps, which then posts the pull request comments.
+
+Three architectures. Single pass: one prompt over the diff; cheap, shallow, noisy. Specialists plus coordinator: narrow prompts per concern, with one agent that merges and ranks; that is Cloudflare's design, described in "Coordinating Specialist Review Agents at Scale". Context-rich: the reviewer can search the repository, history and docs before commenting; that is Greptile's "Beyond the Diff".
+
+The coordinator's job is precision: dedupe, rank, and drop style nits that a linter owns.
+
+Review in passes, one question each. The figure is a chain of six passes: correctness, then security, then data and concurrency, then performance, then tests, then maintainability.
+
+Rule 7: "Review in passes with distinct objectives rather than one pass looking for everything … A single pass reliably degrades into style comments."
+
+Each pass gets the same diff range, intent and output contract; the merge step dedupes and ranks, by rule 8: blocking, then non-blocking, then suggestions.
+
+The same observation holds for humans, in Agile Application Security chapter 10: understanding the code takes most of a reviewer's time, "which is why most review comments are about readability".
+
+And for the performance pass, rule 17: "This might be slow" is not a finding without a measurement.
+
+Layer 3: risk-based human oversight. The figure: a pull request goes to a "classify risk" box, using paths, size and type, which routes it three ways. Low risk: CI plus AI review, and auto-merge allowed. Medium risk: CI plus AI review plus one human. High risk: a specialist human plus a threat model.
+
+High-risk signals: authentication, payments, migrations, concurrency, cryptography, infrastructure, public API changes, and large diffs. Low-risk changes: docs, tests-only changes, dependency patch bumps with green CI, and generated clients.
+
+Encode the routing in the CODEOWNERS file and in branch protection, not in memory. Agile Application Security chapter 10 likewise focuses manual security review on high-risk code: authentication, input handling and cryptography.
+
+Typical smells of AI-generated diffs. Eight of them.
+
+One, re-implementation: a new parse-date function next to the existing one. Two, over-defensive code: checks for impossible states, or a try block that catches every exception and does nothing. Three, speculative generality: interfaces with one implementation, configuration for constants. Four, scope creep: "while I was there" renames and reformatting.
+
+Five, tests that mirror the code: assertions recomputed with the same logic. Six, weakened tests: a failing assertion deleted or loosened. Seven, hallucinated APIs or packages: a method that does not exist, or a dependency name nobody owns. Eight, narrating comments: a comment that says "loop over items" instead of stating the constraint.
+
+The pitfall box: "All tests pass" is not evidence when the same agent wrote both the code and the tests. Read the test diff first.
+
+A review checklist for AI diffs, in eight items.
+
+One, intent. Does the diff do what the issue or spec asks, and nothing else? Is there scope creep?
+
+Two, tests. Were tests added, changed or deleted? Does each new test fail without the change? Was any assertion loosened?
+
+Three, reuse. Does it duplicate a helper, type or pattern that already exists? Search the repository.
+
+Four, dependencies. Do the new packages exist, are they the intended ones, and are they pinned and licensed?
+
+Five, errors. Broad catches, swallowed exceptions, retries without limits, missing timeouts?
+
+Six, security. Untrusted input at a trust boundary: SQL, shell, paths, deserialization, secrets in code or logs?
+
+Seven, design. New coupling across layers, Law of Demeter violations, abstractions with one user?
+
+Eight, ownership. Can you explain every line, and would you accept it from a human?
+
+The source note: Agile Application Security chapter 10 says checklists "should be short and focused" and remind reviewers of "things that tools won't find for you"; build them "from issues that you find in production or in pen testing".
+
+Review the agent's tests before its code. The standing rule from Brown's Agentic Studio: the agent's tests must pass review before its code does.
+
+Five checks on the test diff. Does each new test fail on the parent commit? Run it. Are the oracles exact, meaning values, exceptions and side effects, or vague, like "is not None" or "greater than zero"? Were existing tests modified, and why; did an expected value change? Are the boundaries covered: empty, one, many, invalid, and limits? And do mocks replace the very thing under test?
+
+Mutation testing from class 07 gives a number: surviving mutants in the changed lines point at weak tests.
+
+Custom review rules: concrete and checkable. The deck shows a rules block headed "Review rules, read by the AI reviewer on every PR", with five rules.
+
+R1: SQL is parameterized; flag any string interpolation or concatenation passed to the execute or query calls. R2: no new date and time parsing outside the dates module in utils. R3: domain code, in the Shop Domain project, must not reference Shop Infrastructure; flag new using or import lines. R4: every new public function has a test that fails without it. R5: no catch of the general Exception type, in Python or C sharp, without a rethrow or a log line that includes the exception.
+
+Two format lines close the block. One comment per finding: rule id, file and line, why, and fix. And: do not comment on formatting; the linter owns it.
+
+The point: good rules name a location, a pattern and a fix. "Write clean code" is not a rule; it generates noise. R1 and R3 can also be layer 1 checks, and you should move them there when you can.
+
+A rule in this repository's format, with Why and Check. The deck shows rule 7 from the unit rules file's code patterns. The rule: every public endpoint checks object ownership in the data-access layer. Its Why: missing object-level authorization is invisible in a controller diff. Its Check: search the handlers for the Authorize attribute without a repository-level owner filter.
+
+Four points. The Why lets a reviewer, or a later maintainer, judge edge cases instead of applying the rule blindly. The Check makes the rule falsifiable: a reviewer can show it fired, or did not. A finding cites it as the pack id and number 7; disagreement then becomes a proposed edit to the rule, not an argument in a pull request thread. And this rule targets exactly the F2 finding of worked example 2, the missing ownership check.
+
+A review workflow that scales, in seven steps.
+
+Step one, small pull requests: one intent per pull request; ask the agent to split large changes. Step two, the agent writes the pull request description: what, why, alternatives rejected, risks, and how it was tested. Step three, an agent self-review pass against the rules file before a human sees it. Step four, automated gates: linters, tests, SAST, fitness functions, and the AI reviewer. Step five, human review by risk tier: read the tests first, then the diff, then the context around it. Step six, defend it: the author, meaning you, not the agent, can explain every line in review. Step seven, approve with a reason when the change is good; that is rule 13, because a process that only objects trains people to route around it.
+
+Recap of part three. Proposition 1: a disciplined reviewer reports a defect only if all its witnesses are in its context, so recall per defect class is bounded by context. Proposition 2: recall at k never falls as you read down a ranked list, while precision zig-zags, so reporting everything and ranking loses nothing. Proposition 3: a severity filter caps recall at the share of defects above the threshold. Proposition 4: D lies between zero and one and is root two times the geometric distance to the main sequence. The pipeline runs deterministic gates, then AI specialists with context, then humans by risk, cheapest first. Smells, a checklist, tests-first review, rules with Why and Check, and a seven-step workflow make it practical.
+
+You should be able to: state and prove each of the four propositions; read the precision and recall curve of run A and give its values at k equals 6; explain why run B's recall is exactly 0.375; name the three layers and what belongs in each; list the six review passes in order; name the eight smells and the eight checklist items; and write a custom rule with a location, a pattern, a fix, a Why and a Check.

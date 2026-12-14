@@ -1,0 +1,249 @@
+Class 09, Debugging, Refactoring and Legacy Code with AI, part 3 of 5: worked examples and code. A narrated script for listening, one track of the full class narration.
+
+Part four. Worked examples.
+
+This part covers the six worked examples, in fifteen frames. Example 1 separates the motivating Invoice Service and pins it. Example 2 characterizes a pricing method. Example 3 builds seams for a clock and a static database helper. Example 4 refactors a state-rate conditional from The Pragmatic Programmer. Example 5 grades patches the SWE-bench way. Example 6 is about bisect, flakiness, and auditing an agent's fix. Examples 2, 3, 5 and 6 are original exercises from Lista L09, questions 7, 8, 9 and 10; example 4 is question 4 on that list.
+
+Worked example 1, in C sharp: separate the Invoice Service.
+
+The problem: get the motivating Total method of Invoice Service into a harness without changing its behaviour.
+
+The method: there are two separation problems, the Database statics and the system clock, and nothing to sense, because the result is a return value. So the techniques are Extract Interface plus Parameterize Constructor.
+
+The refactored code, as order of operations. First, a new interface, I Invoice Data, declares two methods: Lines, which takes an invoice id and returns a read-only list of lines, and Tax Rate, which returns a decimal. Second, Invoice Service now takes two constructor parameters: an I Invoice Data called data, and a Time Provider called clock. Third, a no-argument constructor forwards to the new one, passing a new Db Invoice Data and the system Time Provider. Fourth, the body of Total keeps its old logic, but reads through the seams: it sums quantity times price over the lines from data; if the local month from the clock is 12, it multiplies the sum by 0.95; and it returns the sum times one plus the tax rate from data, rounded to two decimals.
+
+The deck's source note explains three choices. Db Invoice Data simply forwards to the old statics. The no-argument constructor keeps every existing caller compiling. And the clock is read as local time, through the get-local-now method, because the original read local time.
+
+Keeping local time matters: example 3 shows why a seam that switches to UTC is a behaviour change.
+
+Worked example 1, continued: pin it, then let the agent fix December.
+
+The test is an xUnit theory with two data rows. Each row gives a month and an expected total, written as a string. Row one: month 6, expected 106.00, with the comment "observed, not derived from a spec". Row two: month 12, expected 100.70, with the comment "December discount applied before tax".
+
+The test body, in order. Build a fixed clock set to the first day of the given month in 2026, at noon, with a zero offset. Build the service with a fake data source that returns a tax rate of 0.06 and a single line of quantity 2 at price 50. Parse the expected string as a decimal using the invariant culture, and assert that it equals the service's Total for invoice 1.
+
+The helpers. Fixed Clock is a Time Provider subclass that overrides the get-UTC-now method and the local time zone, which it sets to UTC. Fake Data returns the fixed lines and rate. The rules file's alternative is the Fake Time Provider class from Microsoft's time-provider testing package. The deck uses its own Fixed Clock; either works.
+
+The check. In June: 100 times 1.06 equals 106.00. In December: 100 times 0.95 times 1.06 equals 100.70. Both from the numbers script. In a scratch xUnit project, the tests pass, and the original legacy class throws when put in the harness.
+
+The interpretation. The December ticket is now a deliberate change: one expectation changes on purpose, in its own commit. Any other agent edit turns a row red.
+
+Worked example 2: characterize a pricing method. Lista L09, question 7.
+
+This is an original exercise. Its statement: "You must let an agent restructure this method. There is no specification and no test."
+
+The method is a static C sharp Total that takes a tier string, a quantity, a unit price, and an optional coupon string. Its steps, in order. Step one: t equals quantity times unit price. Step two: if the tier is "B", multiply t by 0.95. Otherwise, if the tier is "C": when the quantity is greater than 10, multiply t by 0.9; else subtract 2 from t. Step three: if the coupon is not null and starts with the letter X, subtract 5. Step four: if the coupon is exactly "XMAS" and the quantity is at least 3, multiply t by 0.97. Step five: if t is negative, set it to 0. Step six: return t rounded to two decimals, using the language's default rounding.
+
+The question has four items. Item a: the procedure when you do not know the correct output. Item b: inputs that exercise every branch and visible boundary, with the value returned. Item c: which recorded behaviours look like bugs, and what to do now. Item d: the xUnit test.
+
+Item a, the method. Call the method in a harness, assert minus 1 everywhere, run, and copy each actual value from the failure message into the assertion. That is Feathers' characterization algorithm.
+
+Item b, the recorded values: one row per branch and boundary, plus the odd cases. There are ten rows.
+
+Row one, the plain tier: tier A, quantity 1, unit 10.00, no coupon. Total 10.00.
+
+Row two, tier B, times 0.95: tier B, quantity 4, unit 2.50, no coupon. Total 9.50.
+
+Rows three and four, tier C. With quantity 11, which is above 10, the factor 0.9 applies: unit 1.00, total 9.90. With quantity exactly 10, the minus 2 applies: total 8.00.
+
+Row five, a negative total clamped to zero: tier C, quantity 1, unit 1.50, no coupon. Total 0.
+
+Row six, the X coupon and then the XMAS rule: tier A, quantity 3, unit 10, coupon XMAS. Thirty minus 5 is 25, times 0.97 is 24.25. Total 24.25.
+
+Row seven, XMAS needs a quantity of at least 3: tier A, quantity 2, unit 10, coupon XMAS. Only the X rule applies: 20 minus 5 equals 15. Total 15.
+
+Rows eight and nine, case sensitivity. Coupon lowercase "xmas" with tier A, quantity 3, unit 10: no rule fires, total 30. Tier lowercase "b" with quantity 4, unit 2.50: the tier B rule does not fire, total 10.00.
+
+Row ten, banker's rounding of 2.345: tier A, quantity 1, unit 2.345, no coupon. Total 2.34, because the midpoint rounds to the even digit.
+
+These values are as given in the list, where they were confirmed by running dotnet test. The deck re-derived them with a decimal re-implementation in the numbers script.
+
+Item c, the suspicious rows. Five behaviours look like bugs. The flat minus 2 per order for tier C. Any coupon starting with X takes 5 off. The 5 is taken before the 3 per cent. Lowercase "xmas" and "b" are not recognized. And midpoints round to even.
+
+What to do now: pin them all, and fix none in the refactor. List them in an issue; each becomes its own PR.
+
+Item d, the test. It is an xUnit theory whose data rows carry tier, quantity, unit price as a string, coupon, and expected total as a string. The deck shows four rows: the plain tier A row expecting 10.00; the tier C row with unit 1.50 expecting 0, commented "minus 2 goes negative, clamped"; the XMAS row expecting 24.25; and the 2.345 row expecting 2.34, commented "banker's rounding". A comment stands for the other six rows of the table. The body parses the unit and the expected value as decimals with the invariant culture, calls the legacy Total, and asserts equality.
+
+Why strings? Decimals travel as strings because attributes cannot hold decimal constants.
+
+The interpretation: only now may the agent refactor, with the rule that it must not edit this test file. That is Proposition 2 in practice.
+
+Worked example 3: seams for a clock and a static database. Lista L09, question 8.
+
+This is an original exercise. The constraint: existing callers create the service with a no-argument constructor, and they must not change.
+
+The class is Late Fee Service, with one method, Fee For, taking an invoice id. In order: step one, load the invoice through a static helper, Db dot Load Invoice, which opens the production database. Step two, compute the days late as the calendar date of the system clock's current time minus the due date, in whole days. Step three, if the days are zero or fewer, return zero. Step four, otherwise return the smaller of the days times 0.5 and the invoice amount times 0.1.
+
+The question has four items. Item a: which two dependencies keep Fee For out of a harness, and is each a case of sensing or of separation? Item b: choose techniques from Feathers' catalogue and show the refactored class. Item c: each seam's enabling point. Item d: tests for the due date, for four days late, and for the cap.
+
+Pause here and work out item a before you go on.
+
+Item a, the answer: the static Db Load Invoice and the system clock. Both are broken to separate. There is nothing to sense, because the result is a return value.
+
+Item b, the refactored class, as order of operations. First, a new interface, I Invoice Source, with one method, Load, taking an id. Second, a sealed class Db Invoice Source implements it by forwarding to the old static: an instance delegator over the static. Third, Late Fee Service now takes an I Invoice Source and a Time Provider in its constructor. Fourth, a no-argument constructor forwards to it with a new Db Invoice Source and the system Time Provider. Fifth, Fee For loads through the source, and computes the days from the clock's local date, as before, with the comment "local, as before". The rest is unchanged.
+
+The techniques used: Introduce Instance Delegator plus Extract Interface for the static, and Parameterize Constructor for both dependencies. The list writes the constructors out explicitly; the deck uses the primary-constructor form, which is equivalent. A smaller-diff alternative is Extract and Override Call, shown in Code 4.
+
+Item c, the enabling points. Both seams are object seams. The enabling point is the constructor call: the no-argument constructor in production, with the real database and the system clock; and the two-argument constructor in the test, with a fake source and a fixed clock.
+
+Item d, the tests. Use a fixed clock in UTC and one fake invoice due on 2026-03-10, with amount 100. The fee is the minimum of 0.5 times the days and 0.1 times 100.
+
+Test one: today is 2026-03-10. Days late: 0. Expected fee: 0.
+
+Test two: today is 2026-03-14. Days late: 4. The fee is the minimum of 2.0 and 10, so 2.0.
+
+Test three: today is 2026-05-01. Days late: 52. The fee is the minimum of 26 and 10, so 10, the cap.
+
+The list's four tests passed under dotnet test; the fourth one shows that the legacy class throws in the harness. The day counts were recomputed in the numbers script.
+
+The interpretation. A seam must not change behaviour. Switching to the clock's UTC time "while we are here" would change the fee near midnight. That is the kind of silent edit to look for in an agent's diff.
+
+Worked example 4: refactor the state-rate conditional. Lista L09, question 4.
+
+The source: Hunt and Thomas, The Pragmatic Programmer, chapter 6, section 33, Exercise 38, printed page 188, PDF page 214. The answer is in Appendix B, page 302. The statement: "The following code has obviously been updated several times over the years, but the changes haven't improved its structure. Refactor it."
+
+The code, a C fragment, has three branches. If the state is Texas: rate is the Texas rate; amount is base times the Texas rate; and calc is 2 times basis of amount, plus extra of amount times 1.05. Else, if the state is Ohio or Maine: rate is the Ohio rate if the state is Ohio, otherwise the Maine rate; amount is base times rate; calc is the same expression; and, if the state is Ohio, points is set to 2. Otherwise, for every other state: rate is 1; amount is base; and calc is the same expression again.
+
+The method. This is legacy code in Feathers' sense, so pin it first. Record the four outputs, rate, amount, calc and points, for every state, meaning Texas, Ohio, Maine and two others, for several bases, and with an initial value of points of 0 and of 7. The two initial values are there to pin that points is unchanged outside Ohio.
+
+The steps. Ask what varies. Only the rate, by state, and one Ohio side effect. Calc is the same expression in all branches, and amount equals base is the same as base times 1.
+
+The refactored version, in Python, as order of operations. A rate table maps Texas, Ohio and Maine to their rates; every other state defaults to 1. A points table maps Ohio to 2; every other state leaves points unchanged. The new function looks up the rate with a default of 1, computes amount as base times rate, computes calc once with the shared expression, and returns rate, amount, calc, and the points lookup with the incoming points as default.
+
+The check: build every combination of 5 states, 7 bases and 2 initial points values, which is 5 times 7 times 2 cases. Collect the cases where the old function and the new function disagree, and assert that there are none. The old function is the printed code transcribed, and basis and extra are stand-ins, because the exercise does not define them. The file is the refactor-rates script in the list's check folder for L09.
+
+The observed result: 70 cases, 0 differ. It was rerun for this deck. Only then is the old function deleted.
+
+The answer: a rate table with default 1, one computation of amount and calc, and the single Ohio rule for points. The book's answer, on page 302, uses a rate-lookup array, and says: "make sure that every test is performed just once, and make all the calculations common".
+
+What this unit adds to the book's answer: the differential test that shows the refactoring preserved behaviour, including the easy-to-miss "points unchanged" path, through the initial values 0 and 7.
+
+The agent prompt that follows from this: "first a golden-master test over these inputs; then the refactoring; tests green; do not edit the test".
+
+The key idea of the frame. PP section 33 quotes Fowler: "Don't try to refactor and add functionality at the same time"; "Make sure you have good tests before you begin"; "Take short, deliberate steps".
+
+Worked example 5: grade patches the SWE-bench way. Lista L09, question 9.
+
+This is an original exercise. Before the fix, with the fixing PR's tests added, tests t one to t four pass and t five and t six fail. After the gold patch, all six pass. Three agent patches are run.
+
+Patch P1: t one to t five pass, t six fails.
+
+Patch P2: t one and t two pass, t three fails, and t four, t five and t six pass.
+
+Patch P3: all six pass.
+
+Four items. Item a: which tests are fail-to-pass and which are pass-to-pass? Item b: which patches resolve the task? Item c: P2's author says t three "tested the old, buggy behaviour". Does that count? Item d: 13 of 40 tasks are resolved; what is the rate, and why hide the tests?
+
+Pause here and work out all four items before you go on.
+
+Item a. Fail-to-pass means fail before and pass after the gold patch: t five and t six. They encode the issue. Pass-to-pass means pass before and after: t one to t four. They are the regression guard.
+
+Item b. A patch resolves the task if and only if every test in both sets passes. P1 fails t six, so the issue is only partly fixed. P2 breaks t three, a regression. Only P3 resolves the task.
+
+Item c. It does not count. The gold patch kept t three passing, so the task's definition of correct includes t three. If t three really pinned a bug, the task is mis-specified, and human review of tasks removes such cases rather than accepting P2.
+
+Item d. 13 divided by 40 equals 0.325, that is, 32.5 per cent. The tests are hidden because an agent that can read them can satisfy them instead of the issue, by special-casing inputs or by editing tests. That is reward hacking.
+
+The interpretation. Pass-to-pass is the other half of Proposition 3: a fix is judged by what it breaks as well as by what it repairs. The numbers are reproduced by the L09 check script in the list's check folder.
+
+Worked example 6: bisect, flakiness, and an agent's fix. Lista L09, question 10.
+
+This is an original exercise. Invoice totals are wrong in production. Version 1.4 was correct, and there have been 300 commits since.
+
+Item a: what is the worst-case number of bisect runs?
+
+Item b: the reproducer fails spuriously on a good commit with probability 0.1. In the worst case, all nine steps test good commits. What is the probability of being misled with one run per step? And with the rule "bad only if all 3 runs fail"?
+
+Item c: the agent's fix, with the suite green. The deck shows a diff in Python, described here in order. First, in an existing test, the asserted invoice total for the order with a coupon and a backorder is changed from 118.37 to 118.38. Second, in the invoice-total function, a new branch is added at the top: if the order's coupon is "XMAS" and the order is backordered, return the raw total times 0.97, rounded to two decimals. The rest of the function is unchanged.
+
+Pause here and work out items a and b before you go on.
+
+Item a. The ceiling of log base 2 of 300 is the ceiling of 8.23, which is 9 runs.
+
+Item b, single runs. Each good commit is judged correctly with probability 0.9, so all nine are judged correctly with probability 0.9 to the power 9, which is 0.3874. The probability of being misled is 1 minus 0.3874, which equals 0.6126.
+
+Item b, triple runs. A good commit is misjudged only if all three runs fail, with probability 0.1 cubed, which is 0.001. The search is misled with probability 1 minus the quantity 1 minus 0.001, to the power 9, which equals 0.00896. The price is 9 times 3, that is 27 runs. These numbers come from the numbers script.
+
+Now pause again and audit the agent's fix in item c before you go on.
+
+Item c, the audit, in three points.
+
+First, the fix edits the expected value of an existing test to match the new output. The test no longer pins old behaviour. That is Proposition 2.
+
+Second, it special-cases the exact input of the failing scenario. Nothing explains why XMAS with a backorder should differ. That is programming by coincidence, PP section 31, and reward hacking, in one diff.
+
+Third, what to require instead: a test that fails before and passes after the fix, without editing existing assertions, which is fail-to-pass plus pass-to-pass; the root cause tied to the first bad commit found by bisect; the fix placed at that cause; and tests and code changed in separate, reviewable steps.
+
+The key idea: before bisecting, make the failure deterministic, by fixing the seed, the clock, and the ordering. Repetition buys reliability at a cost of runs; determinism buys it for free.
+
+Recap of part four. Example 1 separated the Invoice Service with Extract Interface and Parameterize Constructor and pinned 106.00 and 100.70. Example 2 pinned ten rows of a pricing method, including five suspicious behaviours that are pinned and filed, not fixed. Example 3 built two object seams whose enabling point is the constructor call, and warned that switching to UTC would be a silent behaviour change. Example 4 refactored the state-rate code into a table and proved it with 70 cases, 0 differing. Example 5 showed that only a patch passing both test sets resolves a task, and that 13 of 40 is 32.5 per cent. Example 6 showed that bisecting 300 commits takes 9 runs, that a 10 per cent flaky reproducer misleads the search with probability 0.6126, that three runs per step cut that to 0.00896 at 27 runs, and that an agent's fix which edits an assertion and special-cases an input proves nothing.
+
+You should be able to redo the arithmetic of every example, list the ten characterization rows of example 2 and the five suspicious behaviours, name the enabling points in example 3, explain why the points values 0 and 7 matter in example 4, grade the three patches in example 5, and compute both misleading probabilities in example 6.
+
+Part five. Code.
+
+This part covers five code frames: a golden master in Python, Parameterize Constructor in Python, a differential test, Sprout Method and Extract and Override Call in C sharp, and the shell routine for verifying an agent's refactor.
+
+Code 1, in Python: a golden master over many inputs.
+
+What it is for: to pin a legacy function, here a quote function from the legacy pricing module, which stays untouched, over many inputs at once.
+
+The steps. First, build the list of cases as every combination of five quantities, 0, 1, 9, 10 and 999; two tiers, basic and gold; and three regions, EU, US, and an unknown region written as two question marks. Second, name a golden JSON file stored next to the test. Third, a run-all routine calls the quote function on every case and records the result under a text key for that case. If the call raises an exception, it records the text "raises" followed by the exception's type name, because exceptions are behaviour too. Fourth, the test asserts that the run-all output equals the contents of the golden file.
+
+The count: 5 times 2 times 3 equals 30 cases.
+
+How to use it: write the run-all output to the golden file once, read it, and commit it. A scratch check with a stand-in quote function recorded 30 cases, 10 of them as raises Key Error.
+
+The trap: a golden file nobody read pins whatever the code does, including an exception you did not know about.
+
+Code 2, in Python: Parameterize Constructor with defaults.
+
+What it is for: the Python version of example 3, the late-fee calculator.
+
+The steps. The Late Fees class's constructor takes two parameters with defaults: a loader, defaulting to the database's load-invoice function, and a today function, defaulting to the standard date-today function. The defaults are the old behaviour. The constructor stores both. The fee-for method loads the due date and the amount, computes the days as today minus the due date, and returns zero if the days are zero or fewer, otherwise the smaller of the days times 0.5 and the amount times 0.1.
+
+The checks. A fake loader always returns a due date of 2026-03-10 and an amount of 100. With today fixed at 2026-03-14, the fee is asserted to be 2.0. With today fixed at 2026-05-01, the fee is asserted to be 10.0.
+
+The enabling point is the constructor call. Constructing Late Fees with no arguments still uses the database and the real date, so callers are unchanged.
+
+How to verify: the asserts above, plus a check that the no-argument version still reaches the database. In the scratch run, that was a database stand-in that raises.
+
+Code 3, in Python: a differential test for a rewrite or translation.
+
+The deck shows two versions side by side.
+
+The first is property-based, the rules file's pattern. It imports the price function from the legacy module as old price, and from the rewritten module as new price. Using the Hypothesis library, it generates quantities as integers from 0 to 10,000 and tiers sampled from A, B and C, and for each generated pair asserts that new price equals old price.
+
+The second uses the standard library only, with no extra package. It takes a number of trials, 10,000 by default, and a seed, 1 by default. It creates a random generator with that seed. For each trial it draws a quantity from 0 to 10,000 and a tier from A, B and C, and asserts that new price equals old price, with the failing quantity and tier as the assertion message.
+
+Two rules. Fix the seed, so a failure reproduces exactly, as PP section 18 asks, and report the failing input in the assertion message.
+
+And add hand-picked boundaries, such as 0 and the tier thresholds, to the random inputs. Random sampling may never hit the set D of changed inputs. That is Proposition 1.
+
+Code 4, in C sharp: Sprout Method, and Extract and Override Call.
+
+On the left, Sprout Method. A Post Entries method takes a list of entries. Its only edit is one new first line: it calls a sprouted method, Unique Entries, and keeps the result as fresh. Then, as before, it posts each fresh entry and adds them all to the ledger. The sprouted method is new and written test-first: it keeps the entries whose id is not already in the ledger, removes duplicates by id, and returns a list. This is Feathers' chapter 6 Transaction Gate idea in C sharp: the legacy loop is untouched apart from one call.
+
+On the right, Extract and Override Call, the smaller-diff alternative to worked example 3. A Late Fees class's Fee For method now gets the invoice from a Load method and today's date from a Today method. Load is a protected virtual method that forwards to the legacy database's load-invoice static. Today is a protected virtual method that returns the system clock's current date. A separate testing subclass, Testing Late Fees, takes an invoice and a date in its constructor and overrides Load and Today to return them.
+
+Both versions ran in the scratch xUnit project, and 13 tests passed.
+
+Code 5: how to verify an agent's refactor, step by step.
+
+This is a short shell routine with four steps.
+
+Step one: characterization tests are read-only during the refactor. Run git diff with the exit-code option on the characterization test folder. A non-zero exit means the tests were edited.
+
+Step two: run the suite after every agent step, with coverage of the module, using dotnet test with the XPlat Code Coverage collector.
+
+Step three: one refactoring per commit, and read each diff. List the one-line log of the legacy source folder to see the commits.
+
+Step four: if a regression appeared somewhere in history, let the test search for it. Start git bisect with a bad and a good commit, then run git bisect run with a reproducer script. Exit 0 means good; 1 to 127, except 125, means bad; 125 means skip.
+
+How the steps map to the class. Step one enforces Proposition 2. Step two is the lab's coverage measurement. Step four is worked example 6, automated.
+
+The sensitivity check: change one constant in the legacy code by hand, for example 0.95 to 0.96, and confirm the suite goes red. Then revert. A suite that stays green does not sample that behaviour.
+
+Recap of part five. A golden master records many inputs, exceptions included, and must be read before it is committed. Default parameters give Python a Parameterize Constructor that leaves callers unchanged. A differential test compares old and new on the same inputs, with a fixed seed and hand-picked boundaries. Sprout puts new logic in a tested method behind a one-line edit, and Extract and Override Call is a smaller-diff seam than an interface. The verification routine locks the tests, runs the suite every step, keeps one refactoring per commit, and bisects regressions.
+
+You should be able to describe each of the five routines as order of operations, count the 30 golden-master cases, say why the random differential test needs a fixed seed and hand-picked boundaries, and explain the sensitivity check.

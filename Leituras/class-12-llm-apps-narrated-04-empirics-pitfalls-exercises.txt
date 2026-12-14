@@ -1,0 +1,249 @@
+Class 12, Building LLM-Powered Applications, part 4 of 5: empirical side, pitfalls, exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface, and an SDK is a software development kit, here a provider's client library. RAG is retrieval-augmented generation. JSON is JavaScript Object Notation, the text format the model's structured answers come in. HTTP is the web's request protocol; HTTP 429 is the status code for "too many requests", a rate limit. DDIA is Kleppmann's book Designing Data-Intensive Applications. MLDP is Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn; "DP 16" means its Design Pattern 16. FSA is Fundamentals of Software Architecture, by Richards and Ford. OWASP is the Open Worldwide Application Security Project; "OWASP LLM10" is item 10 of its Top 10 for LLM applications. BM25 is the Best Matching 25 lexical scoring function. RRF is reciprocal rank fusion. CDC is change data capture. TTFT is time to first token. p50 and p95 are the median and the 95th percentile. CI is continuous integration. A PR is a pull request. MCP is the Model Context Protocol. USD is United States dollars. Lista L12 is the course's exercise list for this class; "question 8" means question 8 on that list. CS146S is the Stanford course this one is modelled on.
+
+Part eight. The empirical side: measuring retrieval and answers, uncertainty, and threats.
+
+This part covers six frames: what to measure at each stage, how to diagnose a wrong answer, how uncertain a score on 30 questions is, how to compare dense and hybrid on the same questions, what Anthropic's contextual-retrieval numbers say, and the threats to validity.
+
+What to measure, stage by stage. The deck's table has seven rows, each with a stage, a metric and how it is measured.
+
+First, retrieval: recall at k against gold labels. Gold labels per question; no model call needed.
+
+Second, generation: answer correct. Measured against gold answers; use an LLM judge only after hand-grading a sample.
+
+Third, generation again: faithfulness. Every claim is supported by the retrieved text.
+
+Fourth, citations: citation precision. The share of cited paths that actually contain the answer.
+
+Fifth, refusals: correct refusals, on questions whose answer is not in the corpus. In the lab there are 5 of these among 30.
+
+Sixth, the contract: the schema-valid rate, from the validator's outcome per response.
+
+Seventh, cost and latency: tokens and latency, from the request log, with time to first token and total, at p50 and p95, per version. The deck marks this "measure it".
+
+And the rule under the table: report each metric per configuration, such as dense only against hybrid, on the same questions, with uncertainty.
+
+Diagnosing a wrong answer: retrieval or generation?
+
+The figure is a small decision tree. A wrong answer leads to one question: was the gold chunk in the retrieved top k? If no, it is a retrieval failure, and you look at chunking, hybrid weights, query rewriting and the index version. If yes, it is a generation failure, and you look at the prompt, the model, the context order and a faithfulness check.
+
+Three remarks. The diagnosis is possible only if the log has the retrieved chunk ids, as in code eight, and the eval set has gold sources, which is lab task 6.
+
+A correct answer without the gold chunk is a signal too. Either another chunk had the answer, so the gold labels are incomplete; or the model answered from memory, which is unfaithful to the corpus.
+
+And by proposition five: fix retrieval first, because its recall caps everything downstream.
+
+How uncertain is a score on 30 questions?
+
+A score of x out of n is a binomial proportion. The deck gives the Wilson 95 per cent interval, with z equal to 1.96 and p hat equal to x over n. Dictated: the centre is, p hat plus z squared over 2 n, all divided by, one plus z squared over n. The half-width is z divided by, one plus z squared over n, times the square root of: p hat times one minus p hat, over n, plus z squared over 4 n squared. The interval is the centre plus or minus the half-width.
+
+Three illustrative counts, computed by the scratch numbers script. 24 of 30 answers correct: p hat 0.80, interval from 0.627 to 0.905. 27 of 30 correct: p hat 0.90, interval from 0.744 to 0.965. 4 of 5 correct refusals: p hat 0.80, interval from 0.376 to 0.964.
+
+Two conclusions. The two answer intervals overlap widely: 24 against 27 out of 30 is not, by itself, evidence that one configuration is better.
+
+And the lab asks for a 95 per cent bootstrap confidence interval; Wilson is the closed-form check on it. Five refusal questions measure almost nothing; say so in the lab's results file.
+
+Comparing dense and hybrid on the same questions.
+
+The deck shows a two-by-two table of outcomes. Rows: dense correct, dense wrong. Columns: hybrid correct, hybrid wrong. Where both are correct or both wrong, the cell says "both". Dense correct and hybrid wrong: c equals 1. Dense wrong and hybrid correct: b equals 6.
+
+Three points. The questions are the same, so compare paired outcomes. Only the discordant pairs carry information.
+
+The exact sign test, which is McNemar's exact form: under "no difference", each discordant pair is a fair coin. With b equal to 6 and c equal to 1, there are 7 discordant pairs. The two-sided p-value is 2 times, the binomial coefficient 7 choose 0 plus 7 choose 1, divided by 2 to the 7th. That is 2 times 8 over 128, which is 0.125.
+
+Even 6 to 0 is the minimum for a p-value below 0.05: 2 over 2 to the 6th is 0.031, while 5 to 0 gives 0.0625.
+
+The counts are illustrative, and the values come from the numbers script. With 30 questions, report the counts and the test, and treat a small win as a direction to investigate, not a result. Class 11 covers the paired bootstrap and error bars in depth.
+
+What the numbers say elsewhere: contextual retrieval.
+
+Anthropic's article Introducing Contextual Retrieval, 2024, prepends a short, model-written context to each chunk before embedding and BM25 indexing. The reported top-20 retrieval failure rates on their test sets are these. Baseline embeddings: 5.7 per cent failure. Contextual embeddings: 3.7 per cent, a 35 per cent reduction. Contextual embeddings plus contextual BM25: 2.9 per cent, a 49 per cent reduction. And with reranking on top: 1.9 per cent, a 67 per cent reduction. The source is the article on Anthropic's news site.
+
+Two remarks. The ordering of the rows is the hypothesis this class predicts: lexical plus dense beats dense alone, and reranking helps on top.
+
+Treat it as a hypothesis for your corpus, not a result: rerun the comparison on your own eval set, with intervals.
+
+Threats to validity. The deck splits them into two columns.
+
+The eval set. Leakage: tuning prompts on the eval questions, then reporting on them; keep a held-out split. Easy questions: written by someone who knows where the answer is; include paraphrases and identifiers. Incomplete gold: the answer exists in two files and only one is labelled, so recall looks worse than it is. Judge bias: an LLM judge must be checked against hand grades; in the lab, 10 answers, with the agreement reported.
+
+Measurement. Non-determinism: one run per configuration hides variance; rerun and report the spread. Latency: it depends on load, region, output length and cache state; report p50 and p95 from many requests, with warm and cold cache separately, and measure it. Drift: the model, index and corpus versions change under you; a number without its versions is not reproducible.
+
+Recap of part eight. Measure each stage on its own: recall at k, correctness, faithfulness, citation precision, correct refusals, schema-valid rate, and cost and latency. A wrong answer is a retrieval failure if the gold chunk was not retrieved, and a generation failure otherwise. Thirty questions give wide intervals; 24 against 27 is not a difference. Paired comparisons use only discordant pairs, and 6 to 1 gives a p-value of 0.125. Published gains are hypotheses for your corpus. And every number needs its versions and its spread.
+
+Checklist for part eight. You should be able to name the seven stage metrics and how each is measured. You should be able to run the retrieval-or-generation diagnosis and say what it needs in the log. You should be able to dictate the Wilson interval and interpret the three examples. You should be able to compute the exact sign test for 6 to 1, and say why 6 to 0 is the minimum for significance. And you should be able to name four eval-set threats and three measurement threats.
+
+Part nine. Pitfalls, from the deck.
+
+The deck has four frames of pitfalls: output handling, retrieval, cost and latency, and security and operations. Each is said as the error and the correction.
+
+Pitfalls one: output handling.
+
+The error is regex parsing of free text instead of structured output and validation. It works in the demo and breaks on the first Markdown fence, as R2 did. The correction is structured-output mode plus a validator.
+
+The error is trusting the schema. Constrained decoding gives shape, not truth; a fabricated citation is schema-valid, as R5 was. The correction is a semantic check in code.
+
+The error is a language trap in the validator: True passes as a number in Python, as R4 showed. The correction is to port the test table along with the code.
+
+The error is failing open: on a validation error, showing the raw output "because it is probably fine". The correction is to retry once, then fail closed.
+
+The error is ignoring the stop reason: a truncated answer, stopped at max tokens, shown as complete. The correction is to check the stop reason before reading the content.
+
+Pitfalls two: retrieval.
+
+The error is chunking by character count, splitting functions and tables in half; or chunking without keeping path and heading, so nothing can be cited. The correction is to chunk on structure and store provenance.
+
+The error is mixing vectors from two embedding models in one index, or re-chunking without re-indexing. The correction, by proposition three, is to rebuild the whole index side by side.
+
+The error is evaluating only final answers, so retrieval failures look like model failures and you tune the wrong thing. The correction, by proposition five, is two-stage evaluation.
+
+The error is stuffing the whole corpus into a long context instead of retrieving. It costs money and latency, and models use material in the middle of long inputs less well, as Class 01 showed. The correction is retrieval.
+
+The error is dense-only retrieval for a corpus full of identifiers and error codes, as in worked example two. The correction is hybrid search.
+
+Pitfalls three: cost and latency.
+
+The error is user-specific data before the cache breakpoint: every request writes, the cost rises above no caching, and personal data sits in the cache, as in worked example five. The correction is to put the variable part last.
+
+The error is a silent cache invalidator: a timestamp in the system prompt, a tool list built from a set, a reordered document list. The correction is a byte-stable prefix, checked from the usage block.
+
+The error is no budget on tokens, tool steps or retries, so one bad request, or one attacker, runs up the bill; that is OWASP LLM10. The correction is hard budgets.
+
+The error is a retry storm: your retry loop on top of the SDK's, without jitter, with all clients retrying a 429 at the same moment. The correction is to count the SDK's retries, add jitter, and keep one deadline.
+
+The error is an agent where a two-step workflow would do, as in worked example one. The correction is the leftmost shape that passes the eval.
+
+Pitfalls four: security and operations.
+
+The error is treating retrieved documents as trusted. They are untrusted input: an injected chunk can steer the answer or a tool call. That is OWASP LLM01, Prompt Injection, and LLM08, Vector and Embedding Weaknesses, from Class 10.
+
+The error is authorization in the prompt, such as "only show documents the user may see". The correction is to filter chunks by the user's permissions in code, before the retrieval results reach the model.
+
+The error is logging full prompts with personal data. The correction is to log identifiers and apply retention and access control, rule 5 of the security rules file.
+
+The error is unversioned prompts: an edited prompt in production with no version id makes last week's answers irreproducible. The correction is a version id logged with every answer.
+
+The error is a stale index: documents deleted at the source keep being cited because nothing propagates deletions. The correction is change data capture.
+
+Recap of part nine. Output: validate shape and meaning, port the tests, fail closed, check the stop reason. Retrieval: chunk on structure, never mix models, evaluate in two stages, retrieve rather than stuff, and go hybrid for identifiers. Cost: variable part last, stable bytes, hard budgets, counted retries with jitter, and no unnecessary agents. Security and operations: retrieved text is untrusted, authorization is code, logs hold identifiers, prompts carry versions, and deletions propagate.
+
+Checklist for part nine. You should be able to name, for each of the four groups, at least three errors and their corrections, and tie each to the worked example or proposition that demonstrates it.
+
+Part ten. The in-class exercises.
+
+There are five. Three come from the appendix of Fundamentals of Software Architecture; two are original exercises built on this class. For each you will hear the question, a pause cue, and the answer from the deck.
+
+Exercise one: what makes it architectural? This is FSA, and Lista L12, question 1.
+
+The source: Richards and Ford, Fundamentals of Software Architecture, Appendix "Self-Assessment Questions", chapter 4, question 1, printed page 374. The book gives no answer.
+
+The question: "What three criteria must an attribute meet to be considered an architecture characteristic?" Then classify, for an "ask the docs" assistant, two requirements. Item i: latency under 30 seconds. Item ii: answers cite the policy section.
+
+Pause here and work it out before you go on.
+
+The answer, from FSA chapter 4, pages 56 to 57. One, it specifies a nondomain design consideration. Two, it influences some structural aspect of the design. Three, it is critical or important to application success.
+
+Item i qualifies: it is nondomain, it forces structure, namely streaming, timeouts and a cache, and it is critical to adoption. Item ii is a domain requirement, what the system does, not a characteristic.
+
+Exercise two: scalability or elasticity? This is FSA, and Lista L12, question 5.
+
+The source: FSA Appendix "Self-Assessment Questions", chapter 5, question 4, printed page 374. No answer in the book.
+
+The question: "What is the difference between scalability and elasticity?" Then: which one does a provider rate limit, HTTP 429, threaten for an LLM endpoint, and what do you add?
+
+Pause here and work it out before you go on.
+
+The answer, from FSA chapter 5, pages 70 to 71. Scalability is "the ability to handle a large number of concurrent users without serious performance degradation": a sustained level. Elasticity is "the ability to handle bursts of requests": sudden change. The book's contrast is a hotel reservation system against a concert ticket system.
+
+A stateless serving function, MLDP Design Pattern 16, scales horizontally. But the provider's rate limit caps bursts no matter how many instances you run. So the rate limit threatens elasticity, and elasticity needs a queue, backoff with jitter, and a degraded fallback.
+
+Exercise three: translate "time to market". This is FSA, and Lista L12, question 4.
+
+The source: FSA Appendix "Self-Assessment Questions", chapter 5, question 3, printed page 374. No answer in the book.
+
+The question: "If a business stakeholder states that time-to-market (i.e., getting new features and bug fixes pushed out to users as fast as possible) is the most important business concern, which architecture characteristics would the architecture need to support?"
+
+Pause here and work it out before you go on.
+
+The answer, from FSA chapter 5, Table 5-1, page 67: agility, testability and deployability, together. In the book's words, "agility does not equal time to market. Rather, it is agility plus testability plus deployability".
+
+For an LLM feature: agility means prompts, schemas and indexes are versioned artefacts you can change quickly; testability means an eval suite that runs in CI, from Class 11; deployability means a pipeline with flags and rollback, from Class 13.
+
+Fast prompt edits that cannot be evaluated or rolled back do not reach the market; they reach an incident.
+
+Exercise four: does the RRF constant matter?
+
+The source: an original exercise on RRF, built on worked example two, with the data of Lista L12, question 8, and on proposition four.
+
+The question: recompute the fused ranking of worked example two with k equal to 1 instead of 60. Does the gold chunk d7 move? How much more does rank 1 weigh than rank 5 at each k?
+
+Pause here and work it out before you go on.
+
+The answer, from the numbers script. With k equal to 1, the weight of rank n is one over, 1 plus n. d3 is one half plus one third, which is 0.8333. d1 is one quarter plus one half, which is 0.75. d2 is one sixth plus one fifth, which is 0.3667. d7 is one third, which is 0.3333. d5 is one quarter, which is 0.25. d9 is one fifth, which is 0.2. d8 is one sixth, which is 0.1667.
+
+The order is the same as with k equal to 60: d7 stays fourth. Here the change of k moved nothing; it changes the margins.
+
+The weight of rank 1 over rank 5 is 65 over 61, which is 1.07, at k equal to 60, where agreement dominates; against 6 over 2, which is 3, at k equal to 1, where a single top-ranked hit counts much more.
+
+So k is a tuning knob: choose it on your eval set by recall at k, not by intuition.
+
+Exercise five: retrieval or generation failure?
+
+The source: an original exercise on two-stage evaluation, built on proposition five and the lab's eval set.
+
+The data: eight eval questions. For each, R says whether the gold chunk was in the retrieved top 5, and A says whether the answer was correct. Question 1: retrieved, correct. Question 2: retrieved, correct. Question 3: not retrieved, wrong. Question 4: retrieved, wrong. Question 5: retrieved, correct. Question 6: not retrieved, wrong. Question 7: retrieved, correct. Question 8: not retrieved, correct.
+
+Item a: recall at 5 and answer accuracy. Item b: classify each wrong answer. Item c: the probability of a correct answer given retrieval. Item d: what do you investigate in question 8?
+
+Pause here and work it out before you go on.
+
+Item a. Recall at 5 is 5 over 8, which is 0.625. Accuracy is also 5 over 8, which is 0.625.
+
+Item b. Questions 3 and 6: gold not retrieved and answer wrong, so retrieval failures. Question 4: gold retrieved, answer wrong, so a generation failure.
+
+Item c. The probability of a correct answer given retrieval is 4 over 5, which is 0.8: questions 1, 2, 5 and 7 are correct among the five retrieved.
+
+Item d. Question 8 is correct without the gold chunk. Either another chunk also contains the answer, so fix the gold labels; or the model answered from its own memory, which is unfaithful to the corpus, a risk whenever the corpus and the world disagree. Read the retrieved chunks before deciding.
+
+The key idea: two of the three failures are retrieval failures, so the next hour goes to chunking and hybrid search, not to the prompt.
+
+Recap of part ten. Architecture characteristics are nondomain, structural and critical; citing the policy section is a domain requirement. A rate limit threatens elasticity, not scalability, and needs a queue, backoff and a fallback. Time to market is agility plus testability plus deployability. The RRF constant changes margins, not necessarily order, and is tuned by recall. And a table of retrieved and correct flags tells you where to spend the next hour.
+
+Checklist for part ten. You should be able to answer each of the five exercises without notes, including every number in exercises four and five.
+
+Part eleven. The lab, readings, self-check, summary and next class.
+
+The lab brief. Lab 12, an "ask the docs" assistant over this course repo, in the lab-12 LLM apps folder of the Labs directory, in Python. Four tasks.
+
+Task one: chunk the rules files, the lab README files, the course outline in the Aula folder, and the Map notes, by heading, with a size cap and overlap; keep the path and the heading. Exclude the environment file, the Livros book folder, and the NotebookLM sources folder.
+
+Task two: embeddings plus BM25, merged with RRF. Answer with a JSON schema holding an answer, citations as a list of path-and-heading pairs, and a confidence. Validate it, with one retry.
+
+Task three: refuse when nothing relevant is retrieved, and log every request to the requests JSON-lines file in the logs folder.
+
+Task four: an eval set of 30 questions with gold answers and gold files, 5 of them unanswerable; reuse the Lab 11 harness. Compare dense only against hybrid; add prompt caching and measure its effect.
+
+The measurable output, for dense against hybrid: answers correct out of 30, with a 95 per cent bootstrap confidence interval; citation precision; correct refusals out of 5; schema-valid out of 30; median latency and tokens; all of them measured, not assumed. With an LLM judge, hand-grade 10 and report the agreement.
+
+The deliverables: the app folder; the schema file; the eval questions file; a sample of the logs; the RESULTS file; the transcript folder; and a REFLECTION file of 300 words, written without AI.
+
+The readings. Books first. Kleppmann, Designing Data-Intensive Applications, chapters 1, 3, 4 and 11: reliability, indexes, evolution and streams. Lakshmanan and colleagues, ML Design Patterns, chapter 2, Design Pattern 2, Embeddings; chapter 5, Design Patterns 16 and 20; and chapter 6: embeddings, serving and reproducibility. Biswas and Talukdar, Building Agentic AI Systems, chapter 10, Common Use Cases and Applications: conversational agents. Richards and Ford, Fundamentals of Software Architecture, chapters 4 and 5: architecture characteristics.
+
+Then the web readings: Lewis and colleagues, Retrieval-Augmented Generation, on arXiv; the Claude tool use documentation; the Claude Agent SDK overview; OpenAI's A practical guide to building agents; the Berkeley LLM Agents course, Fall 2024, for LlamaIndex, DSPy and grounding; Anthropic's Building effective agents; and Anthropic's Contextual Retrieval.
+
+The self-check questions. The deck lists ten; you will hear them with pause cues and answers in part sixteen, the self-test.
+
+The summary, six lines. One: an LLM call is a slow, costly, non-deterministic remote dependency, so use timeouts, budgets, retries with backoff, and honest fallbacks. Two: prefer the simplest shape, call, workflow or agent, that passes your evals; code owns the control flow whenever it can. Three: constrain output with a schema, then validate shape and meaning in code; retry once, fail closed. Four: RAG is mostly retrieval engineering: structure-aware chunks, hybrid search with RRF, reranking, citations; recall at k caps answer quality, by proposition five. Five: cache the stable prefix and prove it with the usage block; caching pays above h star equal to w minus one over w minus r, by proposition six. Six: prompts, schemas and indexes are versioned data formats, as DDIA chapter 4 teaches; log the versions with every answer.
+
+Next class. The figure shows Class 12, LLM-powered applications, pointing to Class 13, delivery, operations and measuring the impact of AI.
+
+Today you built a feature that can be evaluated. Next: getting AI-written changes and LLM features to production safely, and measuring the effect. The main book is Humble and Farley, Continuous Delivery, for the deployment pipeline, the commit stage, and deploying and releasing; and Accelerate, for the DORA metrics.
+
+What carries over: your eval set becomes a pipeline gate, and your request log becomes the operations dashboard.
+
+The key idea, as homework before next class: run your Lab 12 eval twice with no changes. The spread you see is the noise floor that every later "improvement" must beat.
+
+Recap of part eleven. The lab builds the whole class into one assistant over the course repo, compared dense against hybrid with intervals. The readings anchor each layer in a book chapter. And Class 13 turns the eval set into a gate and the log into a dashboard.
+
+Checklist for part eleven. You should be able to list the lab's four tasks, its measurable outputs and its deliverables, and say which book chapter backs each layer of the class.

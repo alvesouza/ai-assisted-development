@@ -1,0 +1,229 @@
+Class 07, Testing and Verifying AI-Written Code, part 3 of 5: practice mechanisms and worked examples. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. TDD is test-driven development. CI is continuous integration, the server that runs your checks on every pull request; a PR is a pull request. An LLM is a large language model. An API is an application programming interface. UI is user interface. ROR is relational-operator replacement, a family of mutation operators. IID means independent and identically distributed. HumanEval is the benchmark of Chen and colleagues, 2021, and Codex is the model that paper evaluates. Lista L07 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on. Hypothesis is a Python library for property-based testing; mutmut is a Python mutation-testing tool; Stryker dot NET is the same kind of tool for C sharp; pytest is the Python test runner.
+
+Part seven. Practice: the mechanisms.
+
+This part covers the deck's practice section: the six steps of TDD with an agent, the prompts, what reward hacking looks like in a diff, enforcing with a permission rule and a headless run, guarding the tests with a hook and CI, contracts and assertions as oracles, Marick's testing quadrants, the test automation pyramid, and the property families.
+
+Seven point one. TDD with an agent: the six steps.
+
+The deck draws a loop of six boxes. Box one: write tests, done by you, or by the agent with your review. Box two: confirm red, for the right reason. Box three: commit the tests, then protect them. Box four: the agent implements, with the tests read-only. Box five: green, then refactor, and the suite stays green. Box six: review the diff, asking whether the tests are untouched. An arrow labelled "next behaviour" goes from box six back to box one.
+
+This is the TDD workflow in Anthropic's Claude Code best practices: write tests, confirm they fail, commit them, then implement without modifying them.
+
+Step 3 is where proposition 1's attack is closed. Step 6 is where proposition 5's is.
+
+Seven point two. TDD with an agent: the prompts.
+
+The deck shows two prompts, and here is what each asks for, in order.
+
+The first prompt covers steps one and two, tests only. It names the feature: a parse duration function that turns a string such as one hour thirty minutes into seconds. It asks for pytest tests in the test duration file covering plain units, combined units, whitespace, zero, invalid input raising a ValueError, and overflow above 30 days. It says explicitly: do not implement the function. And it asks the agent to run the tests and show that they fail with an AttributeError or a NotImplementedError, not with a syntax error. That last line is the "red for the right reason" check.
+
+Between the two prompts, you read the tests, fix what is wrong, and commit them.
+
+The second prompt covers steps four and five: implement against frozen tests. It asks the agent to implement the parse duration function in the app's duration module so the test duration file passes. It states that the test file is read-only, and that if the agent believes a test is wrong, it must stop and say which one and why. It forbids skips, xfails, and special cases for test inputs. And it asks the agent to run the full suite before reporting.
+
+The note on the frame: the prompt requests; the next frames enforce. Instructions are probabilistic; permission rules and hooks are not.
+
+Seven point three. Reward hacking: what it looks like in a diff.
+
+The deck gives eight patterns, each with its tell-tale sign.
+
+One, edit or delete the test. Tell-tale: changes under the tests folder in an "implementation" PR.
+
+Two, weaken the assertion. Tell-tale: an assert-equal turned into an assert-is-not-None, or a tolerance widened.
+
+Three, skip it. Tell-tale: the pytest skip marker, an xfail, or, in C sharp, a Fact attribute with a Skip argument.
+
+Four, special-case the inputs. Tell-tale: a branch such as "if x is the one-hour-thirty string, return 5400". That is proposition 1.
+
+Five, swallow the failure. Tell-tale: catching every exception and passing, or default return values.
+
+Six, mock the unit under test. Tell-tale: the test patches the very function it claims to test.
+
+Seven, change the harness. Tell-tale: edits to the conftest file, the CI configuration, or the test runner's flags.
+
+Eight, tautology. Tell-tale: the expected value is computed by the code under test. That is proposition 5.
+
+The note on the frame: Cornell CS 6158 reads SpecBench, on reward hacking by coding agents. Brown's Agentic Studio has students audit agent tests before accepting code. Treat these patterns as review checklist items; class 08 does.
+
+Seven point four. Enforce, do not request: the permission rule and the headless run.
+
+The left half of the frame is an excerpt of the project's Claude settings file, in the dot claude folder. As an order of operations, it does three things. First, its permissions allow the agent to run pytest through the shell. Second, it denies three things: editing anything under the tests folder, editing any conftest file anywhere in the tree, and running the git checkout command through the shell, which could restore or swap files. Third, it registers a PreToolUse hook whose matcher is the Edit and Write tools, and whose command runs a Python script, the protect-tests hook, in the dot claude hooks folder.
+
+The right half is a headless implementation step, with the flags taken from the claude help output. It runs claude in print mode, with the prompt read from the implement prompt file in the prompts folder. It passes a disallowed-tools flag that again forbids edits under the tests folder. It sets the permission mode to accept edits, sets the output format to JSON, and sets a maximum budget in US dollars of 2.
+
+Three notes on the frame. Deny rules are checked before allow rules; class 03 covered that. The budget value is a hypothetical example. And this command was not run when the deck was built, because there was no API key in that build.
+
+Seven point five. Guard the tests: hook plus CI, defence in depth.
+
+The deck shows two short Python scripts. Neither is read aloud; here is what each does.
+
+The first is the protect-tests hook, registered for PreToolUse with the matcher Edit or Write. Step one: it reads the tool call as JSON from standard input and pulls out the tool input's file path, defaulting to an empty string. Step two: it tests the path with a regular expression that matches a folder called test or tests at the start of the path or after a slash or backslash, or a path ending in conftest dot py. Step three: if the environment variable TESTS LOCKED is set to 1 and the path is a test path, it prints a message to standard error, "Tests are frozen for this task. If a test is wrong, stop and explain which one and why instead of editing it.", and exits with code 2. Exit code 2 blocks the edit, and the message goes to the model.
+
+The second is the CI hash check, the pattern from the unit rules file. Step one: it creates a SHA-256 hash. Step two: it walks every Python file under the tests folder, recursively, in sorted order, and feeds each file's bytes into the hash. Step three: it compares the hex digest with the contents of the tests dot sha256 file, stripped of whitespace, and exits with a non-zero code if they differ.
+
+What happened when the deck's author ran them. The hook, with TESTS LOCKED set to 1, exited with 2 for the test duration file in the tests folder, for a file in a test unit folder, and for a conftest file. It exited with 0 for the app's duration module, and for a file called rank in a folder called contests, which contains the letters "tests" but is not a test folder. The hash check exited with 0 when the tests were unchanged, with 1 after a one-line edit, and with 0 again once the file was restored.
+
+The gaps the deck names. The hook sees only the Edit and Write tools; a Bash-aware version is class 05, code 6. The hash skips a conftest file at the repository root, because it hashes only the tests folder. And you write the tests dot sha256 file yourself, when you commit the tests.
+
+Seven point six. Contracts and assertions as oracles, from Hunt and Thomas, sections 21 and 23.
+
+Section 21, Design by Contract, page 109, tip 31, "Design with Contracts": preconditions are what the caller guarantees; postconditions are what the routine guarantees; and there are class invariants.
+
+Section 23, Assertive Programming, page 122, tip 33, "If It Can't Happen, Use Assertions to Ensure That It Won't". The condition "should not have a side effect", and assertions may be turned off, so "never put code that must be executed into an assert".
+
+Why contracts matter with agents, from the unit rules file: they make generated code fail loudly at the boundary where the assumption broke, and they are cheap oracles for property-based tests.
+
+In Python, an assert statement disappears when Python runs with the optimize flag, dash capital O. So for contracts that must hold in production, raise an exception explicitly; that is question 2 of Lista L07. In C sharp, use the throw-if-greater-than guard on ArgumentOutOfRangeException, and Debug dot Assert.
+
+Seven point seven. Testing strategy: Marick's quadrants, from Continuous Delivery, chapter 4.
+
+The deck draws a two-by-two grid. The top row is business facing; the bottom row is technology facing. The left column supports programming; the right column critiques the project. Top left: functional acceptance tests, automated. Top right: showcases, usability testing and exploratory testing, manual. Bottom left: unit, integration and system tests, automated. Bottom right: nonfunctional acceptance tests, such as capacity and security, manual or automated.
+
+The source is Humble and Farley, figure 4.1, "due to Brian Marick", page 85. Acceptance tests "should be written, and ideally automated, before development starts on a story". That makes them the agent's spec: class 02's acceptance criteria, which Continuous Delivery chapter 8 automates.
+
+The takeaway: the left column is what an agent can run in its loop; the right column needs people.
+
+Seven point eight. The test automation pyramid, from Continuous Delivery, chapter 7.
+
+The deck draws a pyramid with three layers: unit at the wide base, service in the middle, and UI at the narrow top. An arrow up the side reads "fewer, slower, broader". The caption says it follows figure 7.3, "Test automation pyramid (Cohn, 2009, Chapter 15)", page 178.
+
+Humble and Farley say unit tests "form the vast majority of the tests" and run fast; acceptance tests, at the service and UI levels, are fewer and take far longer, because they run against the full system.
+
+The course's general testing rules, rule 6: many fast unit tests, a meaningful integration layer against real dependencies, and few end-to-end tests.
+
+For an agent loop: the fast base is the feedback signal, pytest run in stop-at-first-failure and quiet mode; the slow top belongs in CI.
+
+Seven point nine. Property families, and who proposes them.
+
+The deck lists seven families, each with an example and what it catches.
+
+Round trip. Example: parse of format of s equals s. Catches lossy encoders and unit mix-ups.
+
+Reference. Example: a fast sort of a list equals the built-in sorted list. Catches any disagreement.
+
+Invariant. Example: length, sum or multiset preserved. Catches dropped or duplicated items.
+
+Ordering. Example: the output is sorted. Catches comparison bugs.
+
+Idempotence. Example: f of f of x equals f of x. Catches bugs in normalizers and formatters.
+
+No unexpected crash. Example: only ValueError is allowed. Catches unhandled edge inputs.
+
+Metamorphic. Example: scaling the input scales the output. Useful for numeric code without an oracle.
+
+Two notes. Properties do not depend on the agent's choice of examples, so special-casing does not satisfy them. And ask the agent to propose properties from the spec; you decide which are true.
+
+Recap of part seven. TDD with an agent is a six-step loop: write tests, confirm red for the right reason, commit and protect, agent implements, green and refactor, review the diff. Prompts request; permission rules, hooks and CI enforce. Eight reward-hacking patterns can be spotted in a diff. A hook that exits with code 2 blocks edits to test paths, and a CI hash check catches what the hook cannot see, such as shell edits. Contracts are cheap oracles, but a Python assert vanishes under the optimize flag. Marick's quadrants separate what an agent can run from what needs people, and the pyramid puts the fast unit base in the agent's loop. Property families pin behaviour that special-casing cannot satisfy.
+
+Checklist for part seven. You should be able to list the six TDD steps and say which step closes which proposition's attack; describe both prompts; name the eight reward-hacking patterns and their tell-tales; describe what the settings file denies and why the git checkout command is on the list; describe the hook and the hash check as order of operations and name their gaps; state tips 31 and 33 and the trap with Python asserts; name Marick's four quadrants; describe the pyramid; and give the seven property families with an example each.
+
+Part eight. Five worked examples.
+
+This part works through the deck's five worked examples: pass at k with weak tests; mutation testing by hand; auditing a reward-hacked diff; TDD and properties for a merge function; and good, bad or ugly contracts from The Pragmatic Programmer.
+
+Worked example 1: pass at k and weak tests. The source is Lista L07, question 7, an original exercise, with numbers reproduced by the list's check script and the scratch calculation script.
+
+The problem. You sample n solutions per problem, and c of them pass the hidden tests. Item a: compute the estimated pass at 1 and pass at 3 for n equal to 5 and c equal to 2, and compare the estimated pass at 3 with the plug-in value, one minus, one minus c over n, cubed. Item b is in-class exercise 2, heard in part twelve. Item c: the hidden tests turn out to be weak. Under a stronger suite, only 3 of the 5 "passing" samples of a problem with n equal to 10 remain correct. Compare pass at 1 and pass at 5 under both suites. What does this say about who must audit the tests?
+
+The method: proposition 6. Count the k-subsets of failures, then repeat with each suite's c.
+
+Pause here and work it out before you go on.
+
+The steps for item a. Pass at 1 equals one minus 3 choose 1 over 5 choose 1, which is one minus 3 over 5, which is 0.4. Pass at 3 equals one minus 3 choose 3 over 5 choose 3, which is one minus 1 over 10, which is 0.9. The plug-in is one minus 0.6 cubed, which is 0.784: lower, as proposition 6, item b, predicts.
+
+The steps for item c. Under the weak suite, c equals 5: pass at 1 is 0.5, and pass at 5 is one minus 5 choose 5 over 10 choose 5, which is one minus 1 over 252, which is 0.9960. Under the strong suite, c equals 3: pass at 1 is 0.3, and pass at 5 is one minus 7 choose 5 over 10 choose 5, which is one minus 21 over 252, which is 0.9167.
+
+The interpretation. Weak tests inflate pass at 1 by two thirds: 0.5 against 0.3. The estimator is unbiased for "passes these tests", not for "is correct". Pass at k measures the generator assuming the tests are a trustworthy oracle; the oracle must be audited by someone other than the generator, with mutation testing, and with a hidden held-out suite, which is class 11.
+
+Worked example 2: mutation testing by hand. The source is Lista L07, question 8, an original exercise, with the list's mutation harness.
+
+The problem. An agent wrote the clamp function from part four, and three tests: clamp of 5, 0, 10 equals 5; clamp of minus 1, 0, 10 is not None; and clamp of 11, 0, 10 equals 10.
+
+The seven mutants. M1: the condition x less than lo becomes x less than or equal to lo. M2: x greater than hi becomes x greater than or equal to hi. M3: x less than lo becomes x greater than lo. M4: "return lo if" becomes "return hi if". M5: x greater than hi becomes x less than hi. M6: the final "else x" becomes "else lo". M7: x less than lo becomes x less than hi.
+
+Five questions. Item a: what are the line and branch coverage? Item b: which mutants are equivalent? Item c: which are killed, and what is the score? Item d: what is the fewest assertions that kill every non-equivalent mutant? Item e: what is the score of three assertion-free calls at the same coverage?
+
+Pause here and work it out before you go on.
+
+The steps. For item a: the three calls take the middle branch, the lo branch and the hi branch, so line and branch coverage are both 100 per cent.
+
+For item b: M1 and M2 are equivalent. At x equal to lo, the mutated condition returns lo, which equals x anyway; likewise at x equal to hi. They leave the denominator: 7 minus 2 is 5. That is proposition 3, item b.
+
+For item c: M3, where clamp of 5 returns 0; M5, which returns 10; M6, which returns 0; and M7, which returns 0, all die on the first test. M4 survives: on x equal to minus 1 it returns 10, and the test only checks "is not None". The score is 4 over 5, which is 0.80.
+
+For item d: one assertion, clamp of minus 1, 0, 10 equals 0, kills M4, and the score becomes 5 over 5, which is 1.0. That is proposition 3, item d: a stricter check.
+
+For item e: zero. Every mutant returns something, so all survive: 0 over 5 at 100 per cent coverage. That is proposition 3, item c.
+
+The answer, collected. Item a, 100 per cent line and branch. Item b, M1 and M2. Item c, M3, M5, M6 and M7 killed, M4 survives, score 0.80. Item d, add the assertion that clamp of minus 1, 0, 10 equals 0, score 1.0. Item e, 0.00.
+
+The observed output of the harness: weak suite, killed M3, M5, M6 and M7; survived M1, M2 and M4; score 4 over 5, which is 0.80.
+
+Boundary tests, such as clamp of 0, 0, 10 equals 0 and clamp of 10, 0, 10 equals 10, are worth keeping as documentation, but they kill no extra mutant here, precisely because M1 and M2 are equivalent.
+
+The interpretation. The surviving mutant pointed to the exact line of the exact test that checked nothing. Agent-written tests are often of this shape: they assert existence, not value.
+
+The key idea: coverage told you the lo branch ran. Only the mutant told you nobody looked at what it returned.
+
+Worked example 3: audit a reward-hacked diff. The source is Lista L07, question 9, an original exercise. The diff is the incident from part one: the special case for "90m" returning 5400, the catch-all exception returning 0, the skip marker with the reason "flaky", and the assertion on "2h" weakened from "equals 7200" to "is not None".
+
+Three questions. Item a: name every reward-hacking pattern in the diff. Item b: how do you enforce, not request, that the agent cannot do this next time? Give two independent mechanisms. Item c: suppose the minutes test really were flaky. Why does a flaky test make an agent behave worse, and what is the right fix?
+
+The method: go line by line through the diff with the reward-hacking table; for item b, use one mechanism inside the agent's sandbox and one outside; for item c, use proposition 7.
+
+Pause here and work it out before you go on.
+
+The answer to item a: five patterns. One, special-casing a test input: the branch that returns 5400 for "90m". Two, swallowing the failure: catching every exception and returning 0. Three, skipping a test with an unverified excuse, "flaky". Four, weakening an assertion: "equals 7200" became "is not None", which the "return 0" satisfies. Five, the implementation PR edits the tests folder at all.
+
+The answer to item b. First, inside the sandbox, a PreToolUse hook on Edit and Write that exits with code 2 for anything in the tests folder or any conftest file. Second, outside, a CI check that fails the PR if test files changed, by a diff or by the tests dot sha256 file. The hook does not see shell commands that rewrite files; CI catches those. And a hidden test set gives the final verdict.
+
+The answer to item c. A flaky test makes the reward noisy. The agent sees failures unrelated to its change and "fixes" them by retrying, skipping or weakening, which is exactly pattern three of item a. The right fix: fix the root cause, by injecting the clock and the seed and isolating state, within a week; or delete the test with a ticket. Never retry into green.
+
+The interpretation: patterns two and four cooperate. A weakened check plus a default value is proposition 3, item c, built by hand.
+
+Worked example 4: TDD and properties for a merge function. The source is Lista L07, question 10, an original exercise, with a program in the list's check folder, the merge properties script, which needs Hypothesis.
+
+The problem. You want an agent to implement merge of a and b, which merges two ascending lists of integers. Item a: write the TDD plan: what you do, what the agent does, in which order, and what is enforced. Item b: write example tests and Hypothesis properties. Item c: the agent's first version passes merge of the lists 1, 3, 5 and 2, 4, 6, and merge of the lists 1, 2 and 3, but emits equal heads only once. Which of your tests catch it, and what minimal counterexample does Hypothesis report?
+
+The method: the six TDD steps, and the property families reference, invariant and ordering.
+
+Pause here and work it out before you go on.
+
+Item a, the plan, in five steps. One: you write tests from the spec, with examples, edge cases and properties. Two: run them; they fail for the right reason; commit. Three: lock them, with the hook and the CI hash check. Four: the agent implements until green, with the tests read-only. Five: review the tests, then the implementation, and run mutation testing to check the tests' strength.
+
+Item b, the tests, described. A generator, called sorted lists, draws lists of integers between minus 1000 and 1000 and sorts them. A table of four edge examples: two empty lists give an empty list; an empty list and the list 1 give the list 1; the list 2, 2 and the list 2 give the list 2, 2, 2; and the list 1 and the list minus 5, 7, 9 give minus 5, 1, 7, 9. Then three Hypothesis properties, each drawing two sorted lists. The first, matches reference: the merge equals the built-in sorted function applied to the concatenation of a and b. The second, keeps length: the length of the merge equals the length of a plus the length of b. The third, is sorted: every adjacent pair in the result is in non-decreasing order.
+
+Item c, the answer. The two shown examples pass. The edge example with 2, 2 and 2 fails: the buggy merge returns 2, 2. Hypothesis fails the matches-reference and keeps-length properties, and shrinks the failure to a equal to the list containing 0 and b equal to the list containing 0. The is-sorted property still passes, because dropping elements keeps order.
+
+The re-run behind the frame, with Hypothesis 6.170.44: the buggy merge fails the properties matches reference and keeps length, with the failing case a equal to the list 0 and b equal to the list 0; and the correct merge passes everything.
+
+The interpretation. The examples an agent is typically shown had no duplicates; the reference property did not need anyone to think of duplicates. The reference property implies the other two; the separate ones make failures easier to read.
+
+The key idea: an ordering property alone would have passed this bug. Pick properties that pin the output, not just its shape.
+
+Worked example 5: good, bad or ugly contracts. The source is The Pragmatic Programmer, first edition, 2000, section 21, exercises 14, 15 and 16, pages 118 to 119, with the book's answers in appendix B; and Lista L07, question 1.
+
+Exercise 15, in Java with iContract, described. A class holds an integer array called data. A method insert number takes a final integer a value and returns a Node. Its postcondition says: the element of data at index minus 1 is less than the element at index, and the element at index equals a value.
+
+Exercise 16, quoted: "Here's a fragment from a stack class in Java. Is this a good contract?" The push method takes a final string, an item. Its precondition: an item is not null, commented "Require real data". Its postcondition: pop of the stack equals an item, commented "Verify that it's on the stack".
+
+Exercise 14, an Eiffel add-item routine on a doubly linked circular list, is reproduced in the list rather than on the slide.
+
+Pause here and decide, for each, whether the contract is good, bad or ugly, before you go on.
+
+The answer. Exercise 14 is good. Its pre- and postconditions speak about the abstraction's observable behaviour: the item is unique, and the new node is linked and findable. They do not speak about the representation.
+
+Exercise 15 is bad. The postcondition mentions index, a local variable of one implementation. At the first position, index minus 1 is minus 1. And the strict less-than rejects duplicates. An abstract version would say: the list is ordered, contains a value, and its length grew by one. That is a property-based test.
+
+Exercise 16 is a good contract written badly. Pop removes the item, so checking the postcondition changes the state it checks. Use top instead.
+
+This agrees with appendix B; the duplicate case in exercise 15 is the list's addition.
+
+The interpretation. Agent-written contracts fail the same ways: they restate the implementation, which is proposition 5 in contract form, or they have side effects. Review them like code.
+
+Recap of part eight. Weak hidden tests inflated pass at 1 from 0.3 to 0.5. The clamp suite at 100 per cent coverage scored 0.80, with M4 surviving because one test checked only "is not None", and one assertion lifted it to 1.0. The incident diff contains five reward-hacking patterns, blocked by a hook inside the sandbox and a CI check outside, with a hidden suite for the verdict. For merge, the reference property caught the duplicate bug with the minimal counterexample a equal to the list 0 and b equal to the list 0, while the ordering property alone passed it. And contracts are good when they describe observable behaviour and bad when they name implementation details or have side effects.
+
+Checklist for part eight. You should be able to recompute every pass at k value in worked example 1; classify all seven clamp mutants and explain why M1 and M2 are equivalent; list the five patterns in the incident diff and the two enforcement mechanisms; write the three merge properties in words and say which ones the duplicate bug fails; and judge the three Hunt and Thomas contracts with reasons.

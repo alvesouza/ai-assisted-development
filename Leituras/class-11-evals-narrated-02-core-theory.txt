@@ -1,0 +1,135 @@
+Class 11, Evaluating Coding Agents and LLM Features, part 2 of 5: core theory. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An eval is an evaluation: a repeatable measurement of how well a system does on a set of tasks. A PR is a pull request. A confidence interval is always said in full, and so is continuous integration, so the two never collide. SE is the standard error, and SD the standard deviation. CLT is the central limit theorem. METR is the research group that ran the developer-productivity trial in part six, and an RCT is a randomized controlled trial. SWE-bench is the software-engineering benchmark built from GitHub issues. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach, third edition. ML is machine learning, and ML Design Patterns is the book Machine Learning Design Patterns, by Lakshmanan, Robinson and Munn. JSON is JavaScript Object Notation. An API key is the secret that lets a program call a model provider's application programming interface. Lista L11 is the course's exercise list for this class; "question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part three. Core theory.
+
+This part has six propositions and three tools. Proposition 1: the pass at k estimator is unbiased, with its proof. Proposition 2: the plug-in estimators are biased, with an exact check. Then why pass at k rises and pass to the k falls. Proposition 3: the standard error of a pass rate, with its derivation, and how many tasks you need. Proposition 4: more trials per task help, down to a floor, with numbers. Proposition 5: pairing removes shared difficulty, with a picture. Proposition 6: clustered tasks are fewer than they look. Then the bootstrap, LLM-as-a-judge with the position swap, a judge prompt with binary criteria, Cohen's kappa, and majority votes over trials.
+
+Proposition 1, from Chen and co-authors, 2021. The statement. Let Y 1 to Y n be independent and identically distributed Bernoulli trials with success probability p, on one task. Let capital C be their sum, the number of passes. Let k be at most n. Then the expected value of one minus the ratio, n minus C choose k, over n choose k, equals one minus the quantity one minus p, to the power k. In words: the estimator's average over repeated experiments is exactly the true pass at k.
+
+The hypotheses that matter, three of them. Identically distributed: same configuration, same task, same starting state. Independent: no state shared between trials, which means a fresh container each time. And k at most n: you cannot estimate pass at 10 from 5 trials.
+
+By linearity of expectation, the suite estimator, the mean over tasks, is then unbiased for the expected value over tasks of one minus the quantity one minus p sub i, to the k.
+
+The proof of proposition 1, in four steps.
+
+Step one, a combinatorial reading. Given the n outcomes, pick a subset, capital K, of size k from the trial numbers 1 to n, uniformly at random and independent of the outcomes. Of the n choose k subsets, n minus C choose k contain only failures, because they are built entirely from the n minus C failed trials. So the probability that all trials in K fail, given Y 1 to Y n, equals n minus C choose k, divided by n choose k.
+
+Step two, take expectations. By the tower rule, the expected value of that conditional probability is the unconditional probability that all trials in K fail. So the expected value of the ratio, n minus C choose k over n choose k, equals the probability that all trials in K fail.
+
+Step three, use the independent and identical distribution. K is chosen independently of the outcomes, so the trials in K are k independent Bernoulli variables with success probability p. The probability that all of them fail is one minus p, to the power k.
+
+Step four, the complement. The expected value of one minus the ratio is one minus the quantity one minus p, to the k. End of proof.
+
+The same argument, with "all trials in K pass" in place of "all fail", gives: the expected value of C choose k, over n choose k, equals p to the k. So the pass to the k estimator is unbiased too.
+
+Proposition 2: the plug-in estimators are biased. The statement. Let p hat equal C over n. Let k be at least 2 and at most n, and let p be strictly between 0 and 1. Then two strict inequalities hold. The expected value of one minus the quantity one minus p hat, to the k, is less than one minus the quantity one minus p, to the k. And the expected value of p hat to the k is greater than p to the k.
+
+The proof. P hat is unbiased for p and, because p is strictly between 0 and 1, it is not constant. Step one: the function f of q equals one minus the quantity one minus q, to the k, is strictly concave when k is at least 2. Step two: Jensen's inequality for a strictly concave function and a non-constant variable gives: the expected value of f of p hat is less than f of the expected value of p hat, which is f of p. Step three: the function g of q equals q to the k is strictly convex, so the inequality flips: the expected value of g of p hat is greater than g of p. End of proof.
+
+The exact check. Take p equal to 0.3, n equal to 10 trials, and k equal to 3. Sum over the binomial distribution of C; the deck's numbers script does this. For pass at 3: the true value is 0.6570; the expected value of the unbiased estimator is 0.6570; the expected value of the plug-in is 0.6137. For pass to the 3: the true value is 0.0270; the unbiased estimator's expected value is 0.0270; the plug-in's is 0.0467.
+
+The takeaway: the plug-in understates capability and overstates consistency.
+
+Pass at k rises, pass to the k falls. The deck states a chain: pass to the k is at most pass at 1, which is at most pass at k, with equality when k equals 1, or when every p sub i is exactly 0 or exactly 1.
+
+Three points. First, per task, p to the k is at most p, which is at most one minus the quantity one minus p, to the k, for any p from 0 to 1; average over tasks and the chain holds for the suite. Second, Anthropic's eval post gives an example: a per-trial success of 0.75 gives 0.75 cubed, about 0.42, as the chance of passing all three trials. Third, choose by how users experience the system: if they pick one of k, report pass at k; if they see every run, report pass to the k.
+
+The figure beside it plots both curves against k from 1 to 5, with p equal to 0.75 on every task. Pass at k rises: 0.75, 0.9375, 0.9844, 0.9961, 0.999. Pass to the k falls: 0.75, 0.5625, 0.4219, 0.3164, 0.2373. They start together at k equal to 1 and fan apart.
+
+Proposition 3: the standard error of a pass rate. This is the central limit theorem interval, as in Miller, "Adding Error Bars to Evals", 2024.
+
+The statement. Let s 1 to s n be the per-task scores of n tasks drawn independently from D, with mean s bar and sample standard deviation sigma hat. Then the expected value of s bar is mu. And for large n, approximately, s bar is normally distributed with mean mu and variance sigma squared over n. The standard error, SE, equals sigma hat over the square root of n. The 95 per cent confidence interval is approximately s bar plus or minus 1.96 times SE. For binary scores, sigma hat squared is approximately p hat times one minus p hat, so SE equals the square root of p hat times one minus p hat, over n.
+
+Two remarks. First, the unit of sampling is the task. The interval says how much the score would move with a different draw of tasks from D. Second, "large n" matters. With tens of tasks, or with p hat near 0 or 1, the normal approximation is rough; use the bootstrap or a Wilson interval, from class 08, and say so.
+
+The derivation of proposition 3, in four steps.
+
+Step one, the mean. The expected value of s bar is one over n times the sum of the expected values of the s sub i, which is mu, because each s sub i has mean mu.
+
+Step two, the variance. The variance of s bar equals one over n squared times the sum of the variances of the s sub i, plus one over n squared times the sum, over all pairs i and j with i different from j, of the covariance of s sub i and s sub j. Independence makes every one of those covariances zero, so the cross terms vanish. What is left is n times sigma squared, over n squared, which is sigma squared over n.
+
+Step three, Bernoulli. If each s sub i is 0 or 1, then sigma squared equals mu times one minus mu. Plug in p hat for mu.
+
+Step four, the central limit theorem. S bar minus mu, divided by sigma over the square root of n, tends to a standard normal. So the probability that the absolute value of s bar minus mu is at most 1.96 times sigma over the square root of n is approximately 0.95.
+
+Two consequences. First, the SE shrinks like one over the square root of n: four times the tasks for half the width. Second, the cross terms in step two are where clustering, proposition 6, and pairing, proposition 5, enter.
+
+How many tasks? Inverting the interval. For a target half-width h at pass rate p, you need 1.96 times the square root of p times one minus p, over n, to be at most h. Square both sides and solve for n: n must be at least 1.96 squared, times p times one minus p, divided by h squared.
+
+The worst case is p equal to 0.5, where p times one minus p is largest, at 0.25. The deck lists five suite sizes. At 20 tasks: an SE of 0.112 and a half-width of 0.219. At 50 tasks: SE 0.071, half-width 0.139. At 100 tasks: SE 0.050, half-width 0.098. At 200 tasks: SE 0.035, half-width 0.069. At 400 tasks: SE 0.025, half-width 0.049. From the numbers script: a half-width of 0.05 needs 385 tasks; a half-width of 0.10 needs 97.
+
+The figure plots the half-width against n, from 20 to 420 tasks. The curve falls steeply at first and then flattens. A dot marks the lab's 20 tasks, at a half-width of 0.219. A dashed line marks the target 0.05, reached only at 385 tasks.
+
+Proposition 4: more trials per task help, down to a floor. This is the law of total variance.
+
+The statement. Draw n tasks from D and run capital K trials on each. Let s sub i be the mean of the K trial scores on task i. Then the variance of s bar equals one over n, times the sum of two terms. The first term is the variance, across tasks, of p sub i: the between-task term. The second term is the expected value, across tasks, of p sub i times one minus p sub i, divided by K: the within-task term.
+
+The proof. Condition on the task. Given p sub i, the expected value of s sub i is p sub i, and the variance of s sub i is p sub i times one minus p sub i, over K, because s sub i is the mean of K Bernoulli trials. The law of total variance says the variance of s sub i is the variance of its conditional mean plus the mean of its conditional variance: the variance of p sub i, plus the expected value of p sub i times one minus p sub i, over K. Tasks are independent, so divide by n, as in proposition 3. End of proof.
+
+Two remarks. Extra trials shrink only the within-task term; the between-task term needs more tasks. And Miller, 2024, recommends reducing within-question variance by resampling answers; this is why.
+
+Proposition 4 in numbers. Take configuration A of Lista L11, question 7, and pretend its 12 observed pass rates are the true p sub i. The between-task variance is 0.1097. The mean within-task variance, the expected value of p sub i times one minus p sub i, is 0.1333. Both come from the numbers script. With n equal to 12, the SE of s bar for each number of trials per task is: with 1 trial, 0.142. With 3 trials, 0.113. With 5 trials, 0.107. With 10 trials, 0.101. With infinitely many trials, 0.096.
+
+Three readings. Going from 1 to 3 trials cuts the SE by a fifth; from 10 to infinitely many, by almost nothing. The floor, 0.096, is the square root of 0.1097 over 12: it is set by how different the 12 tasks are, and only more tasks lower it. And the practical rule for the lab: 3 trials per task, which you need for pass at 3 and pass to the 3 anyway, then spend the remaining budget on tasks.
+
+Proposition 5: pairing removes shared difficulty. The statement. Run A and B on the same n tasks, with per-task scores a sub i and b sub i, and differences d sub i equal to a sub i minus b sub i. Then d bar equals a bar minus b bar, and the variance of d bar equals sigma a squared, plus sigma b squared, minus twice sigma a b, all over n. Here sigma a b is the covariance of a and b. Treating the two columns as independent samples instead uses sigma a squared plus sigma b squared, over n.
+
+The proof. The variance of a sub i minus b sub i is the variance of a sub i, plus the variance of b sub i, minus twice their covariance. Average n independent tasks, as in proposition 3. End of proof.
+
+Three remarks. First, task difficulty drives both columns: hard tasks are hard for A and for B. So sigma a b is positive, and often large. Second, with correlation rho and equal variances, the paired variance is the unpaired one times one minus rho. At rho equal to 0.96, the value in Lista L11, question 7, that is one twenty-fifth of it: an interval five times narrower, since the square root of 25 is 5. Third, a paired analysis requires per-task results for both configurations. Log them.
+
+Pairing, seen as a picture. The deck draws a scatter plot of the 12 tasks of Lista L11, question 7: A's pass rate on the horizontal axis, B's on the vertical, both from 0 to 1, with a dashed diagonal where a equals b. Three of the points are drawn larger and marked "times 2", because two tasks sit at the same point: 1.0 and 0.8, 0.8 and 0.6, and 0.4 and 0.2.
+
+Three readings. Spread along the diagonal is task difficulty, running from 0 to 1 for both configurations; the unpaired test counts it as noise. Spread across the diagonal is the effect: every point is on or below the diagonal, meaning a sub i is at least b sub i on every task. Pairing measures the distance from the diagonal and ignores the position along it.
+
+Proposition 6: clustered tasks are fewer than they look. This is the design effect for equal clusters.
+
+The statement. Let n tasks come in n over m clusters, for example repositories, each of size m. Let the tasks have a common variance sigma squared, a correlation rho between tasks of the same cluster, and zero correlation across clusters. Then the variance of s bar equals sigma squared over n, times the quantity one plus m minus 1 times rho. The effective number of tasks, n eff, equals n divided by that same quantity, one plus m minus 1 times rho.
+
+The proof. In step two of proposition 3 the cross terms no longer vanish. Each task has m minus 1 partners in its cluster, each with covariance rho times sigma squared. So the sum of all cross covariances is n times m minus 1 times rho times sigma squared. Divide by n squared, which gives sigma squared over n times m minus 1 times rho, and add the sigma squared over n from the diagonal terms. End of proof.
+
+A hypothetical example, from Lista L11, question 6, item d: 50 tasks from 10 repositories, so m equals 5, with rho equal to 0.3. The design effect is one plus 4 times 0.3, which is 2.2. The effective sample is 50 over 2.2, about 22.7 tasks. The SE is multiplied by the square root of 2.2, about 1.48. At p hat equal to 0.62, the half-width grows from 0.134 to 0.200.
+
+Miller, 2024, recommends clustered standard errors. In practice, estimate them with a cluster-robust SE, or with a bootstrap that resamples clusters.
+
+The bootstrap: resample tasks, recompute, read percentiles. The deck draws the procedure. On the left, a box with the observed per-task values, d 1 to d n. Arrows go out to a column of resamples: resample 1, n draws with replacement, giving a mean d bar star 1; resample 2, giving d bar star 2; and so on down to resample B, with B equal to 10,000, giving d bar star B. Arrows converge on a final box: sort the d bar stars; the 2.5th and 97.5th percentiles are the 95 per cent confidence interval.
+
+Three points. First, the resampling unit must be the unit of sampling: tasks, or clusters of tasks, never individual trials. Resampling trials pretends the task set is fixed and gives intervals that are too narrow. Second, it needs no normality assumption, and it works for any statistic: pass at k, the median cost, a ratio. Third, it is not magic. With 12 tasks it can only rearrange 12 values, and the interval is coarse.
+
+LLM-as-a-judge. The source is Zheng and co-authors, "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena", 2023. Strong judges can agree with human preferences about as well as humans agree with each other, but they have systematic biases. Four of them.
+
+Position bias: the judge prefers the answer shown first, or second.
+
+Verbosity bias: it prefers longer answers.
+
+Self-enhancement bias: it prefers answers in its own style, or from its own model.
+
+And a limited ability to grade maths and reasoning it cannot do itself.
+
+The controls, four of them. Swap positions and count only consistent verdicts; use binary criteria, not scales from 1 to 10. Give a reference answer or a rubric, and ask for the reason before the verdict. Calibrate: label 50 to 100 items yourself, and report judge–human agreement, for example as Cohen's kappa. And do not let a model judge its own outputs when comparing it with a rival.
+
+The position swap, and why it works. The deck draws the flow. A question q with two answers, x and y, goes to the judge twice: once with x in slot a and y in slot b, once with y in slot a and x in slot b. Each verdict is mapped from a slot back to an answer: x, y or tie. Then one test: the same answer both times? If yes, keep it. If no, record a tie.
+
+A simple model. Let the judge pick slot a with probability pi plus beta when x is in slot a, and with probability one minus pi, plus beta, when y is in slot a. Here pi is its real preference for x, and beta is a bonus for position a.
+
+Three consequences. First, one order estimates pi plus beta, which is biased whenever beta is not zero. Second, average the two orders. In the second order, the probability of choosing x is the probability of not choosing slot a, which is one minus the quantity one minus pi plus beta. So the average is one half of: pi plus beta, plus one minus one plus pi minus beta. The ones cancel and the betas cancel, leaving one half of two pi, which is pi. The bonus cancels. Third, the "agree or tie" rule is stricter: it also discards the questions where the bias, not the content, decided.
+
+A judge prompt with binary criteria. The deck shows a prompt for grading a pull-request description written by a coding agent. It is not read aloud; here is what it does, in order. It tells the judge to read the issue, the diff and the description. Then, for each criterion, to answer pass or fail with one sentence of evidence quoted from the inputs. The four criteria: C1, it states what changed and why, consistent with the diff. C2, it lists how the change was tested, with commands or test names. C3, it mentions every file in the diff that changes public behaviour. C4, it makes no claim that the diff does not support. Finally, it asks for a JSON object with, for each criterion, a verdict and the evidence.
+
+Why this shape: binary, evidence-first criteria are easier to calibrate against humans than a holistic "rate from 1 to 10". Each criterion becomes its own pass rate with its own error bar. The trap: a single holistic score hides which criterion failed and cannot be checked against a human label item by item.
+
+Measuring judge–human agreement: Cohen's kappa. The definition. For N items labelled by both the judge and a human, let p sub o be the observed fraction of agreement. Let p sub e be the agreement expected by chance from the two label frequencies: the sum, over labels, of the judge's frequency of that label times the human's frequency of it. Then kappa equals p sub o minus p sub e, divided by one minus p sub e. Kappa lies between minus 1 and 1.
+
+Four points. First, raw agreement flatters a judge on unbalanced data. If 90 per cent of items are pass, a judge that always says pass agrees 90 per cent of the time and has a kappa of 0. Second, look at the confusion matrix too: in which direction does it err? A lenient judge, one that passes what humans fail, inflates your metric. Third, report kappa with the number of items and an interval, by bootstrapping the items. Fourth, recalibrate when you change the judge model, its prompt, or the system being judged.
+
+Majority vote over trials: when does it help? Voting over K runs, also called self-consistency, is an ensemble. AIMA, third edition, exercise 18.18, which is Lista L11, question 4, gives the formula: with K hypotheses each of error epsilon and independent errors, for odd K, the ensemble error equals the sum, for j from the ceiling of K over 2 up to K, of K choose j, times epsilon to the j, times one minus epsilon to the K minus j. In words: the vote is wrong when a majority of the runs are wrong.
+
+The deck tabulates it. For K equal to 5: at epsilon 0.1, a voted error of 0.00856; at epsilon 0.2, 0.05792; at epsilon 0.4, 0.31744. For K equal to 10, with a random tie-break: 0.00089, 0.01958 and 0.26657. For K equal to 20, with a random tie-break: 0.000004, 0.00158 and 0.18609.
+
+Two warnings. First, without independence the vote can be worse than epsilon. Lista L11, question 4, builds a case with K equal to 3 and epsilon equal to 0.4 where the vote's error is 0.6. Second, runs of one model on one prompt share failure modes. So measure the voted accuracy; do not compute it from the binomial.
+
+Recap of part three. The combinatorial estimators are unbiased because they average over all subsets of size k of the trials, provided trials are independent and identically distributed and k is at most n; the plug-ins are biased by Jensen's inequality, low for pass at k and high for pass to the k. Pass to the k is at most pass at 1, which is at most pass at k. The SE of a pass rate is the square root of p times one minus p over n, with the task as the unit; four times the tasks halve the width; 385 tasks buy a half-width of 0.05 in the worst case. More trials per task remove only within-task noise, down to a floor set by task differences. Pairing subtracts twice the covariance and, at a correlation of 0.96, narrows the interval five times. Clusters inflate the variance by one plus m minus 1 times rho. The bootstrap resamples tasks or clusters, never trials. Judges have position, verbosity and self-enhancement biases; the swap cancels the position bonus; kappa corrects agreement for chance. Majority votes help only under independence, so measure them.
+
+You should be able to prove proposition 1 in four steps and extend it to pass to the k. You should be able to prove proposition 2 with Jensen's inequality and say the direction of each bias. You should be able to derive the SE of a pass rate and invert it for the number of tasks. You should be able to state the law-of-total-variance decomposition and explain the floor. You should be able to derive the paired variance and the design effect. You should be able to describe the bootstrap and its resampling unit. You should be able to show that the position swap cancels beta. And you should be able to compute Cohen's kappa and the majority-vote error.

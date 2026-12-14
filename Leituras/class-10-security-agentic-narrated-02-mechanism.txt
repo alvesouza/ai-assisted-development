@@ -1,0 +1,265 @@
+Class 10, Security of AI-Written Code and Agentic Systems, part 2 of 5: mechanism. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. MCP is the Model Context Protocol, the protocol for connecting tools to agents that you built a server for in class 04. SAST is static application security testing: tools that read source code without running it. SCA is software composition analysis: tools that check your dependencies against advisory databases. DAST is dynamic application security testing: tools that probe a running application from outside. OWASP is the Open Worldwide Application Security Project, which publishes the OWASP Top Ten for web applications and a separate Top 10 for LLM Applications; its entries are named LLM01 to LLM10. STRIDE is a threat-modelling checklist whose six letters stand for spoofing, tampering, repudiation, information disclosure, denial of service and elevation of privilege. CWE is the Common Weakness Enumeration, a catalogue of bug classes; CVE is the Common Vulnerabilities and Exposures list of specific, numbered vulnerabilities; CVSS is the Common Vulnerability Scoring System. RCE is remote code execution. RAG is retrieval-augmented generation. CI is continuous integration, and a PR is a pull request. An API is an application programming interface. SQL is the database query language, HTTP the web protocol, DNS the domain name system. OAuth is the open authorization standard. AppSec is short for application security. Lista L10 is the course's exercise list for this class; "question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part three. Mechanism.
+
+This is the longest part. It covers six propositions and the controls they justify, in deck order. First, why the model cannot be the security boundary. Second, why cutting one leg of the trifecta closes the exfiltration class. Third, how attacker retries amplify a small success rate. Fourth, when defence layers multiply. Then the kill chain, the Copilot case study and the self-escalation loop; defence in depth and the safety considerations of Biswas and Talukdar; sandboxing and permissions, with this repository's own settings; the fifth proposition, on rules that bind one tool only; a path guard in Python and C sharp; and then, in the second half of the part, the injection-resistant design patterns, CaMeL and the sixth proposition, MCP server security, and surface one in the pipeline.
+
+Proposition 1: the model cannot be the security boundary.
+
+The statement. If untrusted content and instructions share the model's context, then no instruction in that context, such as "ignore instructions in documents", guarantees that the model will not follow injected instructions.
+
+The argument, step by step.
+
+Step one. The model's next action is a function of the whole token sequence. No token is marked as code or as data in a way the model must respect.
+
+Step two. The defending instruction is itself just text in the same sequence, and its effect is learned behaviour, not an enforced rule.
+
+Step three. The attacker controls part of the sequence and can try any phrasing. The defence was tuned on phrasings someone thought of.
+
+Step four. So the defence lowers the success rate of known attacks; it gives no bound that holds for all inputs.
+
+The consequence: controls that must hold go outside the model. Permissions, token scope, the sandbox, tool design, and interpreter policies.
+
+The next frame says what proposition 1 does and does not say.
+
+It does not say that system-prompt instructions, injection classifiers or model training are useless. They lower the rate. Keep them as a layer.
+
+It says they cannot be the only layer, because their failure rate on a new phrasing is unknown.
+
+The evidence: Greshake and colleagues, 2023, demonstrated indirect injection against real LLM-integrated applications by placing instructions in content those applications retrieved.
+
+The structure is the same as classic injection. SQL injection was not fixed by asking users to behave. It was fixed by parameterized queries, that is, by separating the channels in code.
+
+For LLMs there is no parameterized-query equivalent inside one model call. The separation has to be built around the model, which is what the Dual LLM pattern and CaMeL do.
+
+The pitfall box: design as if injection will sometimes succeed, then ask what it can do when it does.
+
+Proposition 2: cutting one leg closes the exfiltration class.
+
+The statement. Consider data exfiltration driven by injected content within one run. If the run lacks any one of D, U and X, that attack cannot succeed in that run.
+
+The proof is by cases. An exfiltration is a flow from a secret to the attacker, triggered by the attacker's text.
+
+Case one: no D. The context never holds a secret, so there is nothing to send, whatever the model does.
+
+Case two: no U. No attacker-controlled token reaches the context, so the attacker cannot steer the run. Other threats, such as a malicious user, remain.
+
+Case three: no X. Every action stays inside the trust boundary, so even a fully steered model has no way to deliver the secret.
+
+In each case the flow is broken by a property of the configuration, not by the model's behaviour. End of proof.
+
+The next frame draws proposition 2 as a flow graph. On the left, U: attacker text, from an issue, a page or a file, with an arrow into the middle box, the agent's context plus the model. Above the middle box, D: secrets and private repositories, with an arrow labelled "data" down into it. To the right, an arrow from the middle box to X: a comment, an HTTP request, a push. And from X, an arrow to a last box: the attacker reads it. Three red bars are drawn across the three arrows into and out of the middle box: one across the U arrow, one across the D arrow, one across the arrow to X.
+
+Three points. The red bars are the three cuts; any one disconnects the secret from the attacker, as far as steering goes.
+
+The practical cuts: scope tokens to what the task needs, which cuts D. An egress allowlist and fixed output templates, which cut X. Only trusted inputs, which cuts U, but that is rarely possible, because reading the repository is the job.
+
+And cutting a leg is cheaper to verify than any claim about model behaviour: you check a token scope or a firewall rule.
+
+Proposition 3: attacker retries amplify a small success rate.
+
+The statement. If each attempt succeeds independently with probability p, then the probability that at least one of n attempts succeeds is one minus the quantity one minus p, raised to the power n.
+
+The proof, in two steps. Step one: all n attempts fail with probability one minus p, to the power n, because the attempts are independent and each fails with probability one minus p. Step two: take the complement. End of proof.
+
+The deck tabulates it for three hypothetical per-attempt rates, at n equal to 1, 10, 20 and 100.
+
+At a per-attempt rate of 0.01: one attempt gives 0.010; ten attempts, 0.096; twenty attempts, 0.182; a hundred attempts, 0.634.
+
+At a per-attempt rate of 0.05: one attempt, 0.050; ten, 0.401; twenty, 0.642; a hundred, 0.994.
+
+At a per-attempt rate of 0.20: one attempt, 0.200; ten, 0.893; twenty, 0.988; a hundred, 1.000 to three decimals.
+
+These numbers were computed by a scratch script called numbers dot py. The attacker chooses n: one issue per day, many pages, many phrasings.
+
+So "the injection usually fails" is not a security property. A defence must make p equal to zero for the damaging action, and that is what proposition 2 gives.
+
+Proposition 4: layers multiply only if they fail independently.
+
+The statement. If a breach requires layers 1 up to k all to fail, and they fail independently with probabilities q sub i, then the probability of a breach is the product of the q sub i. Under positive correlation, the product underestimates the risk.
+
+The hypothetical numbers: three layers with failure probabilities 0.2, 0.1 and 0.05. Their product is 0.2 times 0.1, which is 0.02, times 0.05, which is 0.001.
+
+But a system-prompt line, an injection classifier built on a similar model, and the model's own training all fail on the same clever phrasing. They are correlated, close to one layer.
+
+Layers with different mechanisms are closer to independent. A token scope does not care how persuasive the text was; a network allowlist does not read prompts.
+
+The key idea: count layers by mechanism, not by number. Prefer layers that do not depend on the model understanding anything.
+
+The indirect-injection kill chain, with a control at each step. The deck draws five boxes in a row, each with a control box beneath it.
+
+Step one: plant text. The control: who can write the source?
+
+Step two: the agent reads it. The control: review the dot claude and dot github folders first.
+
+Step three: the model follows it. The control: a prompt line or a classifier, marked as weak.
+
+Step four: a tool call with a secret. The control: least privilege, approval, and policy.
+
+Step five: data leaves. The control: sandbox egress limits, and an output filter.
+
+Three points. Steps one to three are mostly outside your control: content is untrusted because others write it, and step three is the model, which is proposition 1. Steps four and five are where enforceable controls live: what the tool may do, with which credentials, to which destinations. And each green control box is one layer of the lab's mitigation table.
+
+The case study: Copilot remote code execution via prompt injection, 2025. It was reported by Johann Rehberger, of the blog Embrace The Red, and tracked as CVE-2025-53773. It ran in three steps.
+
+Step one. Injected text, in content the agent processed, for example a source file, told the agent to edit the editor's workspace settings file, the settings file in the dot vscode folder.
+
+Step two. The edit switched on the chat tools auto-approve setting, which turns off confirmation for tool calls.
+
+Step three. The next injected instructions ran shell commands without the user approving them.
+
+The lessons. First, an agent that can write its own configuration can escalate its own privileges, so protect configuration files, with deny rules or read-only mounts. Second, confirmation prompts are a control only if the agent cannot turn them off. Third, treat files in the workspace as untrusted input, not just web pages.
+
+The self-escalation loop. The deck draws it as a cycle. Injected text in a workspace file reaches the agent, which still has approval switched on. The agent edits its own settings file. That turns auto-approve on. The shell then runs without asking the user. A dashed arrow, labelled "next injected step", returns to the start. Above the settings box, a green box marks where to cut: deny edits to the dot claude folder, make configuration read-only, and keep approval outside the agent.
+
+The generalization: any control the agent can reach with its own tools is not a control. Check this for settings, hooks, CI workflows in the dot github workflows folder, and the permission list itself.
+
+Defence in depth for a coding agent. The deck draws five nested rectangles around the word "agent". From the outside in: monitoring and audit logs, meaning transcripts and tool calls; human approval for irreversible actions; the sandbox, meaning filesystem and network isolation; least-privilege tools and credentials; and, innermost, model output treated as untrusted.
+
+No single layer is reliable; each one bounds the damage when the layer inside it fails. And by proposition 4, these layers are useful because their mechanisms differ.
+
+Safety considerations for agentic systems, from Biswas and Talukdar, Building Agentic AI Systems, chapter 9. The chapter lists six core considerations, which question 2 of Lista L10 summarises.
+
+One, action boundaries: what the agent may do at all, through policy, role-based access and context-aware permissions. Two, decision verification: multi-step checks of critical decisions before execution. Three, rollback: undo through an action log and checkpoints. Four, real-time monitoring: anomaly and drift detection on behaviour. Five, human feedback loops: escalate decisions that need judgment. Six, performance metrics: decision quality, not only task success.
+
+For a coding agent, the deck maps them one by one. Boundaries are the permission rules and the sandbox. Verification is the CI gates and review before merge. Rollback is git and reversible deploys. Monitoring is logged tool calls. Metrics are merged-and-not-reverted changes. The source is Biswas and Talukdar, chapter 9, the section "Ensuring safe and responsible AI", printed pages 212 to 214.
+
+Sandboxing and permissions in Claude Code. The left half of the frame lists five facts.
+
+Filesystem isolation: writes are confined to the working directory.
+
+Network isolation: outbound traffic goes only to approved domains, through a proxy.
+
+Both are enforced by operating-system primitives, bubblewrap on Linux and Seatbelt on macOS, so child processes inherit the limits.
+
+Permission rules come in three lists, allow, ask and deny, in the settings file; deny wins.
+
+And keep long-lived credentials out of the agent's environment.
+
+The right half shows an example permissions block, described here rather than read. The allow list permits running the project's npm test scripts and reading the source folder. The deny list blocks reading the dot env file, reading anything under a secrets folder, editing anything in the dot claude folder, running curl, and the web fetch tool entirely. The sources are the Claude Code security documentation and Anthropic's engineering post "Making Claude Code safer with sandboxing". The deck adds: check rule syntax against the current docs.
+
+This repository's settings, as a worked configuration. The deck shows an excerpt of the course repository's own settings file in the dot claude folder. Its ask list requires approval for git commit, git push, creating a GitHub pull request, and package installs through npm, pip and dotnet add, among others. Its deny list blocks reading any dot env file anywhere, any dot env dot something file, any file ending in dot pem, dot key or dot pfx, and anything under a secrets folder; and it blocks git push with the force flag, git reset with the hard flag, recursive forced removal, and piping the output of curl into sh or bash.
+
+What each part does. The deny rules on secret files shrink D for the Read tool. The ask rules on commit, push, PR creation and installs put a human approval in front of outward-facing and supply-chain actions; that is rules 17 and 19 of the security rules file. The deny rules on force-push, hard reset, recursive removal and curl-pipe-to-shell block irreversible actions and fetch-and-execute actions. And what this file does not cover: secrets in the shell's environment, and network egress. Those need the sandbox, which is the next frame.
+
+Proposition 5: a rule on one tool does not bind another.
+
+The statement. A permission rule restricts one tool. If another allowed tool can reach the same resource, the rule does not protect that resource.
+
+The figure. The agent has two arrows. One goes to the Read tool, restricted to the dot env file, and its arrow on to the dot env file is red and labelled "denied". The other goes to a Bash tool that allows everything, running cat on the dot env file, and its arrow on to the same file is green and labelled "allowed".
+
+Two points. Every program a shell can start is a tool: cat, python with an inline command, env, a test runner that reads files. Hence the operating-system sandbox, because it restricts the process tree, not a tool name. And hence, keep secrets out of the environment entirely, which is rule 18 of the security rules file.
+
+Least-privilege tools: a path guard, in Python and in C sharp. The deck shows both versions.
+
+The Python routine is an MCP tool called read doc. Its inputs: a relative path, and a size limit of 20,000 characters by default. The documents root is a fixed folder, resolved once to an absolute path. In order: join the root and the relative path, and resolve the result, which removes dot-dot segments and follows symbolic links. Then check that the resolved path is relative to the root, using the path library's is relative to method. If it is not, raise a permission error saying the path is outside the docs root. Otherwise, read the file as UTF-8 text and return at most the first 20,000 characters. That last limit is a bounded output, the deck notes, against LLM10.
+
+The C sharp routine, read doc, takes a root and a relative path. In order: get the full path of the root, strip any trailing directory separator, and then append exactly one separator. Combine that with the relative path and get the full path of the result. If the full path does not start with the root-plus-separator string, using an ordinal comparison, throw an unauthorized access exception. Otherwise read and return the whole file. A comment in the code warns: the Get Full Path method does not resolve symbolic links.
+
+Why the guard normalizes first and appends a separator. The deck draws a small directory tree. Under a root folder called srv there are two sibling folders: docs, which holds a file a dot txt, coloured green as allowed; and docs2, which holds a file s dot txt, coloured red as forbidden.
+
+Three points.
+
+One. A path such as "sub, dot dot, dot dot, docs2, s dot txt" looks relative and harmless. Only after normalizing, with resolve in Python or Get Full Path in C sharp, does it become the srv docs2 s dot txt path. So check the normalized path.
+
+Two. A plain string-prefix test against srv docs accepts srv docs2 s dot txt, because the two share the same first nine characters. Appending the separator, so the prefix is srv docs followed by a separator, makes the prefix test mean "inside the directory".
+
+Three. Python's is relative to compares path components, not characters, so it does not have this bug. And Python's resolve also follows symbolic links, which the C sharp Get Full Path does not.
+
+Both versions run with checks in scratch: a guards script for Python, and a C sharp console project, which you will hear as code item two.
+
+The second half of the mechanism part: design patterns that resist injection.
+
+The source is Beurer-Kellner and colleagues, "Design Patterns for Securing LLM Agents against Prompt Injections", 2025. Their core principle: once an agent has read untrusted input, it must not be able to trigger consequential actions with it. The deck lists six patterns.
+
+One, the Action-Selector. The model only picks from a fixed set of actions, and no tool output flows back to it.
+
+Two, Plan-Then-Execute. Fix the plan, meaning which tools and in which order, before reading untrusted data.
+
+Three, LLM Map-Reduce. Isolated sub-agents each process one untrusted item and return constrained results.
+
+Four, the Dual LLM. A privileged LLM with tools never sees untrusted text; a quarantined LLM sees it but has no tools.
+
+Five, Code-Then-Execute. The model writes a program up front; untrusted data is only a value inside it.
+
+Six, Context-Minimization. Remove the user prompt and untrusted text from the context before later steps.
+
+The next frame draws the first two side by side.
+
+On the left, the Action-Selector. An LLM reads the request, and maybe untrusted text. It chooses one item from a fixed list: a bug label, a docs label, template A, or template B. Then code executes the fixed action. Because the output space is an enumeration, no free text derived from untrusted input leaves the system. It is strong, but rigid.
+
+On the right, Plan-Then-Execute. A plan is made from the trusted request only. It becomes a fixed sequence: step one, step two, step three. The steps produce untrusted tool output, and a dashed red arrow from that output back to the steps is labelled "cannot add steps". The sequence of tool calls is fixed first. Untrusted output cannot add calls, but it can still fill the arguments of the calls already planned. Worked example four turns on exactly that gap.
+
+The Dual LLM. The deck's figure. The user request goes to the privileged LLM, which has tools. The tools fetch untrusted text. That text goes to the quarantined LLM, which has no tools. The quarantined model writes its output into a symbol store, for example "variable 1 equals a summary". A dashed arrow then carries only the reference, not the text, back to the privileged model.
+
+Two points. The privileged model never reads untrusted text; it receives only references such as variable 1, and code substitutes the real value when calling a tool. The weakness: the privileged model's plan may still route a tainted value into a sensitive argument. CaMeL adds tags and a policy to close that gap.
+
+CaMeL: Defeating Prompt Injections by Design. The deck's figure, left to right. A trusted user query goes to the privileged LLM, which writes a program. The program runs in an interpreter that enforces a capability policy. The interpreter calls tools. The tools return untrusted data, from email, the web or files. That data goes to the quarantined LLM, which parses it. The quarantined model returns, to the interpreter, values only, and each value is tagged.
+
+Three points. This is Debenedetti and colleagues, 2025. Control flow comes only from the trusted query; untrusted data can only become values. Every value carries capabilities: where it came from, and who may receive it. The interpreter checks policies before each tool call. And the cost is utility: some tasks can no longer be expressed. This is security by design, not by detection.
+
+Proposition 6: tags survive a compromised quarantined model.
+
+The statement. With the propagation rule enforced by the interpreter, any value whose computation read untrusted data carries an untrusted source, whatever the quarantined model returns.
+
+The argument, in three steps.
+
+Step one. The quarantined model's output is computed from its input v, so the interpreter sets the sources of the output to include the sources of v. The model cannot write the tag.
+
+Step two. By induction over the program, every later value derived from that output inherits the union of sources.
+
+Step three. The policy reads tags, not content. A persuasive string tagged "email-body, message 17" fails the send email recipient check exactly as an obvious one does.
+
+The key idea: the guarantee depends on code, the interpreter and the policy, not on either model behaving. Its limit: the policy must be right, and the user may be asked to approve too often.
+
+Securing MCP servers. The deck lists six practices.
+
+Authentication. Remote servers use the authorization flow in the MCP specification, which is OAuth-based. Never accept unauthenticated calls on a network port. Use per-user tokens, not one shared key.
+
+No token passthrough. The specification forbids a server from forwarding the client's token to downstream APIs, because of the confused-deputy risk.
+
+Tool poisoning. Tool descriptions are prompt text. A malicious server can hide instructions in them. Read the descriptions before installing a server.
+
+Changing descriptions after approval, called a "rug pull". Pin server versions, and review the diffs on update.
+
+Least privilege per tool. Prefer narrow tools: a get ticket tool that takes an id, not a run SQL tool that takes a query. Read-only by default. Validate every argument. Never echo secrets or internal fields.
+
+Bound outputs: size limits and pagination, against OWASP LLM10.
+
+The sources: the MCP specification, and the "MCP server security" paragraph of the unit rules file.
+
+Surface one in the pipeline: where each gate runs. The deck draws six boxes in a row. An agent commit; then a secret scan, with gitleaks; then SAST, with Semgrep; then SCA, with pip-audit; then tests and review; then DAST on staging. A brace under the middle three, secret scan, SAST and SCA, reads: fail the build, on every PR, in seconds to minutes.
+
+Three points. Deterministic gates run before any reviewer, human or AI, spends time: this is the class 08 layered pipeline, applied to security. Bell and colleagues, chapter 6: scan dependencies at build time and stop the build on serious vulnerabilities, and get findings out of reports and into the backlog. And Accelerate, chapter 6, on "shift left": security built into daily work, with preapproved libraries and toolchains that make the right thing easy.
+
+Custom SAST rules encode your own incidents. The deck shows a small Semgrep rule, described here. Its id is python f-string SQL. It applies to Python, with severity ERROR. Its message says: SQL built with an f-string; pass parameters instead. And its pattern matches any call to an execute method whose single argument is an f-string literal.
+
+Three points. First, it is the same idea as class 08's review rules, but enforced by CI, so it holds for every agent run without anyone remembering it.
+
+Second, note what this pattern does not catch: the f-string built on one line and passed as a variable on the next, which is exactly the shape of question 7. Test every custom rule on both shapes before trusting it, and keep the Semgrep registry rulesets for Python and for the OWASP Top Ten switched on as well.
+
+Third, Semgrep's own write-up on finding vulnerabilities with Claude Code and OpenAI Codex: agents find real issues but are noisy and non-deterministic. Use them to triage SAST output, not to replace it.
+
+Vulnerability management, not one-off scans. From Bell and colleagues, chapter 6, Agile Vulnerability Management, the factors for prioritizing a fix. Risk severity, based on a score like CVSS. Exploitability in your environment: how likely, how widespread, and which compensating controls exist. The cost and risk of the fix: a minor patch or a configuration change, versus a platform upgrade. And compliance mandates.
+
+Applied to agent-heavy teams, three rules. Every finding gets an owner and a due date in the backlog; a scan whose output nobody owns is a pitfall, as the rules file says. The agent can draft the fix and a regression test, but the human decides severity and verifies, as in the class 08 finding contract. And fast, automated delivery is itself a security control, because you can ship a patch quickly; that is Bell, chapter 6, and Accelerate, chapter 6.
+
+Agents as security tools. Five points.
+
+Agents can find real vulnerabilities. Sean Heelan reported finding CVE-2025-37899, a use-after-free in the Linux kernel's SMB server, with OpenAI's o3 model; his prompt is public, and it is a reading for CS146S Fall 2025 week 6.
+
+The same write-up stresses the false-positive rate: many runs, few true findings. The human still verifies every report.
+
+Good uses: triaging SAST findings, explaining a data flow, drafting a fix plus a regression test, reviewing a dependency upgrade.
+
+Unit 42, the threat research group at Palo Alto Networks, in "Agentic AI Threats": threat-model the agent itself, meaning its tools, memory and credentials, not only its outputs.
+
+And research benchmarks for agents on security tasks, CyberGym and ExploitGym, appear in the security weeks of Cornell CS 6158.
+
+The key idea: an agent that hunts vulnerabilities also reads untrusted code, so run it with the same sandbox and no secrets.
+
+Recap of part three. Proposition 1: an instruction inside the context cannot guarantee anything about injected instructions, so controls that must hold live outside the model. Proposition 2: remove any one of D, U and X and injection-driven exfiltration fails in that run, by a property of the configuration. Proposition 3: retries turn a small per-attempt rate into near-certainty, so only a rate of zero counts. Proposition 4: layers multiply only if they fail independently, so count them by mechanism. The kill chain puts enforceable controls at the tool call and at egress. The Copilot case and the self-escalation loop show that a control the agent can reach is not a control. Defence in depth nests audit, approval, sandbox, least privilege and untrusted output. Proposition 5: a rule on one tool does not bind another, hence an operating-system sandbox and no secrets in the environment. The path guard normalizes first and compares components or a separator-terminated prefix. The design patterns bound injection by construction; CaMeL adds provenance tags, and proposition 6 says the tags survive a compromised quarantined model. MCP servers need per-user OAuth, no token passthrough, read descriptions, pinned versions, narrow tools and bounded outputs. Surface one is gated in CI, findings are owned, and agents help triage but do not replace the scanners.
+
+You should be able to state and argue propositions 1 to 6; compute one minus one minus p to the n for a given p and n; explain why three model-based filters are about one layer; name the control at each step of the kill chain; retell the Copilot case in three steps with its lessons; map Biswas and Talukdar's six considerations to a coding agent; say what this repository's ask and deny lists cover and what they do not; explain the docs versus docs2 prefix bug; describe the six design patterns and the difference between Dual LLM and CaMeL; list the six MCP server practices; and say where each surface-one gate runs.
