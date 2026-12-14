@@ -1,0 +1,135 @@
+Class 01, part 4 of 6: prefill, decode, the KV cache, the context budget, costs and sampling.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part four. Serving and sampling.
+
+Where we are. Part three ended with a probability vector over the vocabulary, computed by attention over the context. This part asks two engineering questions about that machine. First, what does it cost to run, in time and money, and why: prefill, decode, the KV cache, prompt caching and the context window as a budget. Second, how does a probability vector become a token: temperature, top k, top p, the two temperature limits, and why "temperature zero" is not determinism. Two worked examples of the deck sit here, the cost example and the sampling example, and three of the in-class exercises.
+
+Four point one. Prefill, decode and the KV cache.
+
+Prefill: the whole prompt is processed in parallel; the keys and values for every prompt position are computed once and stored. That store is the KV cache, the key-value cache.
+
+Decode: each new token runs one position through the stack, attending to the cached keys and values. It is sequential, so output tokens dominate wall time.
+
+Three consequences you can act on. Output tokens are priced higher than input tokens on current APIs; check the pricing page; long answers cost more than long prompts. Prompt caching reuses the processed prefix across requests, so keep stable content first, meaning the system prompt, the tool list and the CLAUDE dot md memory file, and volatile content last. Any byte change early in the prefix invalidates the cache after it.
+
+The key idea: order your context like a cache key, frozen material first and the question last.
+
+Four point two. Prefill versus decode on a timeline.
+
+The deck draws a time axis. A single wide block labelled prefill comes first; its length is the time to first token, TTFT. Then a row of twelve small blocks, each one output token, one after another. Under the axis: prefill handles all input positions in parallel and is compute-bound; decode handles one position per step, and each step reads the whole KV cache, so it is memory-bound.
+
+The latency formula, dictated: latency is approximately the time to first token, as a function of the number of input tokens, plus the number of output tokens divided by the decode speed. Both terms depend on the model, the provider and the load: measure them.
+
+Four point three. Proposition: the cost of generation with and without a KV cache.
+
+The statement. For one layer and one head, generating token t plus one after t tokens costs order t times d k operations with a KV cache, and order t squared times d k if all scores are recomputed.
+
+The derivation, four steps. One: by the no look-ahead proposition, rows one to t of K and V do not change when token t plus one arrives, so store them. Two: the new position needs its own query, key and value, order d times d k, independent of t. Three: one new row of scores, the new query against all keys, is t plus one dot products of width d k, so order t times d k; the weighted sum of value rows is also order t times d k. Four: without the cache, the full t plus one by t plus one score matrix is rebuilt, order t squared times d k.
+
+The price of the cache is memory. Per token, every layer stores one key and one value vector of width d: two times L times d times b bytes, at b bytes per number, before the head-sharing tricks many models use to shrink it.
+
+A deeper look at the KV cache. Jurafsky and Martin describe the same reasoning in section 10.5.2, printed page 217 of the 2025 build: at inference time tokens are generated one at a time, and it would be a waste to recompute the key and value vectors of all prior tokens, so they are stored and fetched; their figure shows the fourth token's query against four cached keys, the same shape as worked example 2.
+
+Numbers, an illustration, not from the book. At a context of 1000 tokens, the cached step computes about 1000 dot products per head and layer; recomputing all scores would take about a million, a factor of 1000. At 100,000 tokens, the factor is 100,000. The cache turns a quadratic cost per step into a linear one.
+
+In-class exercise 3 of the deck puts a price on that memory. A hypothetical model has 32 layers, width 4096, and stores keys and values as 16-bit numbers, two bytes each, with no head sharing. Per token: two times 32 times 4096 times 2 bytes is 524,288 bytes, half a mebibyte. For a 100,000-token context: about 48.8 gibibytes for one sequence. The interpretation: the cache grows linearly with context and must sit in accelerator memory while decoding, so long contexts reduce how many requests fit at once, which is one reason they cost more to serve and why real models shrink the cache with shared key and value heads. A "what if" extension, computed for this narration: at 8000 tokens the same model needs about 3.9 gibibytes; at one million tokens, about 488 gibibytes, far more than one accelerator holds. That is why the head-sharing tricks are not optional at long context.
+
+Discussion. Why does the cache need the causal mask? Because the cache stores old keys and values on the promise that they never change; without the mask, appending a token would change every earlier row, and the cache would be wrong. Why is decode memory-bound? Each step does little arithmetic per byte of cache it reads, so the speed of reading memory, not of multiplying, sets the pace. A common confusion: "prompt caching" across requests and the KV cache within one request are different layers of the same idea; prompt caching keeps the KV cache of a prefix alive between requests, so a later request that starts with the same bytes skips that part of prefill.
+
+Four point four. The context window as a budget.
+
+The deck draws one long bar, a single shared budget of tokens per request, divided from left to right: system prompt, tool definitions, memory, conversation history, tool results, output, and finally some free space. A brace over the first three segments, system, tools and memory, marks them as the stable, cacheable prefix.
+
+Three points. The model is stateless: every request re-sends the whole conversation; "memory" is whatever the harness chooses to put back in. On the Claude API the cached prefix is rendered in the order tools, system, messages, so a prefix that changes on every request never hits the cache. And capacity is not quality: fitting in the window does not mean being used well.
+
+Four point five. Worked example 3 of the deck, list L01, exercise 9: what a call costs.
+
+The data, hypothetical prices in US dollars per million tokens: input 3, output 15, cache write 3.75, cache read 0.30. Time to first token is 0.8 seconds for a 40,000-token prompt; decode runs at 50 tokens per second. The method: cost is the sum of tokens times price; latency is TTFT plus output tokens over speed; caching is a prefix match.
+
+Part a. 40,000 input and 2,000 output tokens. Cost: 40,000 times 3 over a million is 0.12 dollars, plus 2,000 times 15 over a million, 0.03, total 0.15 dollars. Time: 0.8 plus 2000 over 50, which is 40.8 seconds.
+
+Part b. Which slows the call more? Doubling the prompt makes TTFT 1.6 seconds, so 1.6 plus 40 is 41.6 seconds. Doubling the output gives 0.8 plus 4000 over 50, which is 80.8 seconds. Output length dominates because decode is sequential.
+
+Part c. Thirty agent turns re-send the same 20,000-token prefix. Without caching: 30 times 20,000 times 3 over a million, 1.80 dollars. With caching: one write, 20,000 times 3.75 over a million, 0.075; plus 29 reads, 29 times 20,000 times 0.30 over a million, 0.174; total 0.249 dollars, 86.2 per cent less.
+
+Part d. Someone puts the current time at the top of the system prompt. The timestamp changes the first bytes on every turn, so every turn is a cache write: 30 times 0.075 is 2.25 dollars, more than no caching at all.
+
+The interpretation: two design rules fall out. Ask for short outputs when latency matters, and keep volatile content out of the prefix.
+
+In-class exercise 2 varies it: ten turns, each re-sending a 50,000-token prefix, same prices. Without caching, 10 times 50,000 times 3 over a million is 1.50 dollars. With one write and nine reads, 0.1875 plus 0.135 is 0.3225 dollars, about 78.5 per cent less. Fewer turns means the one-off write premium weighs more, so the saving is smaller than 86 per cent.
+
+A deeper look at the cost model. When does caching start to pay? Price two turns of a one-million-token prefix, an illustration with the same hypothetical prices: without caching, two times 3 is 6 dollars; with caching, one write at 3.75 plus one read at 0.30 is 4.05 dollars. Caching already wins at the second turn, because a read costs a tenth of the normal input price while a write costs only a quarter more. It loses only when the prefix never repeats, as in part d.
+
+And what if the timestamp had been put at the end instead? Another illustration: suppose the stable 20,000-token prefix stays cached and only the last 200 tokens change each turn. The session costs the write, 0.075, plus 29 reads, 0.174, plus 30 times 200 fresh tokens at the normal input price, 0.018: total 0.267 dollars instead of 2.25. Same content, different order, about eight times cheaper. Where this is used later: Class 05, context engineering, builds its "standing cost times turns" rule on exactly this arithmetic.
+
+Four point six. From logits to a token: sampling.
+
+The temperature-scaled softmax, dictated: p i at temperature T equals e to the z i over T, divided by the sum over j of e to the z j over T. As T goes to zero the result is greedy; at T equal to one, the distribution is as trained.
+
+Top k keeps the k most likely tokens. Top p, or nucleus sampling, keeps the smallest set whose mass is at least p. Renormalize, then sample.
+
+Low temperature sharpens; high temperature flattens, giving more diversity and more errors. And temperature never changes the ranking of tokens: if z i is greater than z j, then p i at T is greater than p j at T, for every positive T.
+
+Jurafsky and Martin, section 10.2, printed pages 207 to 210 of the 2025 build, add the motivation for truncation. Plain random sampling is mostly sensible, but the long tail of odd, low-probability words, each rare on its own, adds up to enough mass to be chosen often enough to produce weird sentences. Their summary of the trade-off: methods that favour the most probable words give output rated more accurate, coherent and factual, but also more boring and repetitive; methods that give weight to middle-probability words are more creative and diverse, but less factual. They also note that top k with k equal to one is greedy decoding, and that top p adapts the number of candidates to the shape of the distribution, which a fixed k cannot.
+
+Four point seven. Proposition: the two temperature limits.
+
+The statement. Let z one be strictly greater than z two, which is at least z three, and so on, a unique maximum. Then as T goes to zero from above, the distribution tends to all mass on token 1; and as T goes to infinity, every p i tends to one over the vocabulary size.
+
+The proof. Divide numerator and denominator by e to the z one over T: p i at T equals e to the z i minus z one, over T, divided by one plus the sum over j other than one of e to the z j minus z one, over T. As T goes to zero, for j other than one, z j minus z one is negative, so the exponent tends to minus infinity and each such term tends to zero; hence p one tends to one and the others to zero. As T goes to infinity, every exponent tends to zero, every term tends to one, and p i tends to one over the vocabulary size.
+
+The deck's footnote: with a tie at the top, the limit splits the mass equally among the tied tokens. Near-ties are exactly where tiny numerical noise flips the choice.
+
+A deeper look at temperature, with a book example and the deck's logits.
+
+Huyen's example, AI Engineering, chapter 2, printed pages 91 and 92. Two tokens with logits 1 and 2. At temperature one, the probabilities are 0.27 and 0.73. At temperature 0.5, they are 0.12 and 0.88. Huyen adds that below a temperature of 0.1 the model almost always outputs B; computed for this narration, at 0.1, B gets 0.99995. She also notes that a temperature of exactly zero is never literally used, because logits cannot be divided by zero; in practice, "temperature zero" means taking the largest logit, an arg max. And she notes that providers typically limit temperature to between zero and two.
+
+Now the deck's own logits, extended to the two limits, computed for this narration. With return 2.0, yield 1.0, pass 0.5 and raise minus 1.0: at temperature 0.1 the probabilities round to one, zero, zero, zero, the greedy limit in practice. At temperature 10 they are 0.2852, 0.2581, 0.2455 and 0.2113, already close to the uniform one quarter each. Both limits of the proposition are visible at modest temperatures.
+
+Discussion. Why the strict maximum in the proposition? Because with a tie, the limit is not a single token; that is the counterexample, and it matters in practice: if two logits differ by one ten-millionth, the true limit picks one of them, but any rounding difference of that size can pick the other. Why "ranking never changes"? Because dividing by a positive T preserves order and the softmax preserves order. So temperature can change how often you see the second choice, never which choice is first. The common confusion: "low temperature makes the model more correct". It makes it more consistent; if the top token is wrong, low temperature makes you wrong every time.
+
+Four point eight. Why "temperature 0" is not determinism.
+
+Floating-point addition is not associative; in Python, zero point one plus zero point two, then plus zero point three, gives 0.6000000000000001, while the other grouping gives 0.6. GPU kernels sum in an order that depends on batch size and hardware, and the server batches your request with other users' requests, so near-tied logits can flip. One flipped token changes the prefix for every later token, and the outputs diverge. And providers update the model behind an alias; pinned snapshot ids change less.
+
+The pitfall: treat every output as a sample. Design for variance: tests as the oracle, pass rates, pinned versions, retries.
+
+The API note, dated December 2026: current Claude models accept only the default sampling settings, and a request that sends temperature, top p or top k is rejected with an error 400. Explore sampling on a local open-weights model; steer hosted models with the prompt and the effort setting.
+
+Huyen makes the same point from experience, AI Engineering, chapter 2, printed pages 105 to 107. Inconsistency has two forms: the same input gives different outputs, and a slightly different input, such as one capitalized letter, gives a very different output. Fixing temperature, top p, top k and even the random seed is good practice, but she writes that even then there is no guarantee of consistency every time, because the hardware that runs the generation can also change the output. Her footnote reports that in December 2023, in three months of customer-support requests for an AI company she advised, about one fifth of the questions were about handling inconsistency.
+
+Four point nine. Worked example 1 of the deck, list L01, exercise 7: sampling by hand.
+
+The problem. After a prefix "def f of xs, colon", then "for x in xs, colon", a model gives logits for four candidate tokens, all others negligible: return 2.0, yield 1.0, pass 0.5, raise minus 1.0. Part a: the probabilities at temperatures 1, 0.5 and 2, to four decimals. Part b: at temperature one, the survivors and renormalized probabilities for top k with k equal to two, and top p with p equal to 0.9. Part c: the limit as T goes to zero, and why two "temperature zero" calls can still differ.
+
+Part a, temperature one. e squared is 7.3891, e to the one is 2.7183, e to the one half is 1.6487, e to the minus one is 0.3679; the sum is 12.1239. Dividing: return 0.6095, yield 0.2242, pass 0.1360, raise 0.0303. At temperature 0.5 the logits double: 0.8420, 0.1140, 0.0419 and 0.0021, sharper. At temperature 2 they halve: 0.4344, 0.2635, 0.2052 and 0.0969, flatter.
+
+Part b. Top 2 keeps return and yield, whose mass is 0.8337: renormalized, 0.6095 over 0.8337 is 0.7311, and yield 0.2689. Top p at 0.9: the cumulative mass in descending order is 0.6095, then 0.8337, then 0.9697. The smallest set with mass at least 0.9 has three tokens, renormalized to 0.6285, 0.2312 and 0.1402. Raise is cut.
+
+Part c. As T goes to zero, all mass goes to return, greedy, by the limits proposition. Served calls still vary, for three reasons: batching changes the floating-point reduction order; parallel kernels are not bit-reproducible across runs and hardware; and the model behind an alias can be updated.
+
+The interpretation. Halving T moved raise from 3 per cent to 0.2 per cent; doubling it took raise to almost 10 per cent. In code generation that tail is where wrong keywords, invented names and syntax errors live. Top p adapts to the shape: with a peaked distribution it keeps one or two tokens, with a flat one many. The key idea: low temperature reduces variance; it does not add correctness. The most likely token is not the right one by definition.
+
+In-class exercise 1 asks for top k with k equal to three on the same logits at temperature one. The survivors are return, yield and pass, with mass 0.9697, renormalized to 0.6285, 0.2312 and 0.1402, identical to top p at 0.9 here, because the three largest tokens are also the smallest set with mass at least 0.9. That is a coincidence of this distribution: with a flatter one, top p would keep more tokens, with a sharper one fewer.
+
+A deeper look at worked example 1. What if the correct continuation in your codebase were yield, because the function is a generator? Then greedy decoding would be wrong every single time, and temperature one would be right about 22 per cent of the time. Neither setting fixes it; only context that shows the function is a generator, or a test that checks it, does. That is the deck's key idea made concrete. Where this is used later: Class 07, where pass at k, the chance that at least one of k samples passes, exploits exactly this spread.
+
+Think-aloud checks for part four.
+
+Check one. A call has a 10,000-token prompt and is asked for a 500-token answer, at 50 tokens per second of decode. You can either halve the prompt or ask for a 100-token answer. Which helps latency more? Pause here and think it through before you go on.
+
+Answer. The answer length. At 50 tokens per second, 500 output tokens take 10 seconds of decode and 100 take 2 seconds, saving 8 seconds. Halving the prompt only shortens prefill, which in the deck's example was under a second for 40,000 tokens. Decode is sequential; prefill is parallel. These figures are an illustration built on the deck's decode speed.
+
+Check two. A teammate sets temperature to zero on a local model, runs a prompt once, sees passing code, and commits without tests. Name two things wrong. Pause here and think it through before you go on.
+
+Answer. First, one run is an anecdote: served or batched inference can still vary, and a model update can change the result. Second, temperature zero means the most likely token every time, and the most likely code is not guaranteed correct. Tests must decide.
+
+Check three. Your harness puts a list of today's open tickets at the very top of every request, before the system prompt. What happens to cost? Pause here and think it through before you go on.
+
+Answer. The prefix changes whenever the ticket list changes, so every such turn misses the cache and pays a cache write on everything after it, like the timestamp in worked example 3, part d. Move the volatile list after the stable material.
+
+Recap of part four. Prefill is parallel, decode sequential; the KV cache makes each decode step linear in the context, at a memory price that grows linearly with context. The context window is one stateless budget per request; prompt caching rewards stable prefixes. Temperature reshapes the distribution without changing its ranking; top k and top p cut the tail; greedy and uniform are the two limits; and served outputs vary even at temperature zero.
+
+Checklist for part four. You should be able to compute a call's cost and latency, a caching saving and the cost of a broken prefix; compute the KV cache size of a model; dictate softmax with temperature and prove its two limits; and apply top k and top p by hand.

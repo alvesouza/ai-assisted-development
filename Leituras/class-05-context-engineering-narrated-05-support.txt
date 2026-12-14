@@ -1,0 +1,272 @@
+Class 05, Context Engineering and Agent-Ready Repositories, part 5 of 5: pitfalls, formula sheet, routines, readings, self-test, glossary. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface; here it nearly always means the Claude API, the Messages endpoint you call from code. MCP is the Model Context Protocol, the standard for plugging tool servers into an agent, the subject of class 04. TTL is time to live, the lifetime of a cache entry. USD is United States dollars, and MTok is a million tokens, so "3 USD per MTok" means three dollars per million tokens. ACE-FCA is HumanLayer's "Advanced Context Engineering for Coding Agents", built on frequent intentional compaction. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. CI is continuous integration. TTFT is time to first token. JSON is JavaScript Object Notation, the data format hooks receive. ADR is an Architecture Decision Record. List L05 is the course's exercise list for this class; "Question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part fourteen. Pitfalls, said as error and correction.
+
+This part gathers every pitfall from the deck and the unit rules file. Each is said as the error, then the correction.
+
+The error is a memory file that grows by accretion into thousands of tokens of stale advice, such as a 2,000-line CLAUDE dot md. The correction is to keep it short, true and checkable, prune it like code, and move detail to imported files and skills.
+
+The error is pasting whole files or logs "for context". The correction is to pass paths and the relevant lines, and read a slice just in time.
+
+The error is compacting mid-debugging, so the summary loses the hypothesis being tested. The correction is to write the hypothesis and evidence to the plan file first, and compact at a task boundary with tests green.
+
+The error is letting auto-compaction decide what matters. The correction is to compact on your terms, with a focus instruction, at phase boundaries.
+
+The error is many always-on skills or MCP servers whose descriptions crowd the context. The correction is to load only what the task needs, through profiles and the strict MCP configuration, because each description is a permanent cost.
+
+The error is a rule that should be a hook, such as "always run the tests", which is skipped when the model is busy. The correction is a hook for the invariant, and a prompt rule only for judgment.
+
+The error is relying on the memory file for rules that must always hold. The correction is to remember that instructions are probabilistic, and hooks and CI are not.
+
+The error is hooks that are slow or noisy: a 5-minute test suite on every edit, or failure output that floods the context. The correction is to scope the hook and truncate its output.
+
+The error is instructions that contradict the code: the memory file says pytest, and the repository uses unittest. That is a built-in context clash. The correction is one source of truth, made checkable by a CI job that runs the documented command.
+
+The error is volatile content, dates or session ids, at the top of a prompt, breaking cache reuse. The correction is placement: move the volatile segment after the last breakpoint.
+
+The error is "fixing it in the same session" after a bad turn. The correction is to rewind or clear, then restate the task with what you learned, because the bad turn is still in context.
+
+The error is believing that caching makes a long prefix free. The correction: at best it is 1 minus rho cheaper, and the tokens still fill the window and distract.
+
+The error is believing that a big window means no curation. The correction: capacity is not quality.
+
+The error is believing the summary keeps everything. The correction: compaction is lossy, so persist first.
+
+The error is believing a subagent is always cheaper. The correction: for a small lookup with a cached parent, the child's cold write costs more than the parent's cheap reads.
+
+The error is a Stop hook with no guard. The correction is to exit 0 when the stop hook active flag is set, or the agent loops forever.
+
+The error is treating a regular expression over shell commands as security. The correction: it is a speed bump, not a sandbox.
+
+The error is judging a context strategy on 3 tasks. The correction is to report a pilot, or grow the task set, since 3 out of 3 is consistent with a pass rate near 44 per cent.
+
+Part fifteen. The spoken key-rules and formula sheet.
+
+Use it for active recall. You will hear the name of a formula or rule, then a pause cue; say it yourself, then hear it.
+
+Token-turns of a segment. Pause and say it. A segment of size s that enters at call a and stays until call b costs s times b minus a plus 1 token-turns. A standing segment costs s times T.
+
+The usage identity. Pause and say it. Cache read tokens plus cache creation tokens plus plain input tokens equals n sub t.
+
+The cost of one call. Pause and say it. h sub t times the cache-read price, plus c sub t times the cache-write price, plus u sub t times the input price, plus output tokens times the output price.
+
+The price ratios. Pause and say them. w equals the cache-write price over the input price; rho equals the cache-read price over the input price; rho is less than 1, which is less than w. With the list's prices, w is 1.25 and rho is 0.1.
+
+Proposition 1. Pause and say it. K none equals T times P times the input price. K cache equals P times the input price, times w plus T minus 1 times rho.
+
+Proposition 2, the break-even. Pause and say it. Caching pays if and only if T is greater than T star, which is w minus rho over 1 minus rho. The saving fraction s of T is 1 minus rho, minus w minus rho over T, rising toward 1 minus rho. T star is 1.278 at the 5-minute TTL and 2.111 at the 1-hour TTL.
+
+Proposition 3, the volatile byte. Pause and say it. K sub j equals P times the cache-write price, plus T minus 1 times the bracket j times the cache-read price plus P minus j times the cache-write price. At j equals 0, K zero equals w times K none.
+
+Proposition 4, progressive disclosure. Pause and say it. All bodies always: T times k times b. Disclosure: T times k times d, plus the sum over used skills of b times T minus t sub u plus 1.
+
+Precision and recall. Pause and say them. Precision is the size of S intersect R star over the size of S. Recall is the size of S intersect R star over the size of R star.
+
+Proposition 5, packing. Pause and say it. With additive relevance, packing is a 0-1 knapsack. Greedy by relevance per token alone can be arbitrarily bad; the better of greedy and the best single chunk is at least half the optimum. Exact dynamic programming takes order N times B time.
+
+Proposition 6, one compaction. Pause and say it. Capital sigma of k equals T minus k times k Delta minus sigma, minus n zero plus k Delta. It pays only if that is positive, which needs sigma less than k Delta and enough later calls.
+
+Proposition 7, delegation. Pause and say it. Tokens saved: m times n sub p minus n sub c, plus R minus r times T prime. Money is saved if and only if m times n sub p times the read price plus R minus r times T prime times the read price exceeds n sub c times the write price plus m minus 1 times n sub c times the read price.
+
+Cache hit rate. Pause and say it. The sum of h sub t over the sum of h sub t plus c sub t plus u sub t.
+
+The retrieval ladder. Pause and say it. Graph query, symbol lookup, structural search, ripgrep, file slice, whole file; stop at the first rung that answers.
+
+The hook contract. Pause and say it. The hook gets the event as JSON on standard input; exit code 2 blocks, and standard error goes to the model.
+
+The rule of division. Pause and say it. Hooks for invariants, prompts for judgment.
+
+Part sixteen. Implementation routines.
+
+Each routine is described as an order of operations, never read as code.
+
+Routine one: measure the standing prefix. Count a bare one-word message with the count tokens endpoint; count again with your memory file as system prompt and your tools attached; subtract. Multiply by the expected number of turns for token-turns. The trap: estimating with another vendor's tokenizer, or with a different model id.
+
+Routine two: confirm caching. Put every stable segment first, with no dates or ids, and a cache breakpoint at its end; put the volatile question last. Send two requests and read the usage: the first should show a write, the second a read of the same size. The trap: a silent invalidator, or a prefix below the minimum cacheable length, leaves the read at zero.
+
+Routine three: pack retrieved chunks. Sort chunks by score per token; add each that fits the budget; find the best single chunk that fits alone; return it if it beats the greedy total, otherwise the greedy pick. Then deduplicate, pull in dependencies, and place the most relevant chunk first or last. The trap: assuming the scores are additive and exact.
+
+Routine four: compact safely. Reach a task boundary with tests green; write the plan status, the live hypothesis, the evidence and the next action to the plan file, and durable findings to the notes folder with file-and-line references; then compact, with a focus instruction. The trap: compacting mid-debugging, or right before the end, when capital sigma turns negative.
+
+Routine five: clear or compact on the API. For clearing, send the request with the context management beta and the clear tool uses edit. For compaction, send it with the compaction beta and the compact edit, then append the whole response content to the messages. Log input tokens per call to see the drop. The trap: mixing the two beta names, or appending only the text and losing the compaction block.
+
+Routine six: delegate a reading-heavy sub-task. Write a self-contained brief: goal, scope, what to return, and the format, file-and-line references and conclusions, never contents. Give the subagent read-only tools. Use it when R is large, r small and T prime long. The trap: delegating a two-line lookup from a cached parent, which costs more money.
+
+Routine seven: write a memory file. List the build, test and lint commands and run each one; list the conventions the code does not show and the gotchas that caused real mistakes; point to architecture and glossary documents by import; delete anything inferable, generic, stale or a change log; check every path exists; count the tokens against a budget. The trap: a file that contradicts the repository.
+
+Routine eight: write a skill. Create a folder per skill holding SKILL dot md, with front matter giving a name and a "use when" description; keep the body as numbered steps; move deterministic work into a script the skill runs; put long references in a separate file read only if needed. The trap: a vague description that never triggers, or one that triggers on everything.
+
+Routine nine: write a PreToolUse guard hook. Read the event JSON from standard input; take the tool name and the file path or command; test them against the protected patterns; on a match, print the reason and what to do instead to standard error and exit 2; otherwise exit 0. Wire it in the project settings with a matcher for the tools it guards, and test it with blocked and allowed payloads. The trap: a pattern that misses a case, such as the dot envrc gap, or over-matches, such as a contests folder.
+
+Routine ten: write a Stop hook that requires green tests. Read the event JSON; exit 0 if the stop hook active flag is set; run the fast test suite, quietly, stopping at the first failure; if it fails, send the tail of the output to standard error and exit 2. The rule file's version keeps the last 2,000 characters; the deck's keeps the last 3,000. The trap: a slow suite on Stop, which is taxed on every turn.
+
+Routine eleven: score agent readiness. Write the checklist and its weights and commit them first; score the baseline; make the changes; rescore; run the same small tasks before and after on a worktree of the baseline commit, recording pass, steps and tokens; report the score and the pass rate separately, with intervals. The trap: tuning the checklist after the change.
+
+A note on the rule file's skill example. The deck's release-notes skill calls a script that prints merged pull requests. The rule file's skeleton of the same skill instead runs git describe to find the last tag and then lists merged pull requests with the GitHub command-line tool, and points to a notes template. The deck's version is the one narrated in part four.
+
+Part seventeen. Reading route and exercises.
+
+Addresses only; no textbook exercise statements beyond those the deck itself sets.
+
+The core reading. Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 7, Effective Agentic System Design Techniques: agent memory architecture and context management.
+
+Supporting readings. Hunt and Thomas, The Pragmatic Programmer, chapter 3, The Basic Tools: section 14, The Power of Plain Text; section 15, Shell Games; section 17, Source Code Control; and chapter 8, section 42, Ubiquitous Automation. Richards and Ford, Fundamentals of Software Architecture, chapter 3, Modularity, with the connascence definitions on pages 48 to 51.
+
+The rule file adds two more book references. Berryman and Ziegler, Prompt Engineering for LLMs, 2024: chapter 5, Prompt Content, on static and dynamic content and summarization; and chapter 6, Assembling the Prompt, on position, importance, dependency and elastic snippets. And Huyen, AI Engineering: Building Applications with Foundation Models, 2025: chapter 5, Prompt Engineering, the sections on context length and context efficiency; and chapter 6, RAG and Agents, the sections on retrieval-augmented generation and memory.
+
+Essays. Anthropic, "Effective context engineering for AI agents", on Anthropic's engineering blog. Anthropic, "Equipping agents for the real world with Agent Skills", on the same blog. HumanLayer, "Advanced context engineering for coding agents", ACE-FCA, in HumanLayer's repository on GitHub. Breunig, "How Long Contexts Fail", on Drew Breunig's blog. LangWatch, "The Context Tax: When to Compact", on the LangWatch blog.
+
+Documentation and formats. The Claude Code documentation pages on memory, skills and hooks. And the AGENTS dot md format, on the agents dot md site.
+
+Exercises, by address. List L05: Question 1, connascence, worked example 5; Question 5, three kinds of memory, in-class exercise 2; Question 6, levels of context, in-class exercise 3; Question 7, standing cost and disclosure, worked example 1; Question 8, diagnosing context failures, worked example 2; Question 9, rewriting a memory file, worked example 3; Question 10, the protected-paths hook, Code 6; Question 11, when to compact, worked example 4. Fundamentals of Software Architecture, Self-Assessment Questions for chapter 3, Questions 1 to 3, printed page 374, no answer printed. Biswas and Talukdar, chapter 7, Questions 1 and 3, printed page 184, answers printed page 185.
+
+The lab: Lab 05, context engineering, parts A and B, as described in part thirteen.
+
+Part eighteen. Self-test.
+
+Eleven questions: the deck's eight self-check questions, then three more from the unit rules file. After each, pause and answer aloud before you hear the answer.
+
+Question 1. Compute the token-turns of a 1,200-token memory file over a 40-turn session. What changes with prompt caching, and what breaks the cache?
+
+Pause here and answer before you go on.
+
+Answer. 48,000 token-turns. The tokens still occupy the window on every call, but with caching they are billed as one write and 39 reads: 0.01854 USD instead of 0.144 at the list's prices. Any change before or inside the cached block breaks it: editing the memory file mid-session, a timestamp or id near the top, adding a tool or MCP server, toggling a skill.
+
+Question 2. Derive the break-even number of turns T star for caching. Why does the 1-hour TTL need more turns?
+
+Pause here and answer before you go on.
+
+Answer. Caching costs P times the input price times w plus T minus 1 times rho; not caching costs T times P times the input price. Caching wins when w plus T minus 1 times rho is less than T, that is, when T is greater than w minus rho over 1 minus rho. The 1-hour TTL has a dearer write, w equals 2 instead of 1.25, so T star rises from 1.278 to 2.111, and you need at least three calls instead of two.
+
+Question 3. Why can a timestamp at the top of the system prompt cost more than no caching at all?
+
+Pause here and answer before you go on.
+
+Answer. With j equals 0, no prefix ever matches, so every call writes the whole prefix at the write price, which is w times the input price, and w is greater than 1. The total is w times the uncached cost: in class 01's example, 2.25 USD against 1.80 without caching.
+
+Question 4. Name the four context failures in "How Long Contexts Fail" and one symptom of each.
+
+Pause here and answer before you go on.
+
+Answer. Poisoning: a wrong guess about an API is repeated in every later edit. Distraction: the agent repeats earlier actions instead of planning new ones. Confusion: it calls an irrelevant MCP tool because it is loaded. Clash: the memory file says pytest and an old message says unittest, and the agent alternates.
+
+Question 5. Why is greedy-by-ratio packing not optimal, and what simple fix guarantees half the optimum?
+
+Pause here and answer before you go on.
+
+Answer. A small chunk with a high ratio can use the budget so that a large, valuable chunk no longer fits: chunk A at cost 1 and relevance 2 blocks chunk Z at cost M and relevance M, so greedy gets 2 against an optimum of M. The fix: take the better of the greedy pick and the best single chunk that fits. The fractional relaxation bounds the optimum by greedy's value plus one chunk, so the better of the two is at least half.
+
+Question 6. When does one compaction save tokens, by proposition 6? Why compact at a task boundary?
+
+Pause here and answer before you go on.
+
+Answer. When capital sigma of k, T minus k times k Delta minus sigma, minus n zero plus k Delta, is positive: the summary must be smaller than the history, and enough calls must follow to repay the summarizing call. At a task boundary the state is coherent, so a short summary is complete; mid-task, it is likely to drop the live hypothesis, which proposition 6 does not price.
+
+Question 7. What exactly is in context before a skill is used, and what loads when it is used?
+
+Pause here and answer before you go on.
+
+Answer. Before use, only the name and description from the front matter, a few tokens, standing on every call. When the task matches, the SKILL dot md body loads and stays from then on. Bundled references load only if needed, and scripts are run, not read.
+
+Question 8. Give one rule that should be a hook and one that must stay a prompt rule. Why?
+
+Pause here and answer before you go on.
+
+Answer. "Never edit the generated folder" or "tests must pass before stopping" should be hooks: they are invariants with a mechanical check, and a hook runs even when the model is busy. "Prefer small, cohesive modules" must stay a prompt rule: it is design judgment that no script can decide. Hooks for invariants, prompts for judgment.
+
+Question 9, from the rules file. Why does ACE-FCA compact intentionally between research, plan and implement?
+
+Pause here and answer before you go on.
+
+Answer. To keep utilization deliberately low, so each phase starts from a compact, human-reviewed file rather than a long transcript. In proposition 6's terms, the summary is a reviewed file and k is a phase boundary; and human review goes where leverage is highest, because a wrong line of research becomes thousands of wrong lines of code.
+
+Question 10, from the rules file. In this repository, which file is the source of truth for CLAUDE dot md, and what fails if they drift?
+
+Pause here and answer before you go on.
+
+Answer. The core rules file in the rules folder. CLAUDE dot md and AGENTS dot md are generated from it by the sync rules tool, whose check flag exits 1 when the generated files are stale; that check, run in CI or in Lab 05, part A, is what fails.
+
+Question 11, from the rules file. Score a repository you know on the agent-readiness checklist. Which single fix raises it most?
+
+Pause here and answer before you go on.
+
+Answer. There is no single right answer; the method is the point. Write the criteria and weights first; then the fix that raises the score most is usually a two-point item that is missing: a fresh clone to green tests with documented commands, lint and tests wired to CI and hooks, or a short memory file with commands, conventions and gotchas.
+
+Part nineteen. Glossary.
+
+Context engineering: deciding, at every step of a long-running agent, which tokens are in the window, in what order and for how long.
+
+Segment: a unit of the context you control, such as a system prompt, a tool definition, a memory file, a message, a tool result or a summary.
+
+Token-turns: a segment's size times the number of calls it stays in, the unit of standing cost.
+
+Standing segment: a segment present on every call of the session, such as tools, system prompt, memory files and skill descriptions.
+
+Per-step segment: one tool call and its result, which stays in every later call unless removed.
+
+Prompt caching: billing a byte-identical prefix, up to a breakpoint, at a reduced read price after one dearer write.
+
+Breakpoint: the marked point that closes a cacheable prefix.
+
+TTL: time to live, the lifetime of a cache entry, 5 minutes or 1 hour, refreshed by each read.
+
+Silent invalidator: volatile content in the prefix, such as a timestamp, an id or unsorted JSON, that breaks cache reuse without any error.
+
+Progressive disclosure: keeping a short description standing and loading the full body, and then bundled files, only when needed.
+
+Skill: a folder holding SKILL dot md, with a name and a "use when" description, plus optional scripts and references.
+
+Just-in-time retrieval: keeping paths and queries in context and reading a slice only when the step needs it.
+
+Retrieval ladder: graph query, symbol lookup, structural search, ripgrep, file slice, whole file, stopping at the first rung that answers.
+
+Precision: the share of selected chunks that are relevant.
+
+Recall: the share of relevant chunks that were selected.
+
+Knapsack packing: choosing chunks to maximize total relevance within a token budget.
+
+Clearing: deleting chosen segments, usually old tool results, with no summary.
+
+Compaction: replacing a prefix of the history with a summary.
+
+Frequent intentional compaction: ACE-FCA's practice of research, plan and implement in fresh contexts, each starting from a reviewed file.
+
+Subagent: a sub-task run in its own fresh context that returns only a short report to the parent.
+
+Persist: writing a segment to a file, outside every context, so it survives compaction and sessions.
+
+Memory file: CLAUDE dot md or AGENTS dot md, appended to the system prompt at session start.
+
+AGENTS dot md: an open memory-file format read by many coding agents.
+
+Hook: a command the harness runs on an event; exit code 2 blocks and sends standard error to the model.
+
+Poisoning: an error that entered the context and keeps being cited.
+
+Distraction: accumulated history outweighing what the model learned in training.
+
+Confusion: superfluous content, such as unneeded tools, influencing the answer.
+
+Clash: contradictory information in the same context.
+
+Context rot: degradation with context length, even on easy tasks.
+
+Connascence: two components are connascent if a change in one requires changing the other to keep the system correct; static if visible in source, dynamic if only at run time.
+
+Agent-ready repository: one with fast deterministic feedback, modular structure, plain-text knowledge, scripted tasks and checked-in agent configuration.
+
+Part twenty. The whole topic in five lines.
+
+One. Every segment in the window is paid on every call it stays in: standing cost times turns.
+
+Two. Caching makes a stable prefix cheaper after one write, from two calls on at the 5-minute TTL, but never free and never shorter, and one volatile byte turns everything after it into writes.
+
+Three. Disclosure and just-in-time retrieval cut the number of tokens; packing is a knapsack, and greedy needs the best-single fix to guarantee half.
+
+Four. Clearing, compaction and subagents have computable savings and unpriced quality risks, so persist what must survive before you compress, and compact at task boundaries.
+
+Five. Memory files ask, skills teach on demand, hooks enforce, and an agent-ready repository is simply a well-engineered one.
+

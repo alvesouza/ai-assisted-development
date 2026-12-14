@@ -1,0 +1,91 @@
+Class 03, part 3 of 7: the loop, observation lag, the boundary, and workflows versus agents.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part three. The loop. This part covers the deck's section on the loop, its section on the boundary between harness, model and environment, and the frame on workflows versus agents.
+
+Where we are. Part two defined the agent as a state machine: a context C t, a learned policy pi, an action a t, an observation o t, and a transition that appends both. This part runs that machine, states the first proposition about it, and asks when you should build such a machine at all.
+
+The agent loop, as the deck draws it. Six boxes in a ring. Context: the system prompt, the tools and the history. An arrow to the model call, the messages create request. An arrow to a decision box: what is the stop reason? If it is end turn, the arrow leaves the ring to the final answer. If it is tool use, the arrow goes down to the guardrails box, permission and sandbox, then to execute tools, read, edit, bash, then to observations, the tool results, and an arrow labelled append goes back up to the context. Two points under the drawing. The model never touches your machine: it requests tool calls, and your harness decides whether and how to run them. The loop ends on end turn, on a step or token budget, or on a human stop.
+
+The same loop as a state machine, the deck's second drawing, has six states. CALL: draw a t from pi given C t. CHECK: read the stop reason. From CHECK, end turn goes to DONE. Max tokens or refusal goes to a state labelled STOPPED or CUT, which reports why. Tool use goes to GATE, which asks whether allow of u holds. If yes, the arrow goes to EXEC: run h of u, and truncate. If no, an arrow labelled "a result says why" goes straight to APPEND. EXEC also feeds APPEND with results and errors. APPEND computes C t plus one equals C t followed by a t followed by o t. From APPEND, if budget is left, back to CALL; if the budget is exhausted or the call repeated, to STOPPED. The caption: every arrow except CALL is harness code. A denied call does not end the run: it becomes an observation the model can react to.
+
+What crosses the loop: the message protocol. The deck shows two JSON messages side by side, and here they are as their parts. The assistant turn, the model's output, has the role assistant and a content list of two blocks. A text block: "I'll look at the failing test." And a tool use block with id toolu 01A, the name read file, and an input object whose path field is tests slash test cart dot py. The stop reason is tool use. The next user turn, the harness's output, has the role user and one tool result block, whose tool use id is toolu 01A and whose content is the numbered file, starting "1 import pytest". On failure you add the flag is error true. If the assistant sent several tool use blocks, you return all their results in one user message.
+
+The deck's three remarks: the shape is the same on every provider that does function calling, though names differ. The whole transcript is re-sent each turn, because, from Class 01, the model is stateless. And you parse the input as a JSON object, never by string matching.
+
+Reading the stop reason: the branch table, four rows. Tool use: calls are waiting for results; the harness checks permission, executes, appends all results in one user message, and calls again. End turn: the model chose to end its turn; the harness returns the text, then runs the acceptance check, the tests. Max tokens: the output was cut at the cap; never run a tool call from a cut reply; retry with a higher cap or report. Refusal: the model declined; report it, and do not treat the text as an answer.
+
+Three rules under the table. Check the stop reason before reading the content: only end turn marks a turn the model meant to finish. A tool input cut off at max tokens can still parse as a valid object; running it would execute half a command. And the set of values is open: treat an unknown value as "stop and report", not as success.
+
+A deeper look at the max tokens row, an illustration, not from the book. Suppose the model intended to run "pytest tests slash test billing dot py, then git stash pop", and the reply was cut after "pytest tests slash". If the harness's parser repairs the incomplete object by closing the quote and the brace, the command becomes "pytest tests slash", which runs the whole suite. Harmless here. Now imagine the intended command was "rm minus r build slash cache" and the cut came after "rm minus r build". The cut version deletes the whole build folder. That is why the rule is categorical: a reply whose stop reason is max tokens is never executed, however well it parses.
+
+Proposition 1. An observation is seen one call later.
+
+The statement. Assume, first, that the model is stateless, so a t depends only on C t and sampling noise; and second, that the transition is C t plus one equals C t followed by a t followed by o t. Then a t cannot depend on o t, and o t can influence the run first through a t plus one.
+
+The proof, in three steps. Step one: by the first assumption, a t is drawn from pi given C t, a function of C t only. Step two: o t is produced by executing the calls in a t, so it exists only after a t is complete; hence o t is not part of C t. Step three: by the second assumption, the first context that contains o t is C t plus one, so the first action that can depend on it is a t plus one, drawn from pi given C t plus one. End of proof.
+
+The deck's footnote: the first hypothesis is what Class 01 established, and the second is our harness design. A harness that rewrites history still satisfies the conclusion, as long as it never inserts results into the call that requested them.
+
+The consequences you can act on, four of them.
+
+Parallel calls must be independent. Within one assistant message, the model fixes every argument before any result exists. "Read a dot py and b dot py" can be parallel. "Grep for the symbol, then open the file it is in" cannot.
+
+The corollary on dependent chains. A chain of k tool calls, each needing the previous result, takes at least k plus one model calls: k for the calls plus one for the final answer. For k equal to 1, 3 and 5, that is at least 2, 4 and 6 calls, from the scratch script.
+
+Fewer round trips come from tools that return what the next step needs. A search that prints the file, the line number and the matching line saves a separate read.
+
+Verification is an observation too. "I ran the tests" is only true if a test result appears in a later context.
+
+And the key idea: each model call re-sends the whole context, Proposition 3, so every avoidable round trip costs a full context of input tokens.
+
+A deeper look at Proposition 1. Why each hypothesis is needed. Drop the first, statelessness, and imagine a model that could peek at a shared database while generating: then a t could, in principle, depend on something that changes while it is being written, and the timing argument fails. Drop the second, and imagine a harness that runs each tool call the moment its block is complete, and streams the result back into the same generation; then the model could see a result mid-message. Some streaming designs do approach this, and the proposition tells you exactly what they would have to change. With both hypotheses, the lag is a theorem.
+
+A worked example of the corollary, an illustration, not from the book. Task: "Find where VAT is rounded and show me the function." Plan A, with a plain grep tool that prints only file names. Call one: the model asks for grep "round", and gets back "src slash billing dot py". Call two: it asks to read that file, and gets 3,900 lines, or a window of them. Call three: it answers. Three calls, and a large read. Plan B, with a search tool that prints the file, the line and the matching line, plus two lines of context. Call one: search "round". The result already shows line 812 with the function header. Call two: the answer. Two calls. Same model, same task: the tool's output format removed a whole round trip, and the round trip it removed was the one that re-sent the biggest context.
+
+Common confusion: "the model decided to run the tests and then saw they passed, in one step". No: in one message the model can request the test run, but it can only react to the result one call later. If a final message claims a result that no earlier tool result contains, that claim was not observed; it was generated.
+
+Where it is used later. Class 04 designs tool outputs to save round trips. Class 06, agentic workflows, uses the lag to decide what can run in parallel. Class 07 insists that verification is a tool result, not a sentence.
+
+The boundary: model, harness, environment.
+
+The deck draws three lanes. On the left the model: stateless, the policy pi, which chooses the text, the tools, the arguments, and when to stop. In the middle the harness, your code: it assembles C t, calls the API, parses the stop reason, checks permissions, executes h, truncates, appends, keeps the budgets, logs, and runs the acceptance check. On the right the environment: the repository, the shell and tests, the network, only partially observed. Arrows: the harness sends C t to the model; the model returns a t, its text and tool use blocks; the harness runs h of u, if allowed, against the environment; the environment returns standard output and exit codes to the harness.
+
+Two consequences. No arrow goes from the model to the environment: every effect passes through the harness. And "the agent deleted my files" always means "the harness ran a command it was allowed to run". Fix the permission, not the prompt.
+
+A deeper look at the boundary. Berryman and Ziegler say the same thing from the practitioner's side, in Chapter 8, "Executing dangerous tools", printed page 181. You might be tempted to write in the tool description "make sure to double-check with the user before you run this". Not so, they write: models are inherently undependable, and with such a strategy a small portion of the time the model will do exactly what you told it not to do. Their prescription is to let the model request whatever it wants, and to intercept dangerous requests in the application layer and get explicit sign-off before the real call. That is the GATE state of the deck's machine, placed in the harness lane where the boundary diagram puts it.
+
+What if we moved a guardrail into the model lane, by putting "never run rm" in the system prompt? It would lower the rate of such requests, which is worth something, but it would not make them impossible. The boundary says the only place a rule can be enforced is the harness. A rule in the prompt is a request; a rule in the harness is a fact.
+
+Workflows versus agents: who owns the control flow.
+
+A workflow is a set of LLM calls orchestrated by your code along predefined paths. Its patterns are prompt chaining, routing, parallelization, orchestrator-workers, and evaluator-optimizer. It is predictable, cheap and testable. An agent is a loop in which the model decides the next step and the tool, using feedback from the environment. It suits open-ended tasks whose steps cannot be fixed in advance. It costs more and takes longer, its errors compound, and it needs sandboxing and stopping conditions.
+
+The taxonomy is from Anthropic's essay "Building effective agents": start with the simplest thing that works, a single call with retrieval, and add autonomy only when the steps are unpredictable and autonomy measurably helps. That is rules slash agents dot md, rule 1. The deck's warning: "agentic" is not a quality. A three-step lint, fix, test pipeline is a workflow and should be written as one.
+
+A deeper look: why errors compound. Huyen, AI Engineering, Chapter 6, section "Agent Overview", printed page 278, gives the argument with numbers: if a model's accuracy is 95 per cent per step, then over 10 steps the accuracy drops to 60 per cent, and over 100 steps it is only 0.6 per cent. The arithmetic, checked in the scratch script: 0.95 to the power 10 is about 0.599, and 0.95 to the power 100 is about 0.006. The hidden assumption is that steps fail independently and any single failure sinks the task. Real agents can notice and repair an error, which is the whole point of reading test output, so the real curve is less steep. But the direction is right, and it gives a useful inverse question, an illustration, not from the book: what per-step reliability do you need for a 30-step run to succeed 90 per cent of the time under that simple model? The thirtieth root of 0.9, which is about 0.9965. Every step must be right more than 99.6 per cent of the time. At 99 per cent per step, 30 steps succeed only about 74 per cent of the time. A three-step workflow at 95 per cent per step succeeds about 86 per cent of the time, and each of its steps can be tested in isolation.
+
+In-class exercise 1, list L03, Question 8: workflow or agent? For each task choose a single call, prompt chaining, routing, parallelization, orchestrator-workers, evaluator-optimizer, or an autonomous agent. Task a: translate 200 docstrings from Portuguese to English. Task b: classify incoming issues as bug, feature or question, and send each to a different prompt. Task c: generate a SQL migration, then check it against the schema and retry until it applies. Task d: fix "the app crashes on startup on Windows only" in an unfamiliar repository. Task e: summarize one 500-line log. Pause here and think it through before you go on.
+
+The answers, with the list's reasons. a, parallelization: independent, identical subtasks with a known shape; fan out one call per file or batch, then gather; no step depends on another, so an agent's planning adds only cost. b, routing: a classifier call picks the downstream prompt, and specialized prompts beat one prompt that tries to handle all three. c, evaluator-optimizer, with a real checker, here applying the migration to a scratch database, and a cap; the control flow is fixed by code. d, an agent: the steps cannot be predicted; it must explore, form hypotheses, run the program, read output and iterate; give it a step budget and a reproduction test as the goal. e, a single call: one input, one output. The rule: use an agent only when you cannot write the control flow in advance.
+
+A "what if" on task c. What if the checker were the model itself, asked "does this migration look right"? Then the evaluator-optimizer loop would converge on migrations the model likes, not migrations that apply. The pattern is only as good as its evaluator; that is why the list insists on a real one.
+
+Where this is used later. Class 06 builds each workflow pattern in code. Class 11, evals, measures whether an agent beats the workflow it replaced, which is the "measurably helps" clause.
+
+Recap of part three. The loop is CALL, CHECK, GATE, EXEC, APPEND, back to CALL, with exits to DONE and to STOPPED or CUT; every arrow except CALL is harness code. The protocol: tool use blocks with ids, answered by tool results with the same ids, all in one user message, errors flagged. Check the stop reason first; never execute a cut reply. Proposition 1: an observation can influence the run only from the next call, so parallel calls must be independent and a chain of k dependent calls needs at least k plus one model calls. Every effect crosses the harness, so fix permissions, not prompts. Prefer a workflow when the control flow can be written down; errors compound in long agent runs.
+
+Think-aloud checks for part three.
+
+Question one. In one assistant message, the model asks to run the tests and to edit the function that the test output would point to. What is wrong? Pause here and think it through before you go on.
+
+Answer. The edit's arguments were fixed before the test output existed, by Proposition 1. So the edit is based on a guess about what the tests will say. If the two calls are truly dependent, they must be in two different model calls: run the tests, read the result, then edit.
+
+Question two. A user says "the agent pushed to main without asking". Where do you fix it? Pause here and think it through before you go on.
+
+Answer. In the harness, at the gate. No arrow runs from the model to the environment; the harness executed a push it was allowed to execute. Put "git push" on the ask list, or deny pushes to main, and the same request becomes a question to the human or a denied result the model can react to.
+
+Question three. Using Huyen's simple model, what is the success rate of a 10-step run at 95 per cent per step, and what assumption would make the real rate higher? Pause here and think it through before you go on.
+
+Answer. About 60 per cent, since 0.95 to the power 10 is about 0.599. The model assumes every error is fatal and independent. If the agent can observe its errors, for example through failing tests, and repair them, some failed steps are recovered, and the real rate is higher. That is exactly what the observation part of the loop buys.

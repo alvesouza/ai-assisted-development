@@ -1,0 +1,217 @@
+Class 14, Architecture, the AI-Native Team and Capstone, part 2 of 5: the mechanism: trade-offs, decisions, routing and teams. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. Hard Parts is Software Architecture: The Hard Parts, by Ford, Richards, Sadalage and Dehghani. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach. An ADR is an Architecture Decision Record. CI is continuous integration. An LLM is a large language model; an SDK is a software development kit, here a provider's client library; MCP is the Model Context Protocol. MECE means mutually exclusive and collectively exhaustive. DORA is the DevOps Research and Assessment programme and its delivery metrics. Lista L14 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part three. Mechanism.
+
+This is the longest part. It covers proposition 1 on least-worst choices and its proof, technical breadth, choosing a style, the Hard Parts method and its techniques, the decision anti-patterns, justifying and approving a decision, the AI-native team in depth, and making teams effective.
+
+Three point one, proposition 1: real decisions have no winner, only a least-worst choice. The deck builds it after FSA chapters 1 and 2 and Hard Parts chapter 1. Let O be a MECE option list and D the dimensions. Part a: if some option, call it o star, dominates every other option, the choice needs no trade-off analysis. It is design, and an agent may make it. Part b: otherwise, the non-dominated set, called P, a subset of O, has at least two members, and every choice in P gives up something on some dimension. Choosing within P requires a ranking of the dimensions, the drivers, and that ranking is not a property of the options.
+
+This is the First Law, "everything is a trade-off", stated as a fact about orderings.
+
+It also explains the Second Law. The why, which is the ranking of the drivers, is the only thing that separates two members of P. Lose the why and the choice looks arbitrary, so it gets re-made. That is the Groundhog Day anti-pattern you will meet shortly.
+
+Hard Parts: "Don't try to find the best design; strive for the least worst combination of trade-offs."
+
+The proof, in two steps. Part a: if o star dominates all the others, then every ranking of the dimensions picks o star, so no ranking is needed. Part b: if no option dominates all the others, take any option o in P. Some other option, o prime, is not dominated by o, so o prime is strictly better than o on some dimension d, and choosing o gives up d. Whether that loss is acceptable depends on how d ranks among the drivers. End of proof.
+
+Then the deck shows why weighted scores mislead. It uses toy ratings, labelled as there to show the algebra, not data. Option A is rated 4 on the first dimension and 2 on the second; option B is rated 2 and 4. The weights are w on the first dimension and one minus w on the second. The score of A minus the score of B equals 4 w plus 2 times one minus w, minus 2 w, minus 4 times one minus w. Collect the terms: that is 4 w minus 2. So A wins if and only if w is greater than 0.5.
+
+The weight decided, not the arithmetic. A score table with invented numbers hides the weights: that is the "out-of-context" trap. Hard Parts chapter 15 keeps comparisons qualitative.
+
+The figure beside it plots options on two axes, d one horizontal with better to the right, d two vertical. A sits at 4 and 2, B at 2 and 4, C at about 3.2 and 3.2, and a grey point E lower left at about 1.6 and 1.4, labelled "dominated by C". A dashed line joins B, C and A: the non-dominated set P equals A, B and C. E drops out without any analysis; choosing among A, B and C needs the drivers.
+
+Three point two, technical breadth: why the architect must know the options exist. The deck draws FSA chapter 2's knowledge pyramid. The top band is "know"; the middle band is "know you don't know"; the bottom band is "don't know you don't know". A brace marks the top as depth and the middle as breadth.
+
+Depth is the top; breadth is how far the middle reaches into the bottom. FSA: "As an architect, breadth is more important than depth": it is "more beneficial to know that five solutions exist for a particular problem than to have singular expertise in only one."
+
+With agents, depth is available on demand: code in an unfamiliar framework. Breadth is not. The agent proposes what is common, and only someone who knows the alternatives exist can ask for them. This frame is Lista L14, question 1, drawn from FSA's appendix, chapter 2, question 3.
+
+Three point three, choosing a style: the three determinations of FSA chapter 18. The deck draws an inputs box on the left: the domain; the characteristics; the data architecture; organizational factors; process, teams and operations; and domain-to-architecture isomorphism. It feeds three determinations in order. First, monolith or distributed? Count the quanta. Second, where should data live? Third, synchronous or asynchronous? Synchronous by default. The last one feeds an outputs box: the topology, meaning the style and any hybrids; ADRs for the hardest parts; and fitness functions protecting the key principles and characteristics.
+
+FSA, printed page 271: "Use synchronous by default, asynchronous when necessary." Asynchronous buys performance and scale, and it costs "data synchronization, deadlocks, race conditions, debugging".
+
+The order matters. Hard Parts chapter 15 notes that fixing a fundamental dimension first "limits future choices". This frame is Lista L14, question 3.
+
+Three point four, styles at a glance, summarised from FSA part two. The deck's table has five rows, each with what the style is strong at and what it costs.
+
+First, the layered or modular monolith: strong at simplicity, cost and one deployment; it costs the ability to scale parts independently, and coupling creeps in.
+
+Second, microkernel: strong at extensibility through plug-ins; the cost is that the core API must stay stable.
+
+Third, service-based: strong at a pragmatic domain split, with a shared database possible; the cost is coarse services and database coupling.
+
+Fourth, event-driven: strong at responsiveness and decoupled reactions; the costs are error handling, observability and ordering.
+
+Fifth, microservices: strong at independent deployment and scaling per service; the costs are operational complexity and distributed data.
+
+FSA chapter 18 describes the modular monolith as "domain-centric components with a single database, deployed as a single quantum".
+
+Agents work best inside clear module boundaries. A well-modularised monolith gives each task a small, coherent context, and one test suite covers the whole system.
+
+Three point five, build your own trade-off analysis, The Hard Parts chapter 15. The deck draws three steps in a row, with an arrow looping back: one, find entangled dimensions; two, analyse coupling points; three, assess trade-offs; then iterate, fixing one dimension and re-analysing the rest.
+
+Step one, entangled: which parts are braided together? Use the coupling test, "if someone changes X, will it possibly force Y to change?"
+
+Step two, coupling points: model the feasible combinations lightly and pick the forces that need analysis. The book used coupling, complexity, responsiveness and availability, and scale and elasticity.
+
+Step three, assess: determine the impact of change on the interdependent parts. "What's left is design."
+
+The pitfall box: asked "which is better?", an agent answers without your drivers. Give it the drivers and ask for the trade-offs and the counter-case, not the winner.
+
+Three point six, trade-off techniques, first frame: qualitative analysis and MECE lists.
+
+Qualitative versus quantitative. Hard Parts: "two architectures will always differ enough to prevent true quantitative comparisons". Hone qualitative analysis; true quantitative chances are few.
+
+MECE: compare things of the same category. An invalid comparison is a message queue versus an enterprise service bus, because the bus contains a queue and much more.
+
+Collectively exhaustive: evaluating high-performance queues without Kafka leaves a hole.
+
+With agents: ask for the option list first, then check it for overlap and holes before any comparison.
+
+The figure shows two rectangles. The first is split cleanly into three columns, A, B and C: MECE, no overlap, no hole. The second holds two overlapping circles, A and B, with an empty corner marked "hole": overlap and a hole.
+
+Three point seven, trade-off techniques, second frame: context, cases, bottom line, no evangelism.
+
+The "out-of-context" trap. The book's matrix comparing a shared service with a shared library "clearly favors" the library overall, until the actual context changes the criteria. "Balance the correct set of trade-offs, not all available ones."
+
+Model relevant domain cases. The question is a single payment service or one per payment type. Scenarios such as updating card processing, adding reward points, and paying with several types show the real choice: performance and data consistency on one side, versus extensibility and agility on the other.
+
+Prefer bottom line over overwhelming evidence. Reduce the analysis to the question stakeholders can answer, for example: "a guarantee that the credit approval process starts immediately or responsiveness and fault-tolerance?"
+
+Avoid snake oil and evangelism: "force evangelists for the tool or technique to provide an honest assessment of the good and bad".
+
+The key idea: an agent can be the most fluent evangelist in the room. Ask it for the downside of its own proposal and for the scenario where it fails.
+
+Three point eight, the decision anti-patterns of FSA chapter 19, and their agent versions. The deck draws three warning boxes joined by arrows, because they follow one another.
+
+Covering Your Assets: avoiding or deferring a decision for fear of being wrong. The agent version: "let the agent decide", so the first draft that runs becomes the architecture.
+
+Groundhog Day: the decision is re-discussed because nobody knows why it was made. The agent version: the agent re-introduces the rejected option in every new session.
+
+Email-Driven Architecture: the decision is lost, forgotten, or never seen. The agent version: the decision lives in a chat transcript the next agent never reads.
+
+FSA says the three "usually follow a progressive flow": fixing one exposes the next.
+
+The remedies. For Covering Your Assets, decide at the last responsible moment. For Groundhog Day, give both the technical and the business justification. For Email-Driven Architecture, keep one system of record, linked, not pasted into email. An ADR in the repo, linked from the AGENTS dot md file, does all three.
+
+Three point nine, justifying and approving a decision, FSA chapter 19. The frame has two columns.
+
+Justify. Decide at the last responsible moment: when you have enough information to justify and validate the decision, but not so late that teams are blocked or you fall into Analysis Paralysis. Give the business justification, not only the technical one. FSA names four common business justifications: cost, time to market, user satisfaction, and strategic positioning. And FSA warns: "If a particular architecture decision does not provide any business value, then perhaps it is not a good decision."
+
+Approve. Three criteria send an ADR to Proposed, meaning the architect cannot self-approve it. First, cost above an agreed limit. Second, cross-team impact. Third, security implications. The cost here is the level-of-effort cost: the estimated hours times the full-time-equivalent rate. Write the limits down first. FSA's example: "costs exceeding 5,000 must be approved by the architecture review board". This frame is Lista L14, question 6, which comes back as an in-class exercise.
+
+Three point ten, where should ADRs live? Here two sources disagree, and the deck says so.
+
+FSA chapter 19: "Some architects like to keep ADRs in the Git repository with the source code", but for larger organizations the authors caution against it. Not everyone has repository access, and integration or enterprise decisions have context outside one repository. They recommend a wiki or a shared directory with three sections: application, integration and enterprise.
+
+This course, in the unit rules file: keep ADRs in the repo, in a docs, adr folder, one numbered file per decision named with a four-digit number and a short slug, so agents can read them.
+
+The deck reconciles the two by scope. Application-level ADRs go in the repo, because the agent working there needs them. Cross-system ADRs go to the shared record, and the repo links to them. Either way, there is one system of record per decision, never two copies.
+
+The key idea: an ADR the agent cannot read does not exist for the agent. An ADR copied into two places will drift into two decisions.
+
+Three point eleven, keeping agents inside the architecture. The deck draws a pipeline of six boxes: the ADR in the docs adr folder; linked from the AGENTS dot md file; the agent writes the change; a pull request; CI runs the fitness function; human review and merge. A red arrow loops from the CI box back to the agent box: if the check fails, the change goes back to the agent with the violation attached.
+
+Five practices go with it. Context: the agent reads the why, so it does not "helpfully" re-introduce a rejected option. Enforcement: every ADR with a checkable rule gets a fitness function, as in Class 08; prompts guide, builds enforce. Proposals: agents draft new ADRs with at least two options and honest consequences, and you review them like code. Red team: ask the agent to argue for the option you rejected, given your drivers. Drift: ask an agent to list code that contradicts accepted ADRs, and treat the list as review input, not truth.
+
+Three point twelve, proposition 2: properties of cost-floor routing.
+
+First the definition, which formalises the routing code pattern in the unit rules file. Fix a task kind, k. Each configuration c has a measured pass rate, p hat sub c, and a cost per task, kappa sub c, both measured on k's eval. Choose a floor, tau. The feasible set, F of tau, is the set of configurations whose measured pass rate is at least tau. The routing rule picks, from F of tau, the configuration with the smallest cost per task. If F of tau is empty, the rule returns "escalate to human".
+
+The proposition, monotonicity, has two parts. Part one: if tau one is at most tau two, then the cost of the configuration routed at tau one is at most the cost of the configuration routed at tau two, whenever both exist; and if F of tau one is empty, then F of tau two is empty too. Part two: replacing the point estimate p hat sub c by any lower confidence bound, L sub c, that is no larger than p hat sub c, has the same effect as raising the floor. The routed cost never falls, and escalation becomes more likely.
+
+The rule is only as good as its inputs. The pass rate comes from a finite eval, as in Class 11, so routing inherits the eval's error bars.
+
+The proof, in two parts. Part one, step one: if a configuration's pass rate is at least tau two, it is also at least tau one, because tau one is no larger. So F of tau two is a subset of F of tau one. Step two: the minimum of the cost over a set is no larger than the minimum over any subset of it. So the minimum cost over F of tau one is at most the minimum cost over F of tau two. Step three: an empty F of tau one has only empty subsets, so F of tau two is empty as well. Part two: the set of configurations whose lower bound is at least tau is a subset of the set whose point estimate is at least tau, because each lower bound is no larger than its point estimate. Apply the same argument. End of proof.
+
+What it means, three consequences. First, a stricter floor is a purchase: you pay more per task for fewer bad merges. Make the price visible; worked example two does exactly that.
+
+Second, routing on the point estimate is optimistic. With n equal to 50 tasks, the 95 per cent interval has a half-width of about 0.07 at a measured rate of 0.94. And on the Wilson lower bound, a floor of 0.9 sends every task kind of Lista L14, question 9, to a human. That result comes from the deck's own calculation script for class 14.
+
+Third, re-measure when the model, the prompt or the eval changes, and record the model identifier. That is rule 3 of the repo's model-routing rules file.
+
+Three point thirteen, the LLM gateway as an architectural component. The deck draws three services on the left: tickets, search and billing. Each sends its calls into one large box, the LLM gateway, which lists what it holds: the provider keys, and only here; per-team budgets; a logging policy that records identifiers, tokens and latency, but no raw personal data; routing by task kind; and provider fallback. From the gateway a solid arrow goes to provider 1, and a dashed fallback arrow to provider 2. A red dashed arrow runs straight from the billing service to provider 2, labelled "direct SDK call: forbidden, caught in CI".
+
+The entangled dimensions: enforcing policy needs a single choke point, and a choke point is an availability risk. So the gateway must be stateless and redundant. That is Lista L14, question 10.
+
+Adopting a gateway meets all three "Proposed" criteria: a recurring cost; every team's call path changes, which is cross-team impact; and it concentrates keys and logs, which is a security implication.
+
+Three point fourteen, cost per outcome, not cost per call.
+
+The naive cost per solved task is the cost per task divided by the pass rate: kappa sub c over p hat sub c. It favours cheap configurations, because it ignores what a failure costs.
+
+So let a failed attempt cost r extra: the review time to reject it, plus a rerun. Then the cost per solved task is: kappa sub c, plus one minus p hat sub c times r, all divided by p hat sub c. In words, the model cost plus the expected failure cost, per success.
+
+The deck uses the small-fix numbers from Lista L14, question 9, with illustrative prices per task. S-low has a pass rate of 0.86 and a cost of 0.04. M-medium has a pass rate of 0.94 and a cost of 0.21.
+
+The table gives cost per solved task at three failure costs. At r equal to 0, S-low costs 0.0465 and M-medium 0.2234. At r equal to 1, S-low costs 0.2093 and M-medium 0.2872. At r equal to 5, S-low costs 0.8605 and M-medium 0.5426. So S-low wins at the low failure costs, and M-medium wins at the high one.
+
+The break-even failure cost, r star, is found by setting the two expressions equal. It is: 0.21 over 0.94, minus 0.04 over 0.86, all divided by: 0.14 over 0.86, minus 0.06 over 0.94. That comes to about 1.79. If a failed attempt costs more than about 1.79 price units in review and rework, the dearer model is cheaper per outcome. Measure r in your team; do not assume it.
+
+Three point fifteen, teams, first frame: architect personalities and boundaries, FSA chapter 22. The deck draws three squares, each around the same five dots, the team members. The control freak's square is small and drawn very thick: tight boundaries. The armchair architect's square is large and dashed: loose, or no, boundaries. The effective architect's square is of medium size and drawn normally: appropriate boundaries.
+
+FSA, printed page 326: "control freak architects produce tight boundaries, armchair architects produce loose boundaries, and effective architects produce just the right kinds of boundaries."
+
+The same failure modes appear in agent context. A rule pack that dictates every line is the control freak. No ADRs and no rules is the armchair. The effective version is a few checkable rules with reasons, enforced by fitness functions. That is Lista L14, question 7.
+
+Teams, second frame: how much control, and warning signs, FSA chapter 22.
+
+Elastic leadership, after Osherove. Five factors, each scored on a fixed scale from minus 20, armchair, to plus 20, control freak. Team familiarity: new members mean more control. Team size: more than 12 is big, 4 or fewer is small. Overall experience: a junior team means more control. Project complexity: high complexity means more control. Project duration: longer means more control. Re-score as the project evolves.
+
+Team warning signs. Process loss, which is Brooks's law: one sign is frequent merge conflicts, and several agents editing one module in parallel produce the same symptom. Pluralistic ignorance: everyone agrees in public and rejects in private. Diffusion of responsibility: confusion about who is responsible, so things get dropped. "The agent did it" is the new form.
+
+Teams, third frame: checklists become hooks, FSA chapter 22.
+
+Good checklist items have no procedural order and are error-prone or often skipped. Procedural steps are not a checklist. Keep checklists small.
+
+"Seek items that can be performed through automation and remove those from the checklist."
+
+FSA has three checklists: developer code completion; unit and functional testing; and software release.
+
+"Don't worry about stating the obvious in a checklist. It's the obvious stuff that's usually skipped or missed."
+
+With agents, each automatable item becomes a hook or a required CI check, as in Classes 05 and 13, that runs on every agent pull request. What cannot be automated stays in the pull request template for the human reviewer.
+
+FSA's Hawthorne effect, that people behave differently when observed, has a cheap agent analogue: committed transcripts that a reviewer may spot-check.
+
+Three point sixteen, Accelerate chapters 7 and 8: management and product practices.
+
+Chapter 7, lean management: limit work in progress; use visual displays of quality and status; and feed production monitoring into daily business decisions. Work-in-progress limits alone "do not strongly predict delivery performance"; the combination does.
+
+Change approval. Approval by an external body, a manager or a change advisory board, was negatively correlated with lead time, deployment frequency and restore time, and had no correlation with change fail rate. The recommendation is peer review plus a deployment pipeline.
+
+Chapter 8, lean product development, names four capabilities. One, small batches completed in less than a week and released frequently, as minimum viable products. Two, visibility of the flow of work to the customer. Three, regular customer feedback built into design. Four, team authority to create and change specifications without approval.
+
+The key idea: for agent pull requests, use peer review and a strong pipeline, not an approval board. Small batches keep agent diffs reviewable.
+
+Three point seventeen, Accelerate chapters 9 to 11: sustainability, identity, leadership.
+
+Chapter 9, Making Work Sustainable, is about deployment pain and burnout: "Technical and Lean management practices contributed to reductions in both burnout and deployment pain."
+
+Chapter 10, Employee Satisfaction, Identity, and Engagement: employees in high-performing organizations were 2.2 times more likely to recommend their organization as a great place to work, measured by the employee net promoter score.
+
+Chapter 11, Leaders and Managers: transformational leadership has five dimensions, after Rafferty and Griffin: vision, inspirational communication, intellectual stimulation, supportive leadership, and personal recognition. Its effects on outcomes are indirect, through the technical and lean practices that leaders support.
+
+The DORA 2025 report, from Class 13, frames AI as an amplifier of the existing system: strong platforms, small batches and good testing benefit more.
+
+Three point eighteen, The Pragmatic Programmer: teams and signatures.
+
+Section 41, Pragmatic Teams. No Broken Windows: "Quality is a team issue"; a dedicated quality officer is "clearly ridiculous". Boiled Frogs: watch for gradual change in scope and environment. Communicate; Don't Repeat Yourself; and Orthogonality, with Tip 60: organize around functionality, not job functions. Automation: "automate everything the team does". And Know When to Stop Adding Paint.
+
+Section 46, Pride and Prejudice, Tip 70: Sign Your Work. "Anonymity can provide a breeding ground for sloppiness, mistakes, sloth, and bad code." And: "I wrote this, and I stand behind my work." With agents, you did not type most lines, and you still sign every merge. If you cannot explain a line, you cannot sign it.
+
+Three point nineteen, software taste and human judgment. The frame has two columns.
+
+Delegate freely: boilerplate, glue code and migrations with a recipe; test generation, after you audit it; codebase exploration and summaries; first drafts of docs, ADRs and pull request descriptions; and triage of static-analysis findings and alerts.
+
+Keep: choosing the problem and saying no; trade-offs that depend on context outside the repo; accountability for what ships; judging when "passes tests" is not "correct"; and taste: simplicity, naming, what to leave out.
+
+SlopCodeBench, a CS146S Fall 2026 week 10 reading, examines how code quality degrades as agents extend their own code over many iterations. Taste is what notices.
+
+AIMA, Russell and Norvig's Artificial Intelligence: A Modern Approach, section 26.3, lists "a loss of accountability" among the risks of AI. Lista L14, question 8, asks you to rank such threats.
+
+Recap of part three. When one option dominates, there is nothing to decide; when none does, the ranking of drivers decides, and weighted scores only hide the weights. Breadth lets you ask for the options an agent will not volunteer. A style comes from three determinations in order. The Hard Parts method is entangle, couple, assess, iterate, kept qualitative and MECE. The anti-patterns progress from not deciding, to re-deciding, to losing the decision, and an ADR in the repo cures all three. Routing on a floor is monotone, and error bars act like a higher floor. Cost per outcome depends on what a failure costs. Effective teams set the right boundaries, automate checklists into hooks, use peer review over approval boards, and sign their work.
+
+Checklist for part three. You should be able to state and prove proposition 1, show with the toy ratings why A wins only when w is greater than 0.5, explain why breadth matters more than depth with agents, give FSA's three determinations in order, walk the Hard Parts three steps, name and remedy the three anti-patterns, list the three criteria that force Proposed status, state and prove proposition 2, compute cost per solved task with a failure cost and find the break-even, and name the five elastic-leadership factors.

@@ -1,0 +1,256 @@
+Class 04, Tool Use and the Model Context Protocol, part 5 of 5: support parts: pitfalls, key rules, routines, readings, self-test, glossary. A narrated script for listening, one track of the full class narration.
+
+The abbreviations you need. MCP is the Model Context Protocol. LLM is a large language model. API is an application programming interface; REST is the common web style of API built on HTTP verbs such as GET, POST and PATCH. JSON is JavaScript Object Notation, the text format for structured data. JSON-RPC 2.0 is the JSON remote procedure call protocol, version 2.0, the message format MCP uses. HTTP is the hypertext transfer protocol. stdio means standard input and standard output, the two pipes of a process; standard error, or stderr, is the third. OAuth 2.1 is the open authorization standard, version 2.1. SSE means server-sent events. TLS is transport layer security. CLI is a command-line interface. SDK is a software development kit. GoF, the Gang of Four, refers to the four authors of the book Design Patterns. CI means continuous integration. UUID is a universally unique identifier. MTok means a million tokens. IDE is an integrated development environment.
+
+Part thirteen. Pitfalls, said as error and correction. This part gathers the pitfalls of the deck and of the rules file.
+
+The error is wrapping every REST endpoint as a tool. The correction is a few task-shaped tools, one per task the agent performs, that take names and numbers and return readable text.
+
+The error is returning whole JSON payloads when the agent needs three fields. The correction is one line per item, a concise default, and a detailed format on request.
+
+The error is an error message that says "400 Bad Request", or "invalid input", with no field name or example. The correction is an error that names the field, what was received, what is valid with an example, and the next action.
+
+The error is a vague description, such as "gets data", that makes the model guess when to call the tool. The correction is a description written for a new colleague: what it does, when to use it and when not, parameter meanings with examples, units, limits and the output format.
+
+The error is believing that the schema makes the call correct. The correction is proposition 1: the schema guarantees shape only, so the tool must check the input again against the world and explain what is wrong.
+
+The error is forcing the tool choice to "any" or to a named tool on current Claude models. The correction is tool choice auto, plus strict, plus an instruction in the prompt; the forced choice returns a 400.
+
+The error is raising a plain exception in an mcp 2 tool, so the model sees only "Error executing tool". The correction is to raise ToolError with the fix in its message.
+
+The error is returning an error string and assuming the host will flag it. The correction is to know that a returned string arrives with is error false, as in the C sharp code and the rules file's weather example; raise ToolError in Python when the error must be flagged.
+
+The error is truncating silently. The correction is a footer with the total, the range shown and the exact next call; silent truncation reads as "there is nothing more".
+
+The error is changing the tool list mid-conversation. The correction is to decide the toolset at session start, because a change invalidates the prompt cache from the tools onward, as in worked example 2, part d, where the cost went from 0.621765 to 0.73803 US dollars.
+
+The error is connecting every server you own. The correction is to connect only what the task needs, since each server's definitions are paid on every turn; in worked example 2, five servers took 16.85 per cent of the window.
+
+The error is a non-idempotent create tool under retries. The correction is an idempotency key, set-style operations, and the idempotent hint; at a 0.1 loss rate with 3 attempts, the naive version makes about 110 duplicates per 1,000 calls.
+
+The error is printing to standard output in a stdio server. The correction is to log to standard error, in Python with the logging module or print's file argument, and in C sharp by setting the console logger's standard-error threshold to Trace.
+
+The error is blaming the host when a server works in the Inspector but hangs in the agent. The correction is to check standard output, relative paths and the working directory, missing dash e variables, claude mcp list and slash mcp, and the SDK major version.
+
+The error is trusting servers you did not write, or treating a read-only annotation as a guarantee. The correction is that descriptions and outputs are untrusted model input, annotations are author hints, and only the host's permissions bound actions; pin versions, review, and use least privilege.
+
+The error is exposing destructive tools, such as delete or deploy, without an approval step. The correction is an approval gate in the host for every destructive tool.
+
+The error is shipping a remote server without authorization, or with one all-powerful token, or forwarding the client's token upstream. The correction is OAuth 2.1 with tokens issued for this server, least-privilege scopes, read-only by default, and the server's own credentials for upstream calls.
+
+The error is putting secrets in the dot mcp json file. The correction is environment variables, passed with dash e or referenced by name in the config.
+
+The error is measuring success by "the tool works when I call it". The correction is a fixed task set where the agent must select and use the tool, with judgment-free pass checks.
+
+The error is reading a 10-task comparison as proof. The correction is Wilson intervals, which overlap even at 60 tasks; report it as direction, and keep held-out tasks.
+
+The error is counting Claude tokens with another vendor's tokenizer, such as tiktoken. The correction is the count tokens endpoint, with and without the tools.
+
+The error is assuming more tools make a more capable agent. The correction is that more tools mean a larger D on every turn and more near-duplicates to confuse selection.
+
+Part fourteen. A spoken sheet of key rules and formulas. For each item you will hear its name; pause and say it yourself; then hear it.
+
+Number one: the integration count. Pause. Without a protocol, N hosts and M services need N times M adapters; with one, N plus M implementations. For 3 and 4: 12 against 7.
+
+Number two: the tool tuple. Pause. A tool T is the tuple n, d, S, E f f, R, plus an implementation h. The model reads n, d and S; the host runs h and returns R.
+
+Number three: valid and acceptable. Pause. Valid means x is in V of S. Acceptable means x is in A sub T of sigma, which is a subset of V of S.
+
+Number four: idempotency. Pause. h sub x of h sub x of sigma equals h sub x of sigma, for every sigma.
+
+Number five: proposition 1. Pause. Validation decides membership in V of S only, because the validator never sees sigma; a valid input need not be acceptable unless V of S is a subset of A sub T of sigma.
+
+Number six: proposition 2. Pause. With strict true, additional properties false, required keys listed and the provider's guarantee, every input is in V of S, and may still lie outside A sub T of sigma.
+
+Number seven: proposition 3. Pause. With N calls and D definition tokens re-sent every request, the definitions cost N times D input tokens, used or not; with caching, one write and N minus 1 reads.
+
+Number eight: the corollary. Pause. A toolset change at turn k invalidates the cache from the tools onward and forces a new write.
+
+Number nine: proposition 4. Pause. If h sub x is idempotent and runs k times, k at least 1, with no other writer, the final state is h sub x of sigma.
+
+Number ten: expected executions under retries. Pause. The sum, for j from 0 to R max minus 1, of q to the j. With q equal to 0.1 and R max equal to 3: 1 plus 0.1 plus 0.01, equal to 1.11.
+
+Number eleven: proposition 5. Pause. If a third party chooses text in a tool result, the result is appended to the context, and the policy has no data channel, then the third party can influence the next action, and only controls outside the policy bound it.
+
+Number twelve: the standing cost of worked example 2. Pause. D equals 40 times 350, plus 8 times 250, plus 25 times 300, plus 3 times 200, plus 30 times 320, equal to 33,700 tokens, 16.85 per cent of 200,000.
+
+Number thirteen: its session costs. Pause. Uncached, 50 times 33,700 times 3 over one million, 5.055 dollars. Cached, 33,700 times 3.75 over one million plus 49 times 33,700 times 0.30 over one million, 0.621765 dollars. Pruned to 3,000 tokens, 0.45 dollars. With a change at turn 26, 0.73803 dollars.
+
+Number fourteen: the MCP lifecycle. Pause. Initialize request and reply; the notifications initialized message, with no id and no reply; operation, with tools list and tools call; shutdown, closing standard input, waiting, then killing.
+
+Number fifteen: the primitives. Pause. Tools, model-controlled; resources, application-controlled; prompts, user-controlled; and on the client side, sampling, roots and elicitation.
+
+Number sixteen: the JSON-RPC error codes. Pause. Minus 32700 parse error; minus 32600 invalid request; minus 32601 method not found; minus 32602 invalid params; minus 32603 internal error.
+
+Number seventeen: the teaching-error rule. Pause. Name the field, what was received, what is valid with an example, and the next action.
+
+Number eighteen: the stdio rule. Pause. Standard output belongs to the protocol; everything else goes to standard error.
+
+Number nineteen: the choice rule. Pause. Access points to MCP or a CLI; procedure points to a skill.
+
+Number twenty: the lab target. Pause. Definition plus output tokens after over before at most 0.5, and tasks passed out of 10 no lower.
+
+Part fifteen. Implementation routines, as orders of operations.
+
+Routine one: design a toolset from an API. List the agent's tasks. For each task, count the calls the endpoint-per-tool version needs. Write one namespaced tool per task, taking names and numbers rather than ids, returning one line per item with a footer. Push every constraint you can into the schema: enums, bounds, required keys, no additional properties. Write each description for a new colleague, including when not to use the tool. The trap: mirroring the API's knobs.
+
+Routine two: write a Python MCP server. Create an MCPServer with a name. Register each tool with the tool decorator, with annotations for read-only and idempotent where true; let type hints make the schema and the docstring make the description. Inside each tool, check the input against the world, and raise ToolError with a teaching message on failure. Cap and page the output with a footer. Add resources with an address template and prompts as templates if useful. Call run, stdio by default. The trap: any print to standard output.
+
+Routine three: write the C sharp MCP server. Create a host application builder; configure console logging so every level goes to standard error; register the store as a singleton; add the MCP server with the stdio transport and tools from the assembly; build and run. Put the tools in a static class marked with the McpServerToolType attribute, each method marked with the McpServerTool attribute, its name and its ReadOnly and Idempotent flags, plus Description attributes on the method and its parameters. Build with dotnet build. The trap: the default console logger writing to standard output, and returned error strings arriving unflagged.
+
+Routine four: test a server over stdio. Build server parameters from the command line; open the stdio client; open a client session; initialize; list the tools and assert the expected names; call a tool with good arguments and assert a non-error result with the expected first line; call it with bad arguments and assert the teaching message. Run it against both the Python and the C sharp server. The trap: testing the function directly, which never exercises the transport.
+
+Routine five: bridge Claude and an MCP server. On session start, list the server's tools and convert each into a Claude tool definition with name, description and input schema. On each assistant message, for every tool use block, run the permission check, call the tool through the session, join its text content, and build a tool result with the same id and the is error flag. Return all results in one user message. The trap: splitting results across messages, or losing the id pairing.
+
+Routine six: register and scope a server in Claude Code. For a stdio server, run claude mcp add with a name, the dash e options for its environment, a double dash, and its command. For a remote server, add the transport option set to http, the URL, and a header or a later OAuth login with slash mcp. For team use, add the scope option set to project, then check that the dot mcp json file holds no secrets. Verify with claude mcp list and slash mcp. The trap: relative paths and variables the host never passes.
+
+Routine seven: a headless run with its own toolset. Write a per-run JSON config with an mcp servers object naming each server's command, arguments and environment references. Run claude with dash p and the prompt, the mcp config option, the strict mcp config flag, and an allowed tools list. The trap: forgetting the strict flag, so user and project servers leak in.
+
+Routine eight: measure D and output size. Count the tokens of a minimal message with the tools, count again without, and take the difference. For one server, convert its listed tools first. For each tool result, count the tokens of a message containing its text, and log it per call. Check that the same toolset gives the same D twice and that adding a tool raises it. The trap: another vendor's tokenizer.
+
+Routine nine: evaluate a toolset. Fix 10 or more realistic tasks with judgment-free pass checks, plus a few held out. Run each in a fresh session, baseline toolset, with the model id, host version, prompt and other servers held fixed by the strict flag. Record transcripts, versions and date. Measure selection, validity, success, errors and recovery, D, and output tokens. Redesign, rerun, read the flipped tasks, and report Wilson intervals. The trap: changing the model and the toolset at once, or tuning descriptions to the task set.
+
+Part sixteen. The reading route and exercises. Addresses only.
+
+Main book: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 5, "Enabling Tool Use and Planning in Agents": the sections on understanding tool use, and on integrating tool use and planning. Its end-of-chapter Questions, Question 1 and Question 4, are on printed page 135, PDF page 160, and the book prints the answers; the deck uses them as in-class exercise 4 and worked example 4.
+
+Supporting book: Gamma, Helm, Johnson and Vlissides, Design Patterns: chapter 4, Structural Patterns, for Adapter, Facade and Proxy; chapter 5, Behavioral Patterns, for Command.
+
+The rules file adds Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 8, Conversational Agency, the sections "LLMs Trained for Tool Usage" and "Guidelines for Tool Definitions". The deck does not use it.
+
+Online: the MCP specification, latest version, and the MCP introduction, on the modelcontextprotocol site; the reference servers repository on GitHub; Anthropic's "Writing effective tools for agents" and "Code execution with MCP"; Reilly Wood's "APIs don't make good MCP tools"; Cloudflare's guide to adding authentication to a remote MCP server; and the Claude Code documentation page on MCP. The rules file also lists the MCP Registry preview post on the MCP blog, and Cloudflare's blog post "Enterprise MCP".
+
+Model course: Stanford CS146S, Fall 2025 week 2 and the week-3 assignment "Build a Custom MCP Server"; Fall 2026 week 2, and weeks 3 and 4 for the skills versus MCP debate.
+
+Exercises: exercise list L04, Questions 1 to 10. The deck works Questions 3, 5, 6, 2 and 8 as worked examples 1 to 5, and Questions 4, 7, 10 and 1 as in-class exercises 1 to 4; Question 9, on pagination, is the source of the observed pages in part four. The numbers of Question 5 are reproduced by the checker script L04-check dot py, and Questions 6 and 8 by stdio probe dot py, both in the Listas check folder.
+
+The lab: Lab 04, in the lab-04-tool-use-mcp folder under Labs.
+
+Part seventeen. The self-test. After each question, pause, answer out loud, then listen to the answer.
+
+Question one. State proposition 1, and give an input that validates but cannot be carried out. Pause here and answer before you go on. Validation decides membership in V of S only, because the validator is a function of the input and the schema, not of the world state; so a valid input need not be acceptable. Examples: a search with an empty query and state "open"; get issue with number 99999 when no such issue exists.
+
+Question two. What do strict tools guarantee, and what remains the tool's job? Pause here and answer before you go on. With strict true, additional properties false, required keys, and the provider's guarantee, every emitted input validates against the schema. Whether the input is acceptable in the current state, existence, authorization, relations between fields, remains the tool's job, with an actionable error.
+
+Question three. Why do one consolidated tool and three fine-grained tools differ in reliability and cost? Pause here and answer before you go on. Three tools mean three definitions on every turn, and a chain of calls, each a full model call and a chance to fail, with intermediate payloads filling the context. One task-shaped tool means one definition, one call, and one readable result.
+
+Question four. Who controls tools, resources and prompts in MCP, and why does that matter for safety? Pause here and answer before you go on. Tools are controlled by the model, resources by the application, prompts by the user. Only tools are invoked by the model on its own, so they are the actions that must pass the host's permission gate; and all three carry server text into the context.
+
+Question five. Write the first four messages of an MCP session. Which one gets no reply? Pause here and answer before you go on. Initialize, with id 1, protocol version, capabilities and client info; the notifications initialized message; tools list, with id 2; and tools call, with id 3, name and arguments. The notification has no id and gets no reply.
+
+Question six. What happens if a stdio server writes a debug line to standard output? In C sharp, where does that line come from by default? Pause here and answer before you go on. Standard output is the JSON-RPC channel, so the client fails to parse the line, or waits for a reply now out of step; the server appears failed or hangs. In C sharp, the generic host's default console logger writes there; 10 lines appeared before the initialize reply until logging was routed to standard error.
+
+Question seven. Explain "no token passthrough", and why tool output is untrusted input. Pause here and answer before you go on. A remote MCP server must not forward the client's token to an upstream API; it accepts only tokens issued for itself, and uses its own credentials upstream. Tool output is untrusted because a third party can choose text in it, it is appended to the context, and the model has no channel that marks it as data; only the host's gate bounds the effect, by proposition 5.
+
+Question eight. Why is create issue unsafe to retry, and how do you make it safe? Pause here and answer before you go on. It is not idempotent: k executions create k issues, and when a reply is lost the host cannot tell whether the call ran. With q equal to 0.1 and 3 attempts that is about 110 duplicates per 1,000 calls. Make it safe with an idempotency key the server stores, set-style operations, and the idempotent hint.
+
+Question nine. Which scope do you use for a server the whole team needs, where does its config live, and where does its token go? Pause here and answer before you go on. Project scope, through claude mcp add with the scope set to project; the config is the dot mcp json file at the repository root, committed, approved by each user on first use; the token goes in an environment variable, never in the file.
+
+Question ten, from the rules file. Which GoF pattern describes an MCP server that adds auth and logging in front of an API? Pause here and answer before you go on. Proxy: the same interface, with controlled access.
+
+Question eleven, from the rules file. Name the two standard transports and the security difference between them. Pause here and answer before you go on. Stdio runs a local subprocess with no network surface but with the user's full privileges; Streamable HTTP is a remote endpoint that needs OAuth 2.1 authorization, TLS, least-privilege tokens and rate limits.
+
+Question twelve, from the rules file. How does presenting tools as code APIs reduce context use? Pause here and answer before you go on. The agent sees a file tree of tool modules and reads a definition only when needed, so the standing cost shrinks to roughly the listing; and large intermediate results are filtered in code inside the execution environment instead of passing through the context.
+
+Question thirteen, from the rules file. When would you ship a CLI plus a skill instead of an MCP server? Pause here and answer before you go on. When a good CLI already exists that the model knows, so access costs no standing context, and the gap is know-how, a procedure or conventions, which a skill loads only on demand; no remote service, shared host or hidden credential calls for a server.
+
+Question fourteen, from the rules file. Your stdio server works in the Inspector but hangs in Claude Code. What is the first thing to check in its code? Pause here and answer before you go on. Any print or log line going to standard output. After that, relative paths and the working directory, missing environment variables, and the SDK version.
+
+Question fifteen. With five servers totalling 33,700 definition tokens, a 50-turn session, and prices of 3, 3.75 and 0.30 dollars per million tokens, what do the definitions cost without and with caching? Pause here and answer before you go on. Without caching, 5.055 dollars; with caching, one write and 49 reads, 0.621765 dollars. The window share, 16.85 per cent, is unchanged by caching.
+
+Part eighteen. Glossary. One sentence per term.
+
+Tool: a named, described, schema-typed action the model can request and the host executes.
+
+Tool tuple: the five parts of a tool, name, description, input schema, effects and result shape, plus its implementation.
+
+Valid call: a call whose input validates against the schema.
+
+Acceptable call: a valid call the tool can carry out meaningfully in the current world state.
+
+Strict tool: a tool declared with strict true, for which the provider guarantees every emitted input validates.
+
+Tool choice: the request setting that lets the model pick tools freely, auto, or forces one, which current Claude models reject.
+
+Idempotent call: a call whose repetition leaves the same state as a single execution.
+
+Idempotency key: a request id argument the server stores so a repeated call returns the first result instead of acting again.
+
+Tool annotations: the read-only, destructive, idempotent and open-world hints an MCP server attaches to a tool, written by its author.
+
+Standing cost: the tokens of all tool definitions, D, paid on every request whether or not a tool is used.
+
+Prefix caching: billing an unchanged request prefix, which starts with the tools, as one cache write and then cheaper cache reads.
+
+Tool search, or deferred loading: loading tool definitions on demand, which changes D on purpose.
+
+Code execution with MCP: presenting tools as a code API on a filesystem, called from a sandbox, so definitions and intermediate data stay out of the context.
+
+Teaching error: an error that names the field, what was received, what is valid, and the next action.
+
+ToolError: the exception in the Python MCP SDK whose message reaches the model, unlike a plain exception.
+
+Response format: a tool argument choosing concise or detailed output.
+
+MCP, the Model Context Protocol: an open protocol over JSON-RPC 2.0 for exposing tools, resources and prompts to LLM applications.
+
+Host: the LLM application that owns the model, the loop, the permissions and the user interface.
+
+Client: the connector inside a host that holds one stateful connection to one server.
+
+Server: a local process or remote service that exposes tools, resources and prompts.
+
+Resource: data, addressed by a URI, that the application can attach as context.
+
+Prompt, as an MCP primitive: a template the user invokes, often as a slash command.
+
+Sampling: a client feature letting a server ask the host's model to generate text.
+
+Roots: a client feature telling a server which directories it may touch.
+
+Elicitation: a client feature letting a server ask the user a question.
+
+Stdio transport: the host runs the server as a subprocess and exchanges newline-delimited JSON-RPC on its standard input and output.
+
+Streamable HTTP: the transport with one HTTP endpoint, client POSTs, optional streamed responses, and OAuth 2.1 authorization.
+
+Initialize: the first request of a session, which negotiates the protocol version and capabilities.
+
+Protocol error: a JSON-RPC error object with a code, read by client code, not by the model.
+
+Resource server: the OAuth role of a remote MCP server, which accepts tokens issued for it by an authorization server it advertises.
+
+Token passthrough: forwarding a client's token to an upstream API, which MCP servers must never do.
+
+Tool poisoning: prompt injection carried in a tool's description.
+
+Trust boundary: the line where text enters the model unchecked or where actions leave it through the host's gate.
+
+Adapter, Facade, Proxy, Command: the Gang of Four patterns for converting an interface, simplifying a subsystem, controlling access, and reifying a request.
+
+Skill: a folder of instructions and scripts whose body loads only on demand, for know-how rather than access.
+
+Scope, in Claude Code: where a server's configuration lives and who gets it, local, project, user, or per run.
+
+Dot mcp json: the committed project-scope configuration file at the repository root, which must hold no secrets.
+
+Strict mcp config: the flag that restricts a run to the servers in its per-run config file.
+
+MCP Inspector: a tool that lists and calls a server's tools by hand, with no model in the loop.
+
+Selection accuracy: the share of tasks whose calls name the expected tool.
+
+Wilson interval: the confidence interval for a success rate used to judge small task sets.
+
+Part nineteen. The whole topic in five lines.
+
+One. A tool is a prompt read on every request plus a program whose output is read after every call; its schema guarantees shape, never meaning.
+
+Two. Design for the reader: few task-shaped, namespaced tools, small pages with a footer, and errors that name the field and the next step.
+
+Three. Definitions cost N times D on every turn, used or not, so load few and never change them mid-session; idempotent calls make retries safe.
+
+Four. MCP lets one server serve every host: a client per server, JSON-RPC over stdio or Streamable HTTP, initialize then list then call, and standard output belongs to the protocol.
+
+Five. Every text a tool returns is untrusted, only the host's gate bounds what it can cause, and a toolset is proven by measuring selection, success and tokens on a fixed task set.
+

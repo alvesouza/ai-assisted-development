@@ -1,0 +1,202 @@
+Class 13, Delivery, Operations and Measuring the Impact of AI, part 5 of 5: review: pitfalls, formula sheet, routines, readings, self-test, glossary. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. CD is the book Continuous Delivery, by Humble and Farley, and CI is continuous integration. DDIA is Kleppmann's Designing Data-Intensive Applications. DORA is the DevOps Research and Assessment programme and its delivery metrics. SRE is site reliability engineering. An SLI is a service level indicator and an SLO a service level objective. SAST is static application security testing, SCA is software composition analysis, the dependency check, and Semgrep is a static analysis tool. An LLM is a large language model. METR is the research group whose randomised controlled trial measured developer speed with AI tools. Lista L13 is the course's exercise list for this class; "question 2" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part ten. More pitfalls, from the unit rules file.
+
+The unit rules file lists seven pitfalls; all appear in the deck's three groups. Said once more, briefly, as errors and corrections.
+
+The error is a pipeline that agents can modify in the same pull request they are gated by. The correction is running the checker from the base branch, with CODEOWNERS on the workflows.
+
+The error is long-lived tokens with write access in the agent's CI job. The correction is a short-lived job token scoped to contents and pull requests.
+
+The error is measuring AI-generated lines or pull-request count. The correction is lead time and change fail rate.
+
+The error is comparing agent and human pull requests without matching task type and size. The correction is randomisation within strata.
+
+The error is flaky tests retried into green. The correction is quarantine and repair.
+
+The error is letting an incident agent run write commands in production. The correction is read-only triage and pre-approved reversible steps.
+
+The error is huge agent pull requests that pass CI but cannot be reviewed. The correction is a size limit as a gate.
+
+Part eleven. The spoken key-rules and formula sheet.
+
+Use it for active recall: hear the name, pause, say it yourself, then hear the answer.
+
+The three aims of a deployment pipeline. Pause. Make everything visible, improve feedback, and allow any version to be deployed to any environment automatically.
+
+The four pipeline stages. Pause. Commit, automated acceptance, manual test, release.
+
+The commit stage time budget. Pause. Ideally under five minutes, certainly no more than ten; ninety seconds is ideal.
+
+Expected cost of a gate stack. Pause. The sum, over the gates in order, of each gate's cost times the product of the pass probabilities of all the gates before it.
+
+Proposition 1, gate ordering. Pause. With independent rejections, sort the machine gates by cost over rejection rate, ascending; human review goes last by policy.
+
+The exchange condition. Pause. Gate a before gate b is no worse if and only if c sub a over r sub a is at most c sub b over r sub b.
+
+The share reaching review. Pause. The product of the machine gates' pass probabilities; 0.513 in the list example, so 15.39 reviewer minutes instead of 30.
+
+Proposition 2, batch risk. Pause. A batch of n changes fails with probability one minus, one minus p, to the power n, and bisection takes the ceiling of log base 2 of n steps; the expected number of bad changes, n times p, does not change.
+
+Proposition 3, self-gating. Pause. If the change can edit the check read from its own tree, some version of the change always passes.
+
+Proposition 4, build once. Pause. Only if every stage promotes the same bytes, with matching hashes, do test results apply to production.
+
+The four Accelerate measures. Pause. Tempo: delivery lead time and deployment frequency. Stability: time to restore service and change fail rate.
+
+DORA's current five. Pause. Throughput: change lead time, deployment frequency, failed deployment recovery time. Instability: change fail rate, deployment rework rate.
+
+Error budget. Pause. One minus s, times the window, or one minus s, times the number of requests.
+
+Burn rate. Pause. The observed error rate divided by one minus s; a burn rate of b spends the budget in W over b.
+
+Share of budget spent by a bad release. Pause. x times e over one minus s, times T over W.
+
+The 99.95 per cent, 28-day budget. Pause. 20.16 minutes.
+
+The 99.9 per cent, 30-day budget. Pause. 43.2 minutes.
+
+The six parameters of a headless run. Pause. Trigger, task, tools, token, runner, limits.
+
+The three classes of incident action. Pause. A, read-only, agent alone; B, pre-approved and reversible, logged and announced; C, a human decides.
+
+Expand, migrate, contract. Pause. Add the new column; deploy code that writes both and reads the old; migrate and switch reads; drop the old column later.
+
+Part twelve. Implementation routines, described.
+
+Routine one, order a gate stack. Measure each machine gate's cost and rejection rate on recent pull requests. Compute cost over rejection for each. Sort ascending. Put human review last. Compute the expected cost and the share reaching review. Re-measure and re-sort when the agent or the codebase changes. The trap: assuming rejection rates instead of measuring them.
+
+Routine two, the protected-path gate. Take the name-status diff between the base branch and the pull request head. For every path, both sides of renames included, flag protected top-level folders and any changed or deleted test. Exit with status 1 if anything is flagged, sending the pull request to a human. Run the script from the base branch. The trap: name-only output and prefix matching, which miss nested tests and renamed migrations.
+
+Routine three, a headless issue-to-PR job. Trigger on a maintainer-only label. Run on an ephemeral runner with a job timeout. Give the token write on contents and pull requests only. Pass only the API key as a secret. Fix the task in the workflow and treat the issue text as data, passed through a file or environment variable. Allow only read, edit and the test runner. End by pushing a branch and opening a pull request; never push to main. The trap: interpolating untrusted text into a shell line.
+
+Routine four, compute DORA metrics. Load the deploy log with parsed timestamps. Compute lead time as deployed minus first commit, and restore time as restored minus deployed for failed deployments. Report count, deployments per week, median lead time, change fail rate and median restore time, overall and per origin, with counts beside every rate. Check the output against a hand calculation. The trap: reporting means instead of medians, or rates without counts.
+
+Routine five, a fair agent-versus-human comparison. Stratify the backlog by type and expected size. Randomise each issue to agent or human before work starts. Use the same gates. Fix metrics and analysis in advance. Link follow-up fixes to their originating change. Report per-stratum counts, standardised rates and bootstrap intervals. The trap: comparing unstratified totals.
+
+Routine six, a sticky canary. Hash the flag name and the user identifier together, take the remainder modulo 100 as the bucket, and turn the feature on when the bucket is below the percentage. Widen by raising the percentage; roll back by setting it to zero. The trap: random assignment per request, so one user sees both versions.
+
+Routine seven, triage an incident with an agent. The agent reads logs, metrics and traces, correlates with deploys, and posts a hypothesis with evidence. A human approves any runbook action. Only pre-approved, reversible actions run through existing tooling, logged in the incident timeline. The postmortem adds a new test or eval. The trap: write access to production with no approval step.
+
+Part thirteen. Reading route and exercises.
+
+Addresses only, as the deck and the unit rules file give them.
+
+Humble and Farley, Continuous Delivery: chapter 1, The Problem of Delivering Software; chapter 3, Continuous Integration, with the time limits on printed page 61, PDF page 95, and the essential practices on pages 66 to 70; chapter 5, Anatomy of the Deployment Pipeline, pages 106 to 120, with build once on page 113, PDF page 147; chapter 7, The Commit Stage, page 172; and chapter 10, Deploying and Releasing Applications, with blue-green on page 261 and canary releasing on page 263, PDF pages 295 to 297.
+
+Forsgren, Humble and Kim, Accelerate: chapter 2, Measuring Performance, pages 45 to 53; chapter 4, Technical Practices, pages 91 to 92 on trunk-based development; and chapter 5, Architecture, page 97.
+
+Kleppmann, Designing Data-Intensive Applications: chapter 1, on reliability, pages 6 to 10.
+
+Bell and colleagues, Agile Application Security: chapter 13, Operations and OpSec.
+
+The unit rules file also lists Winters, Manshreck and Wright, Software Engineering at Google, 2020, chapters 7, 16, 23 and 24, on measuring engineering productivity, version control and branch management, continuous integration, and continuous delivery; and Huyen, AI Engineering, 2025, chapter 10, on AI engineering architecture, monitoring and observability, and user feedback.
+
+Web sources, named rather than spelled out: DORA's State of AI-assisted Software Development 2025 report; DORA's software delivery metrics guide; the Google SRE book and its introduction; the Last9 post on traces and spans; the METR randomised controlled trial on arXiv; the background-agent write-ups from Spotify, Stripe's Minions and Ramp, and LangChain's Open SWE; and the Claude Code common-workflows page, the GitHub Copilot docs, and the OpenAI Codex docs.
+
+Exercises: Lista L13, questions 1 to 10, with numbers checked by the list's L13 checker. The lab is Lab 13, the delivery-impact lab.
+
+Part fourteen. Self-test.
+
+Nine questions from the deck's self-check, which include the seven of the unit rules file. Pause after each and answer aloud.
+
+Question one. What belongs in the commit stage, and why must it stay fast? What limits did Continuous Delivery give? Pause.
+
+Question two. State and prove the ordering rule for a gate stack. Why is human review last regardless of its ratio? Pause.
+
+Question three. Which gates would you add for agent pull requests that you might skip for human ones, and why? Pause.
+
+Question four. Why should the agent's CI job not be able to edit the workflow that gates it? Which hypothesis of proposition 3 does each fix break? Pause.
+
+Question five. Explain deploy versus release, blue-green and canary. How does each change how much you rely on review? Pause.
+
+Question six. Define the four Accelerate measures, say which are tempo and which stability, and compute a burn rate. Pause.
+
+Question seven. Why is "percentage of code written by AI" a poor success metric? Pause.
+
+Question eight. How would you design a fair two-week comparison of agent pull requests and human pull requests? Pause.
+
+Question nine. What may an incident-triage agent do on its own, and what needs a human? Pause.
+
+Three more from the deck's numbers. Question ten: what is the probability that a batch of 20 changes fails when each fails with probability 0.05? Pause. 0.642.
+
+Question eleven: at s equal to 99.95 per cent and an error rate of 2 per cent, how long does full traffic take to exhaust a 28-day budget? Pause. 16.8 hours, at a burn rate of 40.
+
+Question twelve: in the fair-comparison example, what are the standardised change fail rates? Pause. 0.2364 for agents and 0.1636 for humans.
+
+Part fifteen. Glossary.
+
+Change: one merged unit of work, a pull request, with an author kind.
+
+Deployment: installing a built artifact in an environment.
+
+Release: making a behaviour visible to users.
+
+Batch: the set of changes that go to production together.
+
+Deployment pipeline: the automated path from version control to users that every change goes through.
+
+Commit stage: the first, fast pipeline stage that rejects unfit builds and produces a release candidate.
+
+Release candidate: a build that passed the commit stage and may be promoted.
+
+Gate: a check that passes or rejects a change, with a cost and a rejection rate.
+
+Gate stack: gates run in order, stopping at the first rejection.
+
+Build once, promote: building binaries a single time and promoting the identical artifact, checked by hash.
+
+Lead time: time from code committed to code running successfully in production.
+
+Deployment frequency: how often a team deploys to production; the proxy for batch size.
+
+Change fail rate: the share of changes or deployments that need remediation.
+
+Time to restore: how long it takes to recover service after an incident.
+
+Deployment rework rate: the share of deployments that are unplanned fixes for production issues.
+
+SLI: a measured quantity of service.
+
+SLO: a target for an SLI over a window.
+
+Error budget: what the SLO allows to fail in the window.
+
+Burn rate: the observed error rate divided by the allowed error rate.
+
+Trace and span: a trace follows one request across services and is made of spans, timed operations with parents.
+
+Headless run: a non-interactive agent invocation that ends in a pull request, never a merge.
+
+Feature flag: a runtime switch that releases or withdraws behaviour without a deploy.
+
+Blue-green deployment: two identical environments with a router switch between them.
+
+Canary release: exposing a new version to a small share of users first and comparing.
+
+Expand, migrate, contract: a three-step schema change that stays rollback-safe.
+
+Lethal trifecta: private data, untrusted input and an outbound channel together in one agent.
+
+Self-gating: a change that can edit the check that gates it.
+
+Simpson's paradox: a comparison that reverses when broken into strata because the mixes differ.
+
+Direct standardisation: applying each group's stratum rates to one common mix.
+
+Goodhart's law: a measure that becomes a target stops measuring.
+
+Part sixteen. The whole topic in five lines.
+
+One. When code is cheap, delivery is the bottleneck, and human review attention is the scarcest resource in it.
+
+Two. Every change, agent or human, takes the same pipeline; order machine gates by cost over rejection rate, put review last, and never let a change edit its own gate.
+
+Three. Keep batches small, build once and promote the same artifact, and separate deploy from release with flags, canaries and rollback-safe migrations.
+
+Four. Run headless agents with a scoped trigger, task, tools, token, runner and limits; they open pull requests, humans merge, and incident agents read while humans act.
+
+Five. Measure outcomes with the DORA metrics, by origin and stratum, with counts and intervals; AI amplifies the system it lands in.
+

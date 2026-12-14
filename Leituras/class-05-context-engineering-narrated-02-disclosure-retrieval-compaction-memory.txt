@@ -1,0 +1,239 @@
+Class 05, Context Engineering and Agent-Ready Repositories, part 2 of 5: progressive disclosure, retrieval, compaction and subagents, memory files and hooks. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface; here it nearly always means the Claude API, the Messages endpoint you call from code. MCP is the Model Context Protocol, the standard for plugging tool servers into an agent, the subject of class 04. TTL is time to live, the lifetime of a cache entry. USD is United States dollars, and MTok is a million tokens, so "3 USD per MTok" means three dollars per million tokens. ACE-FCA is HumanLayer's "Advanced Context Engineering for Coding Agents", built on frequent intentional compaction. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. CI is continuous integration. TTFT is time to first token. JSON is JavaScript Object Notation, the data format hooks receive. ADR is an Architecture Decision Record. List L05 is the course's exercise list for this class; "Question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part four. Progressive disclosure.
+
+This part covers proposition 4, how skills implement it, and a worked release-notes skill.
+
+Proposition 4: descriptions always, bodies on demand. The setting: a session of T calls has k skills. Each skill has a d-token description and a b-token body. Each skill u in the used set U is first used at call t sub u, and its body then stays loaded.
+
+Loading all bodies always costs T times k times b token-turns. Progressive disclosure costs T times k times d, plus the sum over the used skills u of b times T minus t sub u plus 1. That is smaller whenever the number of used skills is less than k, and d is less than b times k minus the number of used skills, over k.
+
+The proof. The descriptions are standing segments: k times d tokens on each of T calls. Body u is a segment from call t sub u to call T, so by definition 2 it costs b times T minus t sub u plus 1 token-turns. Since T minus t sub u plus 1 is at most T, the disclosed total is at most T times the bracket k d plus b times the number of used skills. That is below T k b under the stated condition. End of proof.
+
+The numbers, from list L05, Question 7(c): k equals 30 skills, d equals 60 tokens, b equals 1,500 tokens, T equals 40, and two bodies loaded from call 21. Loading everything costs 1,800,000 token-turns; disclosure costs 132,000. That is 13.6 times fewer. Worked example 1 walks the arithmetic.
+
+And each active skill's description is a permanent cost. This repository manages that with its profile tool, which chooses which skills are active.
+
+Skills: know-how loaded on demand. The deck draws three boxes in a row, with arrows between them. Box one: name plus description, always in context, few tokens. Box two: the SKILL dot md body, read when the task matches. Box three: bundled files and scripts, read or run only if needed.
+
+Four points. First, a skill is a folder: inside the dot claude skills folder, one folder per skill name, holding SKILL dot md, which opens with YAML front matter giving the name and the description, plus optional scripts and references.
+
+Second, progressive disclosure, as Anthropic's essay on Agent Skills describes it: the description is the trigger, so write it as "use when ...".
+
+Third, scripts are executed, not read, so deterministic work costs no context.
+
+Fourth, this repository ships several skills in its dot claude skills folder, for example ctx, route and rulesmith. Read one as an example.
+
+Worked example: a release-notes skill. The deck shows a full SKILL dot md. Here is what it contains, in order.
+
+The front matter gives the name, release-notes, and a description: draft release notes from merged pull requests since the last tag; use when the user asks for release notes, a changelog entry, or "what changed since" a version.
+
+The body is five numbered steps and one pointer. Step one: run a Python script in the skill's scripts folder, prs since tag, which prints one JSON line per merged pull request. Step two: group the pull requests by label: feature, fix, breaking, internal; drop internal. Step three: write one line per pull request, in user-facing wording, with the pull request number at the end. Step four: put breaking changes first, each with a one-line migration hint. Step five: write the result to the changelog file under a new heading, and do not edit older entries. Finally, a pointer: see the style file in the reference folder for tone and examples, and read it only if unsure.
+
+The trap the design avoids: having the model fetch and parse pull requests itself. The script does the API work deterministically; the model does the judgement, the grouping and wording. In proposition 4's terms, only the two description lines are standing; the body and the style reference are paid from first use on.
+
+Recap of part four. Progressive disclosure keeps a short description standing and loads the body only from first use. With 30 skills, 60-token descriptions, 1,500-token bodies, 40 turns and two bodies from call 21, that is 132,000 token-turns instead of 1,800,000. Skills implement three levels: description, body, bundled files; scripts run instead of being read.
+
+Checklist for part four. You should be able to state proposition 4's two costs and the condition under which disclosure wins, prove it from definition 2, reproduce the 13.6 times figure, describe the three levels of a skill, and explain why a skill's description should read "use when".
+
+Part five. Retrieval under a token budget.
+
+This part covers the retrieval pipeline, proposition 5 on packing with its proof, and the numbers and limits of the model.
+
+The retrieval pipeline. The deck draws five boxes in a row. Query: the current step. Search: glob, grep, symbols, embeddings. Rank: a score, r hat sub i. Pack: keep the sum of costs within B. Context: C sub t. A red arrow loops from the context back to the query, labelled "the agent reads the result and refines the query", which is just-in-time retrieval.
+
+Three points. First, the retrieval ladder, from the core rules file, rule 1: graph query, then symbol lookup, then structural search, then ripgrep, then a file slice, then the whole file. Stop at the first rung that answers.
+
+Second, just-in-time: keep paths and queries, not contents, and read a slice when the step needs it. That is the context rules file, rules 2 and 6. The rule file puts it this way: "A 2,000-line file costs about 25k tokens; the symbol costs a few hundred, and the difference is re-paid on every later turn."
+
+Third, coding agents mostly retrieve with tools: search, and reads with an offset and a limit. Embedding search is one more ranker, not a requirement.
+
+Proposition 5: packing is a 0-1 knapsack. Assume relevance is additive. Choosing S to maximize the sum of r hat sub i over S, subject to the sum of costs over S being at most B, is the 0-1 knapsack problem: each chunk is either in or out.
+
+Let G be the greedy rule: sort the chunks by r hat sub i over c sub i, and add each chunk that still fits. Let G plus be the better of G and the best single chunk whose cost is at most B. Then two things hold. (a) G alone can be arbitrarily far from the optimum, OPT. (b) The value of G plus is at least OPT divided by 2.
+
+Two notes from the frame. The exact problem is solvable by dynamic programming in order N times B time. That is pseudo-polynomial: fine for a few dozen chunks with B in coarse units, wasteful per call at token granularity. And the ratio r hat sub i over c sub i is "relevance per token", the same "value per token" idea as proposition 4, now inside one call.
+
+The proof of part (a). Take B equals M. Chunk A has cost 1 and relevance 2. Chunk Z has cost M and relevance M. The ratios are 2 and 1, so G takes A first; then Z no longer fits. The value of G is 2, while OPT is M, from taking Z alone. The ratio 2 over M tends to zero as M grows. So greedy alone has no constant guarantee.
+
+The proof of part (b). Sort by ratio, and let k be the first chunk greedy cannot add. If there is none, G took everything that fits in order, and G equals the optimum of the relaxation below. Otherwise, four steps.
+
+Step one: the fractional problem, where each chunk can be taken in any fraction between 0 and 1, is solved by taking chunks in ratio order and then a fraction of chunk k. Its value, LP, is at least OPT, because it relaxes the integer constraint.
+
+Step two: so OPT is at most LP, which is at most the sum of r hat sub i over the chunks before k, plus r hat sub k.
+
+Step three: greedy already holds the chunks before k, so their sum is at most the value of G. And r hat sub k is at most the best single chunk, because chunk k fits alone when its cost is at most B.
+
+Step four: hence OPT is at most the value of G plus the best single chunk, which is at most 2 times the value of G plus. End of proof.
+
+The footnote explains step one: it is the exchange argument. Any fractional solution that skips a higher-ratio unit for a lower-ratio one can be improved by swapping token for token.
+
+Proposition 5 in numbers, computed by c05 calc, with brute force for OPT. Two instances.
+
+First instance: B equals 10, with chunk A at cost 1 and relevance 2, and chunk Z at cost 10 and relevance 10. G takes A, value 2. G plus takes Z, value 10. OPT is 10.
+
+Second instance: B equals 7, with a at cost 5 and relevance 10, b at cost 4 and relevance 7, and c at cost 3 and relevance 5. G takes a, value 10. G plus also takes a, value 10. OPT is b and c together, value 12.
+
+The second line is in-class exercise 4: G plus is within the bound, since 10 is at least 6, but it is not optimal.
+
+Where the model is wrong. Relevance is not additive: two near-duplicate chunks add little, and a function is useless without its type. The scores r hat sub i are estimates, so packing cannot beat the ranker's recall. And order inside C sub t still matters, because of class 01's position effects.
+
+In practice: cap B, deduplicate, pull a chunk's dependencies in with it, put the most relevant chunk last or first, and measure recall on your own tasks.
+
+Recap of part five. Retrieval is a loop: query, search, rank, pack, read, refine. Climb the retrieval ladder and stop at the first rung that answers; keep paths, not contents. Packing under a budget with additive relevance is a 0-1 knapsack. Greedy by relevance per token can be arbitrarily bad, but taking the better of greedy and the best single chunk guarantees at least half the optimum. The model's limits are non-additive relevance, estimated scores, and position effects.
+
+Checklist for part five. You should be able to draw the retrieval pipeline from memory, recite the retrieval ladder, state proposition 5, give the A and Z counterexample, prove the one-half bound in four steps through the fractional relaxation, and name three ways the knapsack model misdescribes real retrieval.
+
+Part six. Compaction, clearing and subagents.
+
+This part covers compaction on a timeline, proposition 6 on what one compaction saves, the difference between clearing, compaction and memory, frequent intentional compaction, subagents as context isolation, and proposition 7 on the cost of isolation.
+
+Compaction on a timeline. The deck draws calls along the horizontal axis and n sub t, the tokens in the window, up the vertical axis. A dashed red line rises steadily from left to right, labelled "no compaction". A solid blue line follows it up to call k, then drops sharply, then rises again at the same slope, ending well below the red line, labelled "compacted". A green dot at the drop is labelled "summarizing call: reads n zero plus k Delta, writes sigma". A brace under the right half says "T minus k later calls, each k Delta minus sigma smaller".
+
+Two points. The shape comes from class 03's growth model, n sub t equals n zero plus t minus 1 times Delta; it is not measured data. And the rule: compact at a task boundary, with tests green, not under pressure. That is the context rules file, rule 8.
+
+Proposition 6: what one compaction saves. The setting is class 03, proposition 3: a standing size n zero, Delta tokens appended per call, T calls. Compact once, after call k, which is less than T. An extra call reads n zero plus k Delta tokens and returns a sigma-token summary. Calls k plus 1 through T then start from n zero plus sigma.
+
+The input tokens saved are: capital sigma of k equals T minus k, times the bracket k Delta minus sigma, minus the bracket n zero plus k Delta. To keep the two sigmas apart, the saving is called capital sigma, and the summary size is small sigma.
+
+Compaction pays in tokens if and only if capital sigma of k is positive. In particular it needs the summary to be smaller than the history it replaces, sigma less than k Delta, and enough later calls.
+
+Reading the formula. The first term says every later call carries sigma instead of the k Delta tokens of history. The second term is the summarizing call itself, which re-reads the whole context once.
+
+What is not in capital sigma: the sigma output tokens of the summary; the cache write the new prefix triggers, from definition 5; and the quality risk of a lossy summary.
+
+The proof has four steps. Step one: calls 1 through k are unchanged. Without compaction, call k plus j has n zero plus k plus j minus 1 times Delta tokens. Step two: with compaction, the k Delta tokens of history are replaced by sigma, and appending resumes, so call k plus j has n zero plus sigma plus j minus 1 times Delta. Step three: the difference per later call is k Delta minus sigma; over j from 1 to T minus k, that is T minus k times k Delta minus sigma. Step four: subtract the extra summarizing call, n zero plus k Delta input tokens. End of proof.
+
+Hypothetical numbers, computed by c05 calc: n zero equals 12,000 and Delta equals 1,500, as in class 03; T equals 60; sigma equals 2,000.
+
+With no compaction, the total input over the session, I of 60, is 3,375,000 tokens. Compacting after k equals 30 brings it to 2,142,000. So capital sigma of 30 is 1,233,000 tokens saved, 36.5 per cent fewer.
+
+At the end of the session the sign flips. Capital sigma of 58 is 71,000, still positive. But capital sigma of 59 is minus 14,000: compacting right before the end costs more than it saves, because the summarizing call re-reads everything and only one call benefits.
+
+Clearing, compaction and memory are different operations. The deck gives three rows.
+
+Clearing removes old tool results, with no summary. In Claude Code, the slash clear command clears the whole session. On the API it is context editing, under the beta named context-management-2025-06-27, with the strategy called clear tool uses, version 20250919.
+
+Compaction replaces history with a summary. In Claude Code: the slash compact command with an optional focus, auto-compaction, and the autocompact flag, which takes auto or a token count. On the API: the beta named compact-2026-01-12, with the edit type compact, version 20260112.
+
+Memory persists notes across sessions in files: CLAUDE dot md, the dot agent notes folder, and the API memory tool, version 20250818.
+
+Two notes. Context editing and compaction act within a session; memory survives it. Many long-running agents use all three. And with API compaction, append the full response content back to the messages: the compaction block must be preserved, or the state is lost silently.
+
+Frequent intentional compaction, from HumanLayer's ACE-FCA. The deck draws three phase boxes in a row: Research, Plan, Implement, each marked "fresh context". Under each is a document: research dot md under Research, plan dot md under Plan, progress notes under Implement. The research file feeds the Plan phase, and the plan file feeds the Implement phase. Under the research and plan files is written "human review".
+
+Three points. Each phase starts from a compact artefact, not from the previous phase's transcript, so utilization stays deliberately low. In proposition 6's terms, sigma is a reviewed file, and k is a phase boundary. And human attention goes where leverage is highest: a wrong line of research becomes thousands of wrong lines of code. It is the same idea as class 02's RePPIT, with the context boundary made explicit.
+
+Subagents as context isolation. The deck draws a wide box at the top, "main agent context: task, plan, decisions". Below it, two subagent boxes: "subagent: search, reads many files" and "subagent: run tests, full logs". Arrows labelled "brief" go down from the main agent to each, and a green arrow labelled "short report" comes back up from the search subagent.
+
+Three points. The subagent's reading stays in its own window, and only the result returns: the context rules file, rule 10. The brief is all the subagent knows, so state the goal, the scope, what to return, and in what format. And class 03, proposition 6, proved the parent's saving, R minus r times T prime. Next comes the whole bill.
+
+Proposition 7: the cost of isolation, in tokens and money. The setting: a sub-task takes m calls, and its results total R tokens. Inline, those calls run on the parent's context of n sub p tokens. Delegated, they run on a child context of n sub c tokens and return an r-token report. T prime parent calls follow. Assume the same reads either way. Then two claims.
+
+(a) Delegation saves m times n sub p minus n sub c, plus R minus r times T prime, input tokens.
+
+(b) If the parent's prefix is already cached and the child starts cold, delegation saves money if and only if: m times n sub p times the cache-read price, plus R minus r times T prime times the cache-read price, is greater than n sub c times the cache-write price, plus m minus 1 times n sub c times the cache-read price.
+
+The proof of (a): the reads cost the same in both cases and cancel. Each of the m calls carries n sub p tokens inline and n sub c delegated. Each later parent call carries R inline and r delegated. Subtract.
+
+The proof of (b): price the same terms. Inline, the n sub p prefix is a cache read on every call. The child's prefix is one write, then m minus 1 reads. Later parent calls read R or r. End of proof.
+
+Proposition 7 in numbers: when a subagent does not pay. Hypothetical sizes: n sub p equals 60,000, n sub c equals 8,000, T prime equals 20, at list prices, computed by c05 calc, in USD. Two sub-tasks.
+
+The scout that reads 40 files: m equals 15, and R goes from 40,000 to an r of 1,500. Tokens saved: 1,550,000. The inline cost is 0.27; the child cost is 0.0636. Net saving: plus 0.4374 USD.
+
+The two-line lookup: m equals 1, and R goes from 300 to an r of 200. Tokens saved: 54,000. The inline cost is 0.018; the child cost is 0.030. Net saving: minus 0.0114 USD, a loss.
+
+The definitions behind the table. "Inline" is m times n sub p times the cache-read price. "Child" is n sub c times the cache-write price, plus m minus 1 times n sub c times the cache-read price. And net is inline, plus R minus r times T prime times the cache-read price, minus child.
+
+Two takeaways. The lookup saves tokens but costs money: the parent's tokens were cheap cache reads, and the child pays a cold write. As class 03 put it, "A two-line lookup is cheaper inline."
+
+And what is not priced here: the latency of a second loop, and a report that drops the detail you needed. Parallel workers each write their own cache entry and read none of each other's.
+
+Recap of part six. One compaction after call k saves T minus k times k Delta minus sigma, minus the cost of the summarizing call; with the deck's numbers, 1,233,000 tokens at k equals 30, and a loss at k equals 59. Clearing, compaction and memory are three different features with three different API names. ACE-FCA compacts on purpose at phase boundaries, into reviewed files. Subagents isolate reading, and save tokens by m times the context difference plus R minus r times T prime, but they save money only when the cold write of the child is outweighed; a scout over 40 files pays, a two-line lookup does not.
+
+Checklist for part six. You should be able to derive capital sigma of k in four steps, reproduce the 1,233,000 figure and explain why capital sigma of 59 is negative, name what capital sigma leaves out, tell clearing, compaction and memory apart, draw the ACE-FCA phases with their files, state both parts of proposition 7, and explain why the lookup row loses money.
+
+Part seven. Memory files, hooks and repositories.
+
+This part covers CLAUDE dot md and AGENTS dot md, the memory hierarchy, this repository measured, a memory file that earns its tokens, hooks and two hook scripts, agent-ready repositories, and a readiness checklist.
+
+Memory files: CLAUDE dot md and AGENTS dot md. CLAUDE dot md is read by Claude Code at session start and added to context. Locations: an organization policy file; a user file, CLAUDE dot md in the dot claude folder of your home directory; and a project file, CLAUDE dot md at the project root or inside the project's dot claude folder. Files in parent directories load at start; files in subdirectories load when the agent works there.
+
+Imports: an at sign followed by a path pulls another file in, and the slash memory command edits them.
+
+AGENTS dot md is an open format read by many agents: Codex, Cursor, Copilot and others. Keep one source, and generate or import the other.
+
+Good memory files are short. They hold the commands to build, test and lint; conventions the code does not show; where detail lives; and nothing the agent can infer from the code. Every line is true and checkable.
+
+The key idea: this repository's CLAUDE dot md states its own budget, 900 tokens, checked by the token report tool with its budget flag, and it is generated from the core rules file by the sync rules tool. Memory as a build artefact.
+
+The memory hierarchy. The deck draws five stacked boxes, each with a note. Organization policy: all your projects, set by admins. User, the home-directory CLAUDE dot md: all your projects, personal preferences. Project, the root or dot claude CLAUDE dot md: loaded at session start; reviewed, versioned. Subdirectory, for example a CLAUDE dot md inside a source folder: loaded when the agent works in that folder. And at the bottom, in green: the dot agent notes folder, plans, and git history: never auto-loaded, read on demand; this is episodic memory. A brace beside the top three boxes marks them as standing segments.
+
+Two points. Biswas, chapter 7, names three kinds of memory: short-term or working, long-term or knowledge base, and episodic. Here they are the window, the memory files, and the notes. In-class exercise 2 works this. And two Claude Code flags: the bare flag skips CLAUDE dot md auto-discovery, so you pass context explicitly; the safe mode flag disables all customizations, for troubleshooting.
+
+This repository, measured. The deck ran the token report tool for this deck, without an API key, so the tool gave its character-based estimate; with a key it would use the count tokens endpoint. Four surfaces.
+
+CLAUDE dot md, tier 0, sent with every request: 891 tokens, against a budget of 900 per surface. AGENTS dot md, tier 0: 780 tokens. The Copilot instructions file in the dot github folder, tier 0: 665 tokens. And nine skill descriptions, tier 1, always in context: 863 tokens, against a budget of 2000.
+
+Three points. The tool's own projection: CLAUDE dot md over 40 turns is about 35,640 token-turns, which is 891 times 40. Rule packs in the rules folder are tier 2, loaded on demand, so they cost nothing until read: proposition 4 applied to rules. And Lab 05, part A, re-runs this report and the checks, the hook tests and the sync rules check, and records their exit codes.
+
+A CLAUDE dot md that earns its tokens. The deck shows an example file for an orders service in Python 3.12 with FastAPI, plus a C sharp 12 worker in a worker folder. Here is what it holds, section by section.
+
+A Commands section: the test command, pytest quiet, with the variant for a single test file; the lint and format command, ruff check with fixes followed by ruff format; and the worker's tests, the dotnet test command on the worker's test project.
+
+A Conventions section: money is Decimal in Python and decimal in C sharp, never float; database access goes only through the repository module in the app folder, and handlers never import SQLAlchemy.
+
+A Gotchas section: tests need the database container started first with docker compose, and they fail with "connection refused" otherwise; and the legacy folder in the app is frozen, so do not refactor it, only fix it with a test.
+
+A Where to look section: imports of the architecture notes and the domain glossary from the docs folder.
+
+What to leave out: style a formatter enforces, generic advice such as "write clean code", long documents, which you import or link instead, and anything stale. Each line should prevent an observed mistake. And verify it: run every command it lists, and list every path it names to see it exists.
+
+Hooks: deterministic guardrails. The deck shows a project settings file, the settings JSON in the dot claude folder, checked in. It wires three hooks. On PreToolUse, matching the Read, Edit and Write tools, it runs a Python script, guard secrets. On PostToolUse, matching Edit and Write, it runs ruff format and then ruff check, quietly. On Stop, it runs a Python script, tests must pass.
+
+Three points. Events include SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PreCompact, Stop and SubagentStop. Hooks run your command with the event as JSON on standard input. Exit code 2 blocks: for PreToolUse it blocks the tool call, for Stop it blocks stopping, and in both cases standard error is sent to the model. In a C sharp repository, swap in dotnet format with the verify no changes flag, and dotnet test.
+
+Two hook scripts: a memory file asks, a hook enforces. The deck shows both scripts.
+
+The guard secrets script, a PreToolUse hook. Its order of operations: read the event JSON from standard input; take the file path from the tool input, defaulting to empty; test the path against a pattern that matches a file named dot env or starting with dot env followed by a dot, any file ending in dot pem, or anything containing id rsa; if it matches, print a "Blocked" message to standard error that names the path and says to reference variables by name, and exit with code 2, which blocks the call and shows the message to the model. Otherwise it exits normally.
+
+The tests must pass script, a Stop hook. Its order of operations: read the event JSON; if the stop hook active flag is set, meaning the agent has already continued once because of this hook, exit 0 so the loop cannot run forever; otherwise run pytest, quiet, stopping at the first failure, capturing the output; if pytest fails, print "Tests fail; fix them before finishing" with the last 3,000 characters of the output to standard error, and exit 2, which keeps the agent working.
+
+The trap in the Stop hook is the infinite loop: without the stop hook active check, a hook that always fails would keep the agent going forever.
+
+The deck ran the guard secrets script. It exits 2 for dot env, for dot env dot local in the app folder, and for key dot pem. It exits 0 for app dot py and environment dot py in the source folder. And it exits 0 for dot envrc in the docs folder: a gap to close. The rule behind all this: "Hooks for invariants, prompts for judgment", the agents rules file, rule 13.
+
+Agent-ready repositories. The deck groups the properties under four headings.
+
+Feedback loops: one command to set up and one to test, fast and deterministic; linter, formatter and type checker wired to CI and to hooks; tests near the code, with readable names and clear failure output.
+
+Structure: modules with high cohesion and low coupling, from Richards and Ford, chapter 3, so each change needs a small context, which is worked example 5; and a predictable layout with obvious entry points.
+
+Knowledge in plain text: architecture notes, a glossary and ADRs in the repository, after The Pragmatic Programmer, section 14, The Power of Plain Text; scripts for every repeated task, after section 15, Shell Games, and section 42, Ubiquitous Automation; and everything under version control, after section 17, Source Code Control, including agent configuration.
+
+Agent configuration: the memory file, hooks, skills and MCP configuration, checked in and reviewed.
+
+Scoring readiness: a checklist you can repeat. The deck gives seven criteria, each with points and the evidence that earns them.
+
+One. A fresh clone gets to green tests with the documented commands: 2 points; evidence, a timed run.
+
+Two. The full test suite runs locally in under a few minutes: 1 point; evidence, the timing.
+
+Three. Lint, format and type check run in CI and as agent hooks: 2 points; evidence, the configuration files.
+
+Four. The memory file holds commands, conventions and gotchas, and is short: 2 points; evidence, its token count.
+
+Five. Architecture and glossary documents are linked from the memory file: 1 point; evidence, the links.
+
+Six. Secrets are outside the repository, and a hook blocks reading them: 1 point; evidence, a hook test.
+
+Seven. At least one skill exists for a recurring workflow: 1 point; evidence, the skill folder.
+
+Make up your own weights, but write them down before the change, then score again after. The rule file's variant is to score each criterion from 0 to 2. CS146S Fall 2026, week 5, covers readiness scoring.
+
+Recap of part seven. Memory files are standing segments loaded at session start from a hierarchy of locations; good ones are short, true and checkable, and this repository generates its own and budgets it at 900 tokens. Hooks are code the harness runs on events; exit code 2 blocks and sends standard error to the model. A memory file asks; a hook enforces. Agent-ready repositories have fast feedback loops, modular structure, plain-text knowledge, scripted tasks and checked-in agent configuration, and you can score readiness with a fixed checklist written before the change.
+
+Checklist for part seven. You should be able to list the memory-file locations and when each loads, say what belongs in a memory file and what does not, describe what exit code 2 does for PreToolUse and for Stop, explain the stop hook active guard, name the gap the deck found in the secrets guard, and recite the seven readiness criteria with their points.

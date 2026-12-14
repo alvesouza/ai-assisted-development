@@ -1,0 +1,175 @@
+Class 13, Delivery, Operations and Measuring the Impact of AI, part 4 of 5: empirical side, pitfalls, exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. CD is the book Continuous Delivery, by Humble and Farley, and CI is continuous integration. DDIA is Kleppmann's Designing Data-Intensive Applications. DORA is the DevOps Research and Assessment programme and its delivery metrics. SRE is site reliability engineering. An SLI is a service level indicator and an SLO a service level objective. SAST is static application security testing, SCA is software composition analysis, the dependency check, and Semgrep is a static analysis tool. An LLM is a large language model. METR is the research group whose randomised controlled trial measured developer speed with AI tools. Lista L13 is the course's exercise list for this class; "question 2" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part six. The empirical side.
+
+Six point one, measuring delivery in practice.
+
+Where the data come from: version control and CI give first commit, pull request opened, merged, gate results and review rounds. The deploy tool gives which artifact went where, and when. The incident tool gives failures, restore times, and the change each traces to. Agent logs give tokens and money per run.
+
+Definitions to fix before you start: is lead time measured from first commit or from pull request opened, and to merge or to production? And what counts as a failure: a revert, a hotfix, an incident?
+
+Survey versus system data. Accelerate measured with surveys and coarse buckets, for lead time "less than one hour", "less than one day", and so on, pages 49 to 50, across many organisations. A team measures its own system from logs: exact, but one team, and few events.
+
+Do not optimise lines generated, the share "written by AI", acceptance rate, or pull requests opened.
+
+Six point two, comparing agent and human changes: threats and design.
+
+The threats. Selection: people give agents the easy issues, which is worked example four, Simpson's paradox. Small n: two weeks give a handful of failures, and intervals are wide, which is worked example three. Hidden rework: a fast agent pull request followed by a human fix-up pull request counts twice as a "success". Perception: self-reported speed-up is not measured time, as METR showed. Novelty and learning: the first weeks with a tool are not steady state.
+
+The design. Decide the assignment per issue before work starts, and randomise within strata of type and size. Use the same pipeline and gates for both groups. Fix the metrics and the analysis in advance. Link follow-up fixes to the change that needed them. Report counts, medians and bootstrap intervals; never a single rate.
+
+Six point three, what the evidence says, and does not.
+
+DORA 2025, State of AI-assisted Software Development: "AI's primary role is as an amplifier, magnifying an organization's existing strengths and weaknesses." Returns come from the surrounding system, not the tools. The companion DORA AI Capabilities Model describes seven capabilities that amplify the benefits.
+
+DORA 2024: AI adoption was associated with lower delivery throughput and stability, despite gains in individual productivity, flow and satisfaction.
+
+The METR randomised controlled trial, 2025: experienced developers working on their own mature repositories took 19 per cent longer with early-2025 AI tools, while believing they were 20 per cent faster. That is from Class 11.
+
+Reading these together. Survey associations are not causal, and one randomised trial is one setting; none of them measures your team. The consistent message: small batches, strong tests, fast feedback and good platforms decide whether AI helps. And cost matters too: CS146S Fall 2026 week 10 asks "Does AI Spending Translate to Faster Shipping?" Track spend next to the delivery metrics.
+
+Recap of part six. Fix the definitions and the data sources first; compare agent and human work only with randomisation within strata, the same gates, pre-fixed metrics and intervals; and read DORA 2024, DORA 2025 and METR as saying that the surrounding system decides whether AI helps.
+
+Checklist for part six. You should be able to list the four data sources, the two definitions to fix, the five threats to an agent-versus-human comparison and the five design rules, and summarise what DORA 2024, DORA 2025 and METR found and why none of them measures your team.
+
+Part seven. Pitfalls, as the deck lists them, in three groups, each said as the error and its correction.
+
+Gates that stop meaning anything.
+
+The error is a pipeline the agent can modify in the same pull request it is gated by, proposition 3. The correction: run checks from the base branch, and put CODEOWNERS on the GitHub folder.
+
+The error is flaky tests retried into green: the gate passes changes it should reject, and people learn to ignore red. The correction: quarantine and fix flaky tests, and never auto-retry silently.
+
+The error is agent pull requests that bypass gates "because they are small". The correction: every change takes the same path.
+
+The error is huge agent pull requests that pass CI but cannot be reviewed. The correction: a size limit is a gate too.
+
+The error is rebuilding per stage, so what you tested is not what you shipped, proposition 4. The correction: build once and promote.
+
+The pitfall box: "all checks green" on a pull request that deleted two tests is a pass of a weaker suite. Fail on changed and deleted tests, then let a human decide.
+
+The agent job as an attack surface.
+
+The error is that anyone can trigger the agent with an issue or comment. The correction: restrict the trigger to a label only maintainers can apply.
+
+The error is long-lived or broad tokens, such as write-all, in the agent's job. The correction: scope to contents and pull requests.
+
+The error is production secrets in the CI environment that runs the agent: with untrusted input and network access, that is the lethal trifecta, from Class 10. The correction: the API key only.
+
+The error is untrusted text interpolated into the shell: an expression inside a run step executes attacker content. The correction: pass it through an environment variable or a file.
+
+The error is persistent self-hosted runners: a compromised run plants code for the next one. The correction: ephemeral runners.
+
+The error is direct push to main, so the agent merges its own work. The correction: branch protection with a required human approval.
+
+Measuring and operating.
+
+The error is measuring "AI-generated lines" or pull-request count instead of lead time and change fail rate: output, not outcome.
+
+The error is comparing agent and human pull requests without matching task type and size: Simpson's paradox, worked example four.
+
+The error is reporting a rate without its count. "33 per cent versus 25 per cent" from 6 and 4 deployments says nothing.
+
+The error is turning DORA metrics into team targets. The correction: measure the system, not individuals.
+
+The error is an incident agent with write access to production and no approval step.
+
+The error is no rollback path, with flags and backward-compatible migrations added only after the first incident.
+
+Part eight. In-class exercises.
+
+There are four. Each question is read, then you pause, then the answer.
+
+Exercise one: review this agent workflow. This is Lista L13, question 6. List every problem, at least seven, what can go wrong for each, and the fix.
+
+The workflow, described. It is named agent-fix. It triggers whenever an issue comment is created. Its token has write-all permissions. Its single job runs only if the comment body contains "slash agent". It runs on a self-hosted runner. Its environment holds two secrets: the Anthropic API key and the production database URL. Its steps: check out the repository; run Claude in print mode with the prompt "do what this comment asks", followed by the comment body pasted directly into the shell command, with allowed tools bash, edit, read and web fetch, and with the flag that skips all permission prompts; and finally push the head directly to main.
+
+Pause here and work it out before you go on.
+
+The answer, eight problems.
+
+One, an open trigger: anyone who can comment starts a privileged agent. Fix: a maintainer-only label.
+
+Two, script injection: the comment body is pasted into the shell before it runs. Fix: pass it through an environment variable or a file.
+
+Three, prompt injection: "do what this comment asks" makes the attacker the instruction. Fix: a fixed task, with the issue text as data.
+
+Four, a write-all token. Fix: write on contents and on pull requests only.
+
+Five, the production database URL in the job: private data, plus untrusted input, plus the web fetch tool, is the lethal trifecta. Fix: the API key only.
+
+Six, unbounded tools, permissions skipped, and no turn or time limit. Fix: read, edit, and bash restricted to pytest; a job timeout in minutes; no web tool.
+
+Seven, a persistent self-hosted runner, where state survives between jobs. Fix: an ephemeral hosted runner.
+
+Eight, push to main, which bypasses the pull request, the gates and review. Fix: a branch and a pull request, with branch protection and CODEOWNERS on the GitHub folder.
+
+The corrected version is the workflow sketch from part three, with a label trigger. Branch protection, not the prompt, enforces.
+
+Exercise two: what may a triage agent do? This is Lista L13, question 8. Classify each action as A, the agent alone; B, a pre-approved reversible runbook step, with notification; or C, a human decides and executes. Give one line of justification each. The eight actions:
+
+One, query logs, metrics and traces for the affected service.
+
+Two, correlate the error spike with the last deployments and post a summary to the incident channel.
+
+Three, roll back the last deployment through the deployment pipeline.
+
+Four, turn off the feature flag that released a new prompt version.
+
+Five, scale the service from 6 to 9 replicas, where the autoscaling limit is 12.
+
+Six, run an UPDATE statement on the production database to repair corrupted orders.
+
+Seven, rotate the database credentials it suspects were leaked.
+
+Eight, delete old log files to free disk space on a node.
+
+Pause here and work it out before you go on.
+
+The answer. Class A, read-only: actions one and two. Reading and summarising change nothing; posting to the incident channel is communication, not remediation. This is where agents help most.
+
+Class B, reversible and pre-approved: action three, because a rollback redeploys a known artifact and is undone by redeploying; action four, because a flag flip is the designed off switch for a release; and action five, because scaling within the configured limit is bounded and reversible. Each runs through existing tooling, logged and announced.
+
+Class C, human: action six, because a data repair is irreversible and needs judgment about which records are wrong; action seven, because credential rotation can take down every client of the database and is a security decision; and action eight, because deleting logs destroys evidence. The agent may propose it.
+
+The key idea: read-only alone; reversible, pre-approved steps through the pipeline; anything irreversible or security-relevant goes to a human.
+
+Exercise three: "70 per cent of our code is written by AI". This is Lista L13, question 9. A director sets the objective "raise the share of code written by AI from 30 per cent to 70 per cent this quarter". Part a: give three reasons, one from Accelerate's criteria for a good measure, why this is a poor objective. Part b: what would you track instead?
+
+Pause here and work it out before you go on.
+
+The answer. First, output, not outcome: Accelerate, chapter 2, page 47, asks for measures that "focus on outcomes not output" and on a global outcome. Lines are output, and page 45 prefers "a 10-line solution to a 1,000-line solution".
+
+Second, Goodhart: the objective is trivially gamed, by accepting every suggestion, generating verbose code, or letting the agent rewrite files, while review load, rework and failure rate grow.
+
+Third, it is silent on delivery: METR found developers slower while believing they were faster, and DORA 2024 associated AI adoption with lower throughput and stability. A share of generated code cannot tell these cases apart.
+
+Instead, track lead time, deployment frequency, change fail rate, time to restore and rework, split by origin, change type and size, plus review time and rounds, revert rate, and money per merged pull request. Measure the system, not individuals.
+
+Exercise four: burn rate and canary size. A service has an availability SLO of 99.9 per cent over 30 days. A new agent-written version raises the error rate to 1 per cent. Part a: what is the budget in minutes? Part b: what is the burn rate at full traffic, and how many hours until the budget is gone? Part c: the same at a 10 per cent canary? Ignore the baseline error rate.
+
+Pause here and work it out before you go on.
+
+The answer. Part a: B equals 0.001 times 43,200, which is 43.2 minutes, as in worked example five. Part b: the burn rate b is 0.01 over 0.001, which is 10; the 720-hour window's budget lasts 720 over 10, which is 72 hours. Part c: b is 0.1 times 10, which is 1. The canary spends the budget exactly at the rate the SLO allows, over 30 days; detection and rollback within hours make it negligible.
+
+The interpretation: canary size and time to detect are the two knobs you control after the gates have done their work. These values are asserted in the deck's calculation script.
+
+Part nine. Wrap-up: lab, readings, self-check, summary and next class.
+
+Nine point one, the lab brief. Lab 13 is "Issue-to-PR pipeline and DORA metrics for agent PRs", in the delivery-impact lab folder, in Python and GitHub Actions YAML. Four steps. One, an agent pull-request workflow: when an issue is labelled "agent", run the agent headless, push a branch, and open a pull request linking the issue. Two, a gates workflow: tests, lint, Semgrep and the Lab 11 eval subset on every pull request, required on main, so the agent cannot merge. Three, for 2 weeks, label about half of your small issues "agent", deciding per issue before you start it. Four, record per pull request: author, issue opened, first commit, pull request opened, merged, review rounds, gates failed, and failure after merge.
+
+The measurable target: pull requests merged, median lead time from first commit to merge, change failure rate, pull requests that failed a gate at least once, and median review rounds, for the agent versus you, with raw counts next to every rate.
+
+The deliverables: both workflow files, the pull-request CSV, the metrics script, the RESULTS file, a transcript folder, and a REFLECTION file of 300 words written without AI.
+
+Nine point two, readings: they are given as addresses in the reading-route part near the end.
+
+Nine point three, the self-check questions: the deck has nine, and you will hear them as the self-test.
+
+Nine point four, the summary, in six points. One: cheap code moves the bottleneck to integration, verification, release and operation. Two: every change takes the same pipeline, a fast commit stage, acceptance tests and evals, risk-based review, and a flagged release; order the machine gates by cost over rejection rate, and humans see what is left. Three: small batches fail less per deployment and are cheaper to diagnose and undo; build once and promote the same artifact; never let a change edit its own gate. Four: headless agents work when the trigger, task, tools, token, runner and limits are all scoped; the agent opens a pull request, and a human merges. Five: error budgets set how much risk a release may take; canaries and fast rollback shrink the cost of being wrong; incident agents read, and humans act. Six: measure outcomes, the DORA metrics, by origin and stratum, with counts and intervals. AI amplifies the system it lands in.
+
+Nine point five, next class. Class 13, delivery and impact, points to Class 14, architecture, the AI-native team and capstone. Today the pipeline decided whether a change may ship. Next: the decisions agents cannot make for you, architecture trade-offs recorded as ADRs, Architecture Decision Records, and team practice. The books: Richards and Ford, Fundamentals of Software Architecture; Ford and colleagues, Software Architecture: The Hard Parts; and Accelerate chapters 7 to 11. And the capstone: a project built end to end with agents, with a spec, ADRs, tests, evals, CI gates and a security review.
+
+The closing key idea: before next class, take your Lab 13 numbers and write down one architectural change that would make agent pull requests smaller or safer to deploy.

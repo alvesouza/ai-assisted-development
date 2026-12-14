@@ -1,0 +1,179 @@
+Class 01, part 3 of 6: tokens, the transformer forward pass, self-attention and the causal mask.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part three. Tokens and the forward pass.
+
+Where we are. Part two defined the model as a machine that turns a token sequence into a distribution over the next token. This part opens the machine: first how text becomes tokens, by byte-pair encoding, then how tokens flow through the transformer, and then self-attention, its scaling proposition, the causal mask, multi-head attention and the output layer. It ends with worked example 2 of the deck, causal attention on three tokens.
+
+Three point one. Byte-pair encoding: the training algorithm.
+
+The input is a corpus given as a multiset of words, each split into symbols, bytes or characters, plus an end-of-word marker; and a target number of merges, m. The algorithm has four steps.
+
+Step one: count every adjacent symbol pair, weighted by word frequency. Step two: pick the most frequent pair, a followed by b, with ties broken by a fixed rule, such as first seen. Step three: add the new symbol "a b" joined together to the vocabulary, and replace every occurrence of a followed by b. Step four: repeat m times. The ordered list of merges is the tokenizer.
+
+To encode new text, split it into symbols and apply the learned merges in order.
+
+The key idea: frequent strings become single tokens because they won the counting. Rare strings, your private identifiers, stay split into many pieces. The method is from Sennrich, Haddow and Birch, 2016, "Neural Machine Translation of Rare Words with Subword Units"; byte-level variants start from the 256 possible bytes, so no input is ever unknown.
+
+Three point two. The BPE trace on the classic toy corpus.
+
+The deck runs the algorithm on Sennrich's example: "low" five times, "lower" twice, "newest" six times, "widest" three times. Five merges, computed by the deck's scratch script.
+
+Merge one: e and s, count 9. "newest" becomes n, e, w, "es", t, end marker; "widest" becomes w, i, d, "es", t, end marker.
+
+Merge two: "es" and t, count 9, giving "est".
+
+Merge three: "est" and the end marker, count 9, giving "est" with the end marker attached: a word-final "est".
+
+Merge four: l and o, count 7.
+
+Merge five: "lo" and w, count 7, giving "low".
+
+Two notes. Merge one was a three-way tie at 9, between e and s, s and t, and t with the end marker; the tie-break rule decides, so two "BPE" tokenizers can differ on the same corpus. And after five merges "low" is two symbols, "low" and the end marker, while "lower" is still four: "low", e, r and the end marker. Frequency, not meaning, decides the split.
+
+A deeper look: a second trace, from Jurafsky and Martin.
+
+Speech and Language Processing, the 2025 build, section 2.5.2, "Byte-Pair Encoding: A Bottom-up Tokenization Algorithm", printed pages 20 to 22, runs the same algorithm on a different corpus of 18 word tokens: "low" five times, "lowest" twice, "newer" six times, "wider" three times, and "new" twice. The starting vocabulary is the end-of-word marker plus ten letters: d, e, i, l, n, o, r, s, t and w.
+
+I re-ran the merges for this narration, and they reproduce the book's order exactly. Merge one: e and r, count 9, from "newer" six times plus "wider" three times. The book's footnote notes a tie: r with the end marker also has count 9. Merge two: "er" with the end marker, count 9, a token for word-final "er". Merge three: n and e, count 8, from "newer" six plus "new" two; e and w also had 8, another tie. Merge four: "ne" and w, count 8, giving "new". Merge five: l and o, count 7, from "low" five plus "lowest" two. Merge six: "lo" and w, count 7, giving "low". Merge seven: "new" with word-final "er", count 6, so "newer" is now a single token. Merge eight: "low" with the end marker, count 5, so "low" as a whole word is a single token.
+
+Now the segmenter. The book stresses that it applies the merges greedily, in the order they were learned, so test-set frequencies play no role. Take the word "lower", which never occurs in the training corpus. Start with l, o, w, e, r, end marker. Merge one joins e and r. Merge two attaches the end marker to "er". Merges five and six build "low". Result: two tokens, "low" and word-final "er". An unseen word became two known pieces; that is the point of subwords. Now take an invented identifier, "lowerz": the end marker now follows z, so word-final "er" never forms, and the result is four pieces, "low", "er", "z" and the end marker. One unusual character changed the segmentation and doubled the token count. That is your private identifier in miniature.
+
+Discussion. Why count pairs weighted by frequency? Because the goal is compression of the training text: each merge removes as many symbols from the corpus as possible. What if you skipped the end-of-word marker? Then "er" inside a word and "er" at the end would be the same token, and the model would lose a cheap signal about word boundaries. A common confusion is that tokens are morphemes or meaningful units; sometimes they are, as with "er" and "est", but only because those strings are frequent. Where it is used later: Lab 01's token audit, and Class 05, where every curation decision is priced in tokens.
+
+Three point three. Tokens: consequences you can act on.
+
+Six consequences. Frequent strings, like the keyword "return" or the string "space self", become single tokens; rare identifiers split into several pieces. Whitespace, indentation and punctuation are tokens too, so code is token-dense. Languages under-represented in the training data need more tokens per word. Numbers split irregularly, which hurts digit-level arithmetic. Character-level tasks, such as counting letters or reversing a string, are hard, because characters are not observed directly. And tokenizers are model-specific: a new model generation can change counts for the same text, so re-measure, and never estimate one vendor's tokens with another vendor's tokenizer.
+
+The pitfall: context limits, prices, rate limits and latency are all in tokens. "It is only 2000 lines" says nothing until you count.
+
+A deeper look, with numbers from Berryman and Ziegler, chapter 2. On printed page 24 they note that "ghost" is a single token in a widely used GPT tokenizer, while the typo "gohst" becomes three tokens, "g", "oh", "st". On printed page 28 they give a rough rate of about four characters per token for English prose with that tokenizer, and on printed page 29 a little over two characters per token for random strings of digits, and fewer than two for random alphanumeric strings such as keys. They also advise that when a task needs the model to break tokens apart and reassemble them, you should handle that part in pre- or post-processing.
+
+Now an illustration, not from the book, built on those rates. A file of 2000 lines at 40 characters per line has 80,000 characters. At four characters per token it would be about 20,000 tokens; at two characters per token, as dense code or data can be, about 40,000. At a hypothetical input price of 3 US dollars per million tokens, 20,000 tokens cost 0.06 dollars per send, and an agent that re-sends that file on each of 30 turns pays 1.80 dollars for it. The ratio could be off by a factor of two in either direction for code, which is why the deck insists that you measure with the target model's own count endpoint.
+
+Three point four. Embeddings and the residual stream.
+
+Each token id indexes a row of an embedding matrix E, of size vocabulary-size by d, giving a vector of width d. Position information is added, or rotated in, so that "a minus b" and "b minus a" differ.
+
+The sequence of vectors, H zero, an n by d matrix, flows through L blocks; each block adds an update to it, which is the residual connection. Dictated: H prime equals H plus attention of the normalized H. Then H at layer l plus one equals H prime plus the MLP of the normalized H prime.
+
+The final vector at the last position is projected to logits: z equals W out times row n of H at layer L, one score per vocabulary entry.
+
+The key idea: attention moves information between positions; the MLP transforms information within a position. Everything the model "knows" about your repository at inference time must arrive through attention over the context.
+
+Three point five. Position information.
+
+Attention by itself is permutation-equivariant: shuffle the input rows and the output rows shuffle the same way. Order must be injected.
+
+The original transformer, Vaswani and colleagues, 2017, adds fixed sinusoids to the embeddings. Dictated: the position encoding at position pos, even coordinate two i, is the sine of pos divided by ten thousand to the power of two i over d; at the odd coordinate two i plus one, it is the cosine of the same angle.
+
+Many current open models instead rotate queries and keys by a position-dependent angle, the rotary embeddings, so that the score between position i and position j depends on the offset i minus j.
+
+The practical consequence: a model trained on contexts up to some length is not guaranteed to work beyond it; the advertised window is what the vendor has validated.
+
+A deeper look at position. Why does attention need it? Here is a minimal counterexample, an illustration, not from the book. Without positions, the token "a", the token "minus" and the token "b" produce the same three embedding rows whether the text is "a minus b" or "b minus a"; only the order of the rows differs. Attention's output for the "minus" row is a weighted average whose weights depend only on dot products between rows, so it is the same in both cases. The model could not tell subtraction in one order from the other. Adding a position vector makes the "a" in position one differ from the "a" in position three, and the symmetry breaks. Where it is used later: Class 05's discussion of why where you place text matters.
+
+Three point six. One transformer block.
+
+The deck draws the block left to right. H at layer l goes into a normalization, then multi-head attention, then an addition that brings back the original H along a skip path. The result goes into a second normalization, then the MLP, which widens from d to d f f and narrows back to d, then a second addition with its own skip path. Out comes H at layer l plus one. Attention mixes positions; the MLP works per position.
+
+Two notes. This is the pre-norm layout; the original paper normalized after the addition. And shapes are preserved, n by d in and n by d out, so blocks stack L times.
+
+Three point seven. Self-attention, step 1: queries, keys and values.
+
+For one head, three learned matrices, W Q and W K of size d by d k, and W V of size d by d v, map the normalized rows of H: Q equals H times W Q, K equals H times W K, V equals H times W V.
+
+Row i of Q is the query of position i, "what am I looking for". Row j of K is the key of position j, "what do I contain". Row j of V is the value it passes on if selected.
+
+The score of position i for position j is s i j equals q i transposed times k j, divided by the square root of d k. The output of position i is a weighted average of value rows, with weights from a softmax over j.
+
+Jurafsky and Martin build the same idea in two steps, in chapter 9, section 9.1.1, printed pages 187 and 188 of the 2025 build. First a simplified version: the output at position i is a weighted sum of the earlier input vectors, with weights from a softmax of plain dot products between x i and each x j, so the current token weights earlier tokens by how similar they are to it. Then they give each input three distinct roles, query, key and value, with three weight matrices. Their reason for the scaling is the one you will hear proved next: dot products can be arbitrarily large, and exponentiating large values causes numerical issues and a loss of gradients during training.
+
+Three point eight. Self-attention, step 2: the formula.
+
+Scaled dot-product attention, dictated: attention of Q, K and V equals the softmax of, Q times K transposed over the square root of d k, plus M, all multiplied by V.
+
+M is the causal mask: position i sees only positions j up to i. M i j is minus infinity for j greater than i, and zero otherwise. The softmax is row-wise: each row of weights is non-negative and sums to one. The cost: the score matrix is n by n, so time and memory per layer grow like n squared times d k.
+
+The deck draws a six by six grid, queries down the side, keys across the top; only the lower triangle, diagonal included, is coloured. That is the causal attention pattern.
+
+Three point nine. Proposition: why divide by the square root of d k.
+
+The statement. Let q and k be vectors of width d k whose components are independent, with mean zero and variance one. Then the expectation of q transposed k is zero and its variance is d k; hence the variance of q transposed k over the square root of d k is one, for every d k.
+
+The proof, in four steps. Step one: q transposed k is the sum over m from one to d k of q m times k m. Step two: each term has expectation zero, because the expectation of a product of independent quantities is the product of expectations, zero times zero. Step three: each term has variance one, because its variance is the expectation of q m squared times the expectation of k m squared, minus the square of its mean, which is one times one minus zero. Step four: the terms are independent, so variances add, giving d k; dividing by the square root of d k divides the variance by d k, giving one.
+
+Why it matters: with large scores the softmax saturates, with one weight near one and the rest near zero, and its gradients vanish. Scaling keeps scores at unit scale. The deck's simulation, with one hundred thousand draws, found variances of 4.03, 64.09 and 252.96 for d k equal to 4, 64 and 256, and after scaling 1.007, 1.001 and 0.988.
+
+A deeper look at the scaling proposition.
+
+First, a saturation example, an illustration, not from the book. Two keys, with raw scores 0 and 8. The softmax gives weights 0.0003 and 0.9997: essentially a hard lookup. The gradient of a softmax weight p with respect to its own score is p times one minus p; here it is 0.000335, almost nothing, so training barely moves. Divide the scores by 8, the square root of 64, and they become 0 and 1: weights 0.2689 and 0.7311, and the gradient factor is 0.1966, nearly six hundred times larger. Scaling keeps the softmax in the region where it can still learn.
+
+Second, the assumptions. Why independence? Because it lets variances add; with correlated components the sum's variance can be larger. Why mean zero and variance one? Because they fix the scale; with variance sigma squared per component, the variance of the dot product would be d k times sigma to the fourth. A counterexample when independence fails, computed for this narration: take k equal to q, perfectly correlated, with d k equal to 4. Then q transposed k is the squared length of q, its mean is 4, not zero, and its variance came out near 8, twice what the proposition predicts. Real queries and keys are not independent; the proposition is a design argument about initialization, not a theorem about trained models.
+
+The intuition: the more coordinates you add up, the larger the typical size of a sum of random terms, growing like the square root of the count. Dividing by that square root cancels the growth. A "what if" variation: what if you divided by d k instead of its square root? Then the variance would be one over d k, scores would shrink towards zero as heads get wider, and the softmax would drift towards uniform, the opposite failure. Where it is used later: nowhere directly in practice, but it is the cleanest example in the course of an assumption that "buys" a property, which is the habit Class 02 asks of every specification.
+
+Three point ten. The causal mask: what it guarantees.
+
+The proposition, "no look-ahead": with M i j equal to minus infinity for j greater than i, the output of every layer at position i is a function of x one through x i only.
+
+The proof, by induction on layers. Layer zero: row i of H zero depends on x i and its position i. The inductive step: suppose rows up to i of H at layer l depend only on x up to i. In attention, the weight on any j greater than i is e to the minus infinity, which is zero, so output row i mixes value rows j up to i only. The MLP and the residual act row by row. Hence row i of H at layer l plus one depends only on x up to i.
+
+Two uses. In training, the target at position i is x i plus one; without the mask, the model could copy it from the input. In generation, earlier rows never change when a token is appended, which is what makes the KV cache correct, in part four.
+
+A deeper look at the mask. What breaks without it is shown with numbers in worked example 2 below: token 1 would read tokens 2 and 3. A common confusion: "the mask stops the model from seeing the end of my prompt". It does not. The mask only hides tokens that come later than the position being computed. Every generated token comes after the entire prompt, so it can attend to all of it, as list L01, exercise 5, points out when it contrasts encoder-decoder networks with decoder-only transformers. A "what if" variation: a bidirectional model without the mask, such as the masked language models of Jurafsky and Martin's chapter 11, can use both sides of a word, which is good for classification but cannot generate left to right, the first row of the assumptions table.
+
+Three point eleven. Multi-head attention.
+
+Run h heads in parallel, each with its own W Q, W K and W V of width d k equal to d over h. Head r is attention of H times its W Q, H times its W K, H times its W V. The multi-head output concatenates the h heads and multiplies by an output matrix W O.
+
+Different heads can learn different relations: the previous token, the matching bracket, a variable's definition to its use.
+
+The parameter count of one attention sublayer, with biases, is four d squared plus four d. For d equal to 768 that is 2,362,368. The MLP sublayer, d to d f f to d, with d f f equal to 3072, has 4,722,432 parameters, list L01, exercise 3: the MLP holds about two thirds of the block's weights.
+
+A deeper look at parameter counts. Where does four d squared come from? Q, K, V and the output matrix are each d by d in total across heads, so four d squared weights, plus a bias of length d for each, four d. The MLP: d times d f f weights in, d f f biases, d f f times d weights out, d biases. With d f f equal to four d, that is about eight d squared. Together, about twelve d squared per layer. Jurafsky and Martin use exactly that rule, section 10.5.1, printed page 216 of the 2025 build: the non-embedding parameter count is roughly twelve times the number of layers times d squared, and they check it on GPT-3, with 96 layers and d equal to 12,288, which gives about 175 billion. I recomputed it: twelve times 96 times 12,288 squared is 173.9 billion, which rounds to the book's figure. The point for an engineer is that parameter counts are dominated by width squared times depth, and that the MLPs, not the attention, hold most of the weights.
+
+Three point twelve. From the last hidden state to a distribution.
+
+The output layer is a classifier with one class per token. Dictated: z equals W out times the last row of H at layer L; the probability of token v given x up to n equals e to the z v, over the sum over all vocabulary entries u of e to the z u.
+
+This is the MNIST output layer, ten classes with a softmax, scaled up to the vocabulary size: list L01, exercise 4, which reproduces Géron chapter 10, exercise 6. In that exercise, spam or ham needs one output neuron with the logistic activation, MNIST needs ten neurons with a softmax, and a housing price needs one neuron with no activation. A language model is the MNIST case with tens of thousands of classes.
+
+During training, all n positions produce a prediction at once, which is called teacher forcing; Jurafsky and Martin define it in section 10.3.1, printed page 210: the model is always given the correct history, never its own earlier guesses. During generation, only the last position's distribution is used. Everything downstream, sampling, stopping, tool-call formats, operates on that vector.
+
+Three point thirteen. Worked example 2 of the deck, list L01, exercise 8: causal attention on three tokens.
+
+The problem. One head, d k equal to 2, three tokens. Q and K are the same three rows: one zero; zero one; one one. V has rows: one zero; zero two; one one. Compute the masked attention, the weights of tokens 2 and 3 and the three output rows; say what changes for token 1 without the mask; and say what is recomputed when token 4 arrives with a KV cache. The method: scores, then mask, then row-wise softmax, then a weighted sum of value rows.
+
+Step one, the scores. Q times K transposed has rows: one, zero, one; zero, one, one; one, one, two. Divide by the square root of 2: rows 0.7071, zero, 0.7071; zero, 0.7071, 0.7071; 0.7071, 0.7071, 1.4142.
+
+Step two, the mask. Set the entries above the diagonal to minus infinity: row one keeps only its first entry, row two keeps its first two.
+
+Step three, the softmax per row. Row one: weight one on token 1. Row two: the softmax of zero and 0.7071 gives 0.3302 and 0.6698. Row three: the softmax of 0.7071, 0.7071 and 1.4142 gives 0.2483, 0.2483 and 0.5035.
+
+Step four, the outputs. Output one equals value row one, one and zero. Output two is 0.3302 times one zero, plus 0.6698 times zero two, which is 0.3302 and 1.3395. Output three is 0.7517 and 1.0000.
+
+The answers. Without the mask, token 1 would weight the three tokens 0.4011, 0.1978 and 0.4011 and output 0.8022 and 0.7967: it would read tokens 2 and 3, the future; in training, that is copying the answer. With a KV cache, the keys and values of tokens 1 to 3 are unchanged, by no look-ahead; only token 4's query, key and value, and one score row of its query against four keys, are computed: linear work per new token.
+
+The interpretation. Token 3's query, one one, matches its own key best, with a score of 1.4142, but still gives half its weight to the other two. Attention blends; it does not look up. The key idea: every fact from your context reaches the output through weights like these. A fact that receives little weight is, for practical purposes, absent.
+
+A deeper look at worked example 2. Why does token 3 give equal weight, 0.2483, to tokens 1 and 2? Because its query, one one, has the same dot product, one, with key one zero and with key zero one. Symmetric inputs, symmetric weights. A "what if" variation, an illustration: if token 3's query were two two instead of one one, all its scores would double, the softmax would sharpen, and more weight would go to its own key; that is the same effect as lowering the temperature, which you will meet in part four. Where it is used later: Code routine three in part six checks exactly these numbers with two assertions.
+
+Think-aloud checks for part three.
+
+Check one. Using the Jurafsky and Martin merges, how would the unseen word "newest" be segmented? Pause here and think it through before you go on.
+
+Answer. Start with n, e, w, e, s, t, end marker. Merge one, e and r, does not apply. Merge three joins n and e; merge four joins "ne" and w into "new". Nothing else applies, because no merge involves e, s or t. Result: "new", e, s, t, end marker, five tokens. The training corpus had "newer" and "lowest" but not "newest", and the merges for "est" were never learned in that corpus.
+
+Check two. A head has d k equal to 128. Without scaling, what is the typical size of a score, if queries and keys behaved like the proposition's assumptions? Pause here and think it through before you go on.
+
+Answer. The variance would be 128, so the standard deviation would be the square root of 128, about 11.3. Scores that differ by tens push the softmax into saturation. After dividing by the square root of 128, the standard deviation is one.
+
+Check three. In worked example 2, could token 2's output ever depend on V's third row? Pause here and think it through before you go on.
+
+Answer. No. Under the causal mask, row two's weight on token 3 is e to the minus infinity, exactly zero, so the third value row contributes nothing. That is the no look-ahead proposition at layer one, and it is why token 2's output is unchanged when token 3 or token 4 arrives.
+
+Recap of part three. Byte-pair encoding learns merges by frequency, so frequent strings become single tokens and rare identifiers split. Embeddings plus positions enter a stack of blocks that add attention and MLP updates to a residual stream. Attention is a softmax of scaled query-key scores, masked so that each position sees only the past; the scaling keeps the softmax trainable; the mask makes training honest and caching correct. The output layer is a softmax classifier over the vocabulary.
+
+Checklist for part three. You should be able to run BPE merges by hand on a small corpus, dictate the attention formula, prove the scaling proposition in four steps, prove no look-ahead by induction, count the parameters of an attention and an MLP sublayer, and compute one masked attention head on three tokens.

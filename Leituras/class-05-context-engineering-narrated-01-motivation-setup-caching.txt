@@ -1,0 +1,217 @@
+Class 05, Context Engineering and Agent-Ready Repositories, part 1 of 5: motivation, formal setup, standing cost and caching. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 05 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 05 slide deck, every frame of it, and from the unit rules file for unit five, "Context engineering and agent-ready repositories". It is not a summary. Every definition, all seven propositions with their proofs, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has twenty parts. Parts one to thirteen follow the deck in order: motivation; the formal setup; standing cost and prompt caching; progressive disclosure; retrieval under a token budget; compaction, clearing and subagents; memory files, hooks and repositories; the five worked examples; the code; the empirical side; the deck's pitfalls; the in-class exercises; and the wrap-up. Parts fourteen to twenty are the support parts: pitfalls said as error and correction, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface; here it nearly always means the Claude API, the Messages endpoint you call from code. MCP is the Model Context Protocol, the standard for plugging tool servers into an agent, the subject of class 04. TTL is time to live, the lifetime of a cache entry. USD is United States dollars, and MTok is a million tokens, so "3 USD per MTok" means three dollars per million tokens. ACE-FCA is HumanLayer's "Advanced Context Engineering for Coding Agents", built on frequent intentional compaction. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. CI is continuous integration. TTFT is time to first token. JSON is JavaScript Object Notation, the data format hooks receive. ADR is an Architecture Decision Record. List L05 is the course's exercise list for this class; "Question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Memory files are spoken as "CLAUDE dot md" and "AGENTS dot md", and a skill's main file as "SKILL dot md". Folders are named in words: "the dot agent notes folder", "the rules folder", "the dot claude folder". A rule in a rules file is cited as "the context rules file, rule 14".
+
+A few letters appear in the propositions. T is the number of calls in a session. P is the number of tokens in the standing, cacheable prefix. n sub t is the number of tokens in the context of call t. w is the cache-write price divided by the input price, and rho, the Greek letter, is the cache-read price divided by the input price. j is the position of a volatile byte in the prefix. In the retrieval part, c sub i is the token cost of chunk i, r hat sub i its estimated relevance, and B the token budget. In the compaction part, n zero is the standing size, Delta is the number of tokens appended per call, k is the call after which you compact, and sigma is the size of the summary. In the subagent part, m is the number of calls a sub-task takes, n sub p and n sub c are the parent's and the child's context sizes, R is the size of the sub-task's results, r the size of the report, and T prime the number of later parent calls. Numbers such as 0.30 are said as written, and "per cent" replaces the symbol.
+
+All math is spoken in words, the way you would dictate it to someone writing on a board, followed by what it means. Code in Python and C sharp, shell commands, JSON configuration, YAML front matter and memory-file listings are never read aloud. You will hear what each one is for, its inputs, its steps in order, its output, and the one trap that breaks it. Tables become spoken lists. Where the deck draws a figure, you will hear what it shows and its takeaway.
+
+Scope notes. All worked numbers use stated, hypothetical sizes and the list's hypothetical prices, and the deck says so; every figure is reproduced by a scratch script the deck calls c05 calc. The growth and compaction figures are illustrative shapes, not measured data. Token arithmetic is exact under the stated assumptions; quality effects such as rot and distraction are measured, not derived. Three code frames were not run for the deck because they need an API key, and you will hear which. The deck's token counts for this repository are a character-based estimate, not exact counts. Exercises from L05 marked "original exercise" are the course's own, built on the rule file or on Breunig's essay; they are not from a book. All books for this unit are on disk; none is missing.
+
+Part one. Motivation: the same agent, a worse session.
+
+This part covers the opening frames: the agenda, where the class sits, the learning goals, and four motivating frames.
+
+The agenda has twelve items. One, motivation: why long sessions get worse and dearer. Two, the formal setup: segments, lifetimes, the cost model, retrieval, operations. Three, standing cost and prompt caching, propositions 1 to 3. Four, progressive disclosure, proposition 4. Five, retrieval under a token budget, proposition 5. Six, compaction, clearing and subagents, propositions 6 and 7. Seven, memory files, skills, hooks and agent-ready repositories. Eight, five worked examples, from list L05 and from FSA. Nine, code in Python and C sharp. Ten, the empirical side: measuring context strategies. Eleven, pitfalls and in-class exercises. Twelve, Lab 05, readings, self-check and summary.
+
+Where this sits. The previous class, class 04, covered tools and MCP, and the standing cost of a toolset, which it wrote as N times D: N tools, each with a D-token definition, sent on every call. This class is about managing what the model sees across a whole session and a whole repository: caching, retrieval, compaction, subagents, memory files, skills, hooks and repository structure. The next class, class 06, is agentic workflows: autonomy, planning and multi-agent work.
+
+The model course is Stanford CS146S. Fall 2025, week 3, "From first prompt to optimal IDE setup". Fall 2026, week 2, advanced context engineering; week 3, agent skills; week 4, CLAUDE dot md versus AGENTS dot md, hooks and subagents; week 5, agent-ready codebases.
+
+The key idea of that frame: this repository is itself a worked example. It has a short, always-loaded CLAUDE dot md, rule packs in the rules folder that are loaded on demand, and skills and hooks in the dot claude folder. Read them as course material.
+
+The learning goals. By the end of this class you can do six things. One, treat the context window as a budget: name what fills it and what each item costs per turn, with and without prompt caching. Two, diagnose context failures from a transcript: poisoning, distraction, confusion, clash and rot. Three, use compaction, clearing, structured notes, subagents and just-in-time retrieval, and compute when each one pays. Four, pack retrieved material under a token budget, and state the limits of the method. Five, write a short, true, checkable CLAUDE dot md or AGENTS dot md, and use skills for progressive disclosure, hooks as deterministic gates, and rules for judgment, each for what it is good at. Six, score a repository's agent readiness and raise it.
+
+The first motivating frame: the same agent, a worse session. The deck sets five symptoms beside five context causes.
+
+First symptom: turn 5 is sharp, but turn 120 repeats an approach that already failed. The cause is distraction: the accumulated history outweighs what the model learned in training.
+
+Second symptom: a fact the agent guessed at turn 12 is cited "as established" at turn 30. The cause is poisoning: an error entered the window and stays there.
+
+Third symptom: the bill grows faster than the number of turns. The cause is the re-sent prefix: cost is standing size times turns, as class 03 showed.
+
+Fourth symptom: a test log pasted "for context" is re-sent on every later call. The cause is per-step tokens that should have been per-call.
+
+Fifth symptom: the memory file says one test command, and the README says another. The cause is clash: two sources of truth in one window.
+
+The key idea: none of these is fixed by a better model. Each is fixed by changing which tokens are in the window, in what order, and for how long.
+
+The second motivating frame: a concrete incident, from list L05, Question 11. A session is at 70 per cent of the window. The agent has done four things. One, it has read 40 files to understand a payment flow. Two, it has written a plan. Three, it has implemented steps 1 to 3 of 6, with tests green. Four, it is in the middle of debugging step 4, with a hypothesis that a currency conversion runs twice.
+
+The questions for today, solved in worked example 4. (a) Is now a good moment to compact? If not, when? (b) What must be written to files before compacting, and where? (c) How would ACE-FCA have organized this work to avoid reaching 70 per cent? (d) Which part should have gone to a subagent? Hold these four questions; the class builds the tools to answer them.
+
+The third motivating frame: from prompt engineering to context engineering. Prompt engineering is writing one good instruction. Context engineering is deciding, at every step of a long-running agent, which tokens are in the window: instructions, tools, memory, retrieved files, tool results, history.
+
+Anthropic frames context as a finite attention budget with diminishing returns. The goal is the smallest set of high-signal tokens that makes the desired outcome likely.
+
+Coding agents make this acute: one test log or one large file can be bigger than the whole instruction set.
+
+The key idea: every token you add competes for attention with every token already there. That is class 01's context rot. Adding is easy; curating is the skill.
+
+The fourth motivating frame: how a session's context grows. The deck draws a bar chart, with turns along the horizontal axis and tokens in the window up the vertical axis, and a dashed horizontal line near the top marked "practical quality limit". Each bar has a fixed bottom block, the system prompt, tools and memory, and a growing upper block, history plus tool results. Over the first nine turns the bars climb toward the limit. Then an arrow marked "compact" drops the next bar back down: the fixed block, plus a small summary block, plus fresh history. The bars climb again for five turns. Then an arrow marked "clear" drops them to just the fixed block plus a little history, and they start climbing once more.
+
+The caption says this is an illustrative shape, not measured data. In the lab you plot your own session, with snapshots from the slash context command.
+
+Recap of part one. Long sessions get worse and dearer for reasons that live in the window, not in the model: distraction, poisoning, the re-sent prefix, per-step tokens that linger, and clash. Context engineering is choosing which tokens are present at each step, and the payment-flow incident is the case the class will solve.
+
+Checklist for part one. You should be able to match each of the five symptoms to its context cause, state Anthropic's definition of context engineering in one sentence, and say what the compact and clear arrows do to the shape of a session's growth.
+
+Part two. Formal setup.
+
+This part covers five definitions, a figure of one call's layout, the notation, and the working assumptions with what each one buys.
+
+Definition 1: the context of one call. The context of call t is an ordered list of segments: C sub t equals the list s 1, s 2, up to s sub k t. Its size, n sub t, is the sum over i from 1 to k sub t of the token count of segment s i, where the token count is measured under the target model's tokenizer.
+
+Segments are the units you control: the system prompt, the tool definitions, a memory file, a skill description, a user message, one tool call, one tool result, a summary.
+
+Order matters. The same collection of segments in another order is a different context, both for caching, because caching matches a prefix, and for attention, because of the position effects from class 01.
+
+The budget constraint, from class 01, definition 4: n sub t plus the output tokens of call t must be at most n max, the size of the window.
+
+The key idea: context engineering means choosing C sub t for every t: which segments, in which order, and for how many calls each one stays.
+
+Definition 2: segment lifetimes. The deck gives a table with three classes of segment; here it is as a list.
+
+Standing segments. Examples: the system prompt, tool definitions, memory files, skill descriptions. Present in every call of the session. Controlled by configuration, by the memory files, and by the mcp config flag.
+
+Per-turn segments. Examples: the user message, files attached to it, a plan pasted in. Present in every call from that turn on. Controlled by you, the user.
+
+Per-step segments. Examples: one tool call and its result inside the agent loop. Present in every later call, unless removed. Controlled by tool design, by clearing, and by compaction.
+
+Three consequences follow. First, a segment that enters at call a and stays until call b is paid its size times b minus a plus 1 times. That product is its token-turns.
+
+Second, standing segments have a equal to 1 and b equal to T, so their cost is the segment size times T: "standing cost times turns", in the words of the rule file. The docstring of the course's token report tool gives the example: 3,000 tokens over 50 turns is 150,000 token-turns.
+
+Third, per-step segments are the ones that grow without bound in an append-only loop.
+
+The next frame draws the context layout of one call as one long horizontal bar, read left to right by position. From the left: tools, then system, then memory files, then skill descriptions. A brace over these four says "standing: every call". Then turn 1, then the steps of turn 1, then turn 2, then its steps, and finally a small block marked "new". A brace over the history says "per-turn and per-step segments". A brace under the whole bar says that all n sub t tokens are re-sent in full on call t, because the model is stateless. A note under the axis gives the render order on the Claude API: tools, then system, then messages.
+
+Two points. Stable segments come first, so a prefix cache can reuse them, and the newest segment is last. And Biswas, chapter 7, names three levels of context: global, session and task. Here they are the standing block, the conversation, and the current step's slice. In-class exercise 3 works this mapping.
+
+Definition 3: the cost model with a prefix cache. There are four prices per token: input, p in; output, p out; cache write, p c w; and cache read, p c r. Write them as multiples of the input price. w equals p c w divided by p in. Rho equals p c r divided by p in. And rho is less than 1, which is less than w: reads are cheaper than plain input, writes are dearer.
+
+The API reports three disjoint input counts per call, in the usage fields of the response. h sub t is the cache read input tokens. c sub t is the cache creation input tokens. u sub t is the plain input tokens. Together, h sub t plus c sub t plus u sub t equals n sub t.
+
+The cost of call t is: h sub t times the cache-read price, plus c sub t times the cache-write price, plus u sub t times the input price, plus the output tokens times the output price.
+
+The prefix rule: h sub t is the length of the longest cached prefix of C sub t, ending at a breakpoint, that is byte-identical to an earlier request within the cache lifetime.
+
+The list L05 hypothetical prices, in USD per million tokens: input 3, cache write 3.75, cache read 0.30. So w equals 1.25 and rho equals 0.1. These match the documented multipliers for the 5-minute TTL: about 1.25 times the input price for a write and about 0.1 times for a read. Reads are cheaper still on some current models, so check the pricing page.
+
+Definition 4: retrieval as selection under a budget. A corpus D is a set of N candidate chunks, d 1 to d N: files, slices, symbols, notes. Each chunk has a cost c sub i, its size in tokens.
+
+There is a query q, the current step, and an unknown relevant set, R star, a subset of D. A retriever returns scores, r hat sub i, that estimate relevance.
+
+A selection S is a subset of D whose costs sum to at most B, where B is the token budget left for retrieved material in this call.
+
+The quality of S is measured two ways. Precision is the number of chunks in both S and R star, divided by the number of chunks in S. Recall is the number of chunks in both S and R star, divided by the number of chunks in R star.
+
+Low recall means the needed fact is absent, so the model guesses. Low precision means distractors compete for attention, which is class 01's context rot, and they cost tokens on every later call.
+
+Definition 5: operations on the context. The deck gives a table of six operations, each with its effect on C sub t and where you meet it.
+
+Append: add a segment at the end. You meet it on every turn and every tool step.
+
+Retrieve: append a selected subset S. You meet it in grep, symbol lookup and file slices.
+
+Clear: delete chosen segments, such as old tool results. You meet it in the slash clear command and in API context editing.
+
+Compact: replace a prefix of the history with a summary, sigma. You meet it in the slash compact command, which takes an optional focus, and in API compaction.
+
+Delegate: run a sub-task in a fresh context and append only its report. You meet it in subagents, class 03, proposition 6.
+
+Persist: write a segment to a file, outside every context. You meet it in the dot agent notes folder, in plan files, and in the API memory tool.
+
+Two notes. Every operation except Append breaks the append-only hypothesis of class 03, proposition 3, on purpose. And Clear and Compact change the prefix, so the next call is a cache write from that point on.
+
+The notation frame lists the symbols, with where each number comes from. T: the number of calls, or turns, in the session. P: tokens in the standing, cacheable prefix, measured with the count tokens endpoint. n zero and Delta: the standing size and the tokens appended per turn, from class 03, proposition 3. p in, p c w, p c r: the input, cache-write and cache-read prices, from the pricing page. w and rho: the ratios of the write and read prices to the input price. h sub t, c sub t, u sub t: the read, written and uncached input tokens of call t, from the usage fields. c sub i, r hat sub i and B: chunk cost, estimated relevance, and the retrieval budget. Sigma: tokens in a compaction summary. And R, r and T prime: sub-task results, report size, and later parent calls, from class 03, proposition 6.
+
+The frame's note: all worked numbers use stated, hypothetical sizes and the list's hypothetical prices, and every figure is reproduced by the scratch script c05 calc.
+
+Working assumptions, and what each one buys. The deck gives six, each with what it buys and what breaks if it is dropped.
+
+One, stateless calls, from class 01. It buys this: the cost of a call is the cost of its whole context. If dropped: server-side state, such as threads, changes the bill, not the window.
+
+Two, exact prefix caching. It buys the closed-form costs of propositions 1 to 3. If dropped: semantic caches behave differently.
+
+Three, requests fall within the cache lifetime. It buys this: every repeat is a read. If dropped: gaps longer than the TTL are writes again.
+
+Four, additive relevance. It buys this: packing is a knapsack, proposition 5. If dropped: duplicates and dependencies between chunks break the model.
+
+Five, constant growth, Delta per turn. It buys the closed forms of propositions 6 and 7. If dropped: use per-turn sizes; the structure is the same.
+
+Six, summaries keep what matters. It buys this: compaction is free of quality loss. If dropped: the hypothesis under test is lost, as in Question 11.
+
+The note under the table: token arithmetic is exact under these assumptions; quality effects, rot and distraction, are measured, not derived. That is the empirical side, part ten.
+
+Recap of part two. A call's context is an ordered list of segments; each segment is paid once per call it stays in, which is its token-turns. Standing segments cost size times T. The cost model splits input into cache reads, cache writes and plain input, priced at rho, w and 1 times the input price. Retrieval is selection under a budget, judged by precision and recall. And there are six operations on the context: append, retrieve, clear, compact, delegate, persist.
+
+Checklist for part two. You should be able to define token-turns and compute them for a segment that enters at call a and leaves after call b; name the three lifetime classes with an example of each; write the cost of one call from the three usage fields; define precision and recall of a selection; name the six operations and say which two force a cache write; and state the six working assumptions with what each buys.
+
+Part three. Standing cost and prompt caching.
+
+This part covers propositions 1, 2 and 3: what a standing prefix costs over a session, when caching it pays, and what one volatile byte early in the prefix does to the bill.
+
+Proposition 1: the session cost of a standing prefix, with and without caching. The setting: a P-token prefix is sent unchanged on each of T calls. Three hypotheses. H1: the prefix is byte-identical on every call. H2: consecutive calls fall within the cache lifetime. H3: P is at least the model's minimum cacheable length, and a breakpoint closes it.
+
+The claim has two formulas. Without caching, K none equals T times P times the input price. With caching, K cache equals P times the cache-write price, plus T minus 1, times P, times the cache-read price. Factoring out P times the input price, K cache equals P times the input price, times the bracket w plus T minus 1 times rho.
+
+The proof has three steps. Step one: without caching, every call bills its P prefix tokens as input, so the sum over t from 1 to T of P times the input price is T times P times the input price. Step two: with caching, call 1 finds no entry, so c 1 equals P, and the cost is P times the cache-write price. Step three: for every call from t equals 2 on, hypotheses H1 to H3 make the whole prefix a hit, so h sub t equals P and the cost is P times the cache-read price. Summing gives K cache. End of proof.
+
+The deck notes what you already know. Class 03, proposition 3, had a standing term T times n zero, and class 04, proposition 3, had N times D for tool definitions. Both are special cases of this same sum. And a cache read also refreshes the entry's lifetime.
+
+Proposition 2: the break-even number of turns, or when caching pays. Under H1 to H3, caching the prefix is cheaper than not caching it if and only if T is greater than T star, where T star equals w minus rho, divided by 1 minus rho.
+
+The saving fraction is s of T equals 1 minus the ratio of w plus T minus 1 times rho, to T. It is increasing in T, and as T tends to infinity, s of T tends to 1 minus rho.
+
+The proof has three steps. Step one: by proposition 1, K cache is less than K none if and only if w plus T minus 1 times rho is less than T. You get that by dividing both costs by P times the input price, which is positive. Step two: rearrange. w minus rho is less than T times 1 minus rho. Since 1 minus rho is positive, divide by it: T is greater than w minus rho over 1 minus rho. Step three: s of T equals 1 minus K cache over K none, which simplifies to 1 minus rho, minus w minus rho over T. It is increasing because w is greater than rho, so the subtracted term shrinks as T grows, and that term vanishes as T tends to infinity, leaving 1 minus rho. End of proof.
+
+Proposition 2 in numbers, with the list L05 hypothetical prices, w equals 1.25 and rho equals 0.1, computed by c05 calc.
+
+For the 5-minute TTL, with w equals 1.25: T star is 1.278, so T must be at least 2. The saving at one call, s of 1, is minus 25 per cent: a single call with caching costs a quarter more. At two calls, s of 2 is 32.5 per cent. At ten calls, s of 10 is 78.5 per cent. At forty calls, s of 40 is 87.125 per cent.
+
+For the 1-hour TTL, where the write costs about 2 times the input price, so w equals 2: T star is 2.111, so T must be at least 3.
+
+Three takeaways. First, the documented rule of thumb follows: with the 5-minute TTL, two requests break even; with the 1-hour TTL, at least three.
+
+Second, s of 40 equals 87.125 per cent is list L05, Question 7(a): 0.144 USD without caching against 0.01854 USD with it.
+
+Third, the ceiling is 1 minus rho, which is 90 per cent. Caching makes the prefix cheaper, never free, and never shorter. It still occupies the window and still competes for attention.
+
+Proposition 3: one volatile byte early in the prefix. The setting: the prefix contains, at token offset j, which is less than P, a segment that changes on every call. Examples: a timestamp, a session id, or a JSON dump with unsorted keys. H2 and H3 otherwise hold. Then each call after the first reads j tokens and writes P minus j.
+
+The cost is K sub j equals P times the cache-write price, plus T minus 1 times the bracket: j times the cache-read price, plus P minus j times the cache-write price.
+
+For j equals 0, K zero equals T times P times the cache-write price, which is w times K none, and so it is greater than K none. A volatile byte at the very top makes caching dearer than no caching at all.
+
+The proof has three steps. Step one: the cache matches a prefix byte for byte. The first j tokens are unchanged, so for t from 2 on, the longest match ends at j: h sub t equals j. Step two: everything after the changed byte differs from every stored entry, so it is written again at the breakpoint: c sub t equals P minus j. Step three: sum over t. With j equals 0, every call is a full write, and w is greater than 1. End of proof.
+
+The next frame draws the cache prefix as two bars. The top bar, labelled "stable", is green all the way: tools, system, memory, history, then a grey "new turn" block, with a breakpoint line just before the new turn. The label says "read up to breakpoint". The bottom bar, labelled "volatile", is green only for the tools; then a thin red sliver marked "timestamp at j"; then system, memory and history in light red, marked "re-written every call"; and the label says "write P minus j".
+
+Two points from that frame. First, class 01, worked example 3(d): a time at the top of the system prompt turned 0.249 USD into 2.25 USD, more than the 1.80 USD of no caching, with w equals 1.25. Second, the fix is placement, not deletion: put the volatile segment after the last breakpoint, at the end of the prefix or in the user turn.
+
+What moves the prefix in practice. The deck lists five sources.
+
+One, silent invalidators: a call to datetime now or a UUID in the system prompt, an unsorted JSON dump, a per-user tool list. That is the context rules file, rule 14.
+
+Two, changing the tool list mid-conversation. Tools render at position 0, so j equals 0 for that call. That is the context rules file, rule 15, and the corollary of class 04, proposition 3.
+
+Three, editing a memory file or toggling a skill mid-session. That is list L05, Question 7(b).
+
+Four, mid-session operator instructions. On current models, append a message with the system role to the messages list instead of editing the top-level system field; the prefix stays intact.
+
+Five, two Claude Code flags. The exclude dynamic system prompt sections flag moves per-machine sections, the working directory, environment info and git status, out of the system prompt into the first user message, for cross-user cache reuse. The system prompt snapshot flag, set to on, records the system prompt once and re-sends it as is until compaction.
+
+The key idea: verify, do not assume. On repeated identical-prefix calls, the cache read input tokens field of the usage must be greater than zero. Code 2 in part nine does exactly this.
+
+Recap of part three. A standing prefix costs T times P times the input price uncached, and one write plus T minus 1 reads cached. Caching pays once T exceeds w minus rho over 1 minus rho: two calls at the 5-minute TTL, three at the 1-hour TTL. The saving rises toward 1 minus rho, 90 per cent with the list's prices, but never reaches it, and the tokens still fill the window. One volatile segment at offset j turns everything after j into writes on every call; at j equals 0 caching costs w times more than not caching.
+
+Checklist for part three. You should be able to derive K none and K cache, derive the break-even T star and the saving fraction s of T, compute T star for w equals 1.25 and for w equals 2 with rho equals 0.1, write K sub j and explain why j equals 0 is worse than no caching, and list five things that move the prefix in practice.

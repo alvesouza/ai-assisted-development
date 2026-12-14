@@ -1,0 +1,143 @@
+Class 13, Delivery, Operations and Measuring the Impact of AI, part 1 of 5: motivation and formal setup. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 13 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 13 slide deck, every frame of it, and from the unit rules file for unit 13. It is not a summary. Every definition, all four propositions with their proofs, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has sixteen parts. Parts one to nine follow the deck in order: motivation; the formal setup; the mechanism, which is the longest part; six worked examples; the code; the empirical side; the deck's pitfalls; four in-class exercises; and the wrap-up. Parts ten to sixteen are the support parts: the unit rules file's pitfalls, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. CD is the book Continuous Delivery, by Humble and Farley, and CI is continuous integration. DDIA is Kleppmann's Designing Data-Intensive Applications. DORA is the DevOps Research and Assessment programme and its delivery metrics. SRE is site reliability engineering. An SLI is a service level indicator and an SLO a service level objective. SAST is static application security testing, SCA is software composition analysis, the dependency check, and Semgrep is a static analysis tool. An LLM is a large language model. METR is the research group whose randomised controlled trial measured developer speed with AI tools. Lista L13 is the course's exercise list for this class; "question 2" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+The letters used in the formulas. For a gate, c is its cost, r its rejection probability, and q, equal to one minus r, its pass probability. E of C is the expected cost of a gate stack. For batches, p is the chance one change breaks production, n the batch size, and F of n the chance the batch fails. For error budgets, s is the SLO target, W the window, N the number of requests in it, B the budget, e the error rate of a bad release, T the time it stays out, x the share of traffic exposed to it, and b the burn rate. Delta, the Greek letter, is a change, and G is a check. Numbers are said as written, and "per cent" replaces the symbol.
+
+Code, command lines, workflow files and diff listings are never read aloud. You will hear what each one does, in order, and the trap that breaks it. Tables become spoken lists, and figures are described by what they show and their takeaway.
+
+Scope notes. Proposition 2 is labelled in the deck as an illustrative model, and its p of 0.05 is an assumption. Prices and rejection rates in the examples are the list's figures. Where the unit rules file differs from the deck, the deck is followed and the difference is said once: the rules file's protected-path code pattern is the naive version the deck shows to miss two cases, and the rules file names DORA's four classic metrics while the deck also gives DORA's current five. All the course's books are on disk; none is missing for this unit.
+
+Part one. Motivation: when code is cheap, delivery is the bottleneck.
+
+This part covers the opening frames: where the class sits, the learning goals, and three motivating frames.
+
+Where this sits. The deck draws three boxes in a row. Class 12, building LLM-powered applications, points to Class 13, delivery, operations and measuring impact, which points to Class 14, architecture, the AI-native team and capstone.
+
+The model course is Stanford CS146S. Fall 2025, week 9, "Agents Post-Deployment": monitoring, incident response and triage. And Fall 2026, weeks 8 and 9, "Background Agents" and "The Software Factory": issue-to-PR pipelines and fleets of agents.
+
+This class uses everything so far. The review rules of Class 08, the static analysis of Class 10 and the evals of Class 11 become pipeline gates. The LLM features of Class 12 become things you deploy, release and roll back.
+
+The main books are Continuous Delivery, by Humble and Farley, and Accelerate, by Forsgren, Humble and Kim. Reliability comes from Designing Data-Intensive Applications, chapter 1.
+
+The learning goals. By the end of this class you can do six things. One, design a deployment pipeline whose gates every change must pass, whoever wrote it, and order the gates by cost and rejection rate. Two, run a coding agent headless in CI and build an issue-to-PR pipeline with explicit authorization. Three, decouple deployment from release, so that agent-written changes can be rolled back cheaply. Four, use observability, SLOs and error budgets, and AI-assisted triage, with humans in control of actions. Five, measure delivery with DORA's metrics instead of lines generated or suggestions accepted. Six, compare agent and human changes honestly, and read the evidence, DORA 2024 and 2025 and METR, without over-claiming.
+
+The first motivating frame: the bottleneck moves downstream.
+
+If code is cheap to write, the limits become integration, verification, release and operation.
+
+Continuous Delivery chapter 1, The Problem of Delivering Software, names the old anti-patterns: manual deployment; deploying to a production-like environment only at the end; and manual configuration of production. Agents make each of them hurt faster.
+
+Large batches are the enemy. AI tools make large diffs easy, and large diffs are slower to review, riskier to deploy and harder to revert.
+
+DORA 2024 reported that AI adoption was associated with lower software delivery throughput and stability, even as individuals reported higher productivity. The report's advice: keep changes small and test thoroughly.
+
+The key idea: "lines of code generated" is an output measure. Delivery performance is an outcome measure. Optimise the outcome.
+
+The second motivating frame: more changes arrive, but the path to production did not get wider. The deck draws three sources on the left: humans, agent A, and agents B, C and more. All feed a pull-request queue, which flows into the CI gates, then human review, then deploy, release and operate. Under the CI gates the label says "scales with runners"; under human review it says "fixed attention".
+
+Generation scales with money; the human stages do not. Every unit of work the machine gates remove is a unit of scarce attention saved. This class designs the right-hand side of the picture, then measures whether the left-hand side helped.
+
+The third motivating frame: agents are a new source of errors that reliability engineering already expects. Kleppmann's Designing Data-Intensive Applications, which the deck shortens to DDIA, chapter 1, printed pages 9 to 10, describes how to make systems reliable "in spite of unreliable humans". Each approach has a pipeline counterpart for unreliable agents. The deck's table pairs five of them.
+
+First: minimise opportunities for error, with good APIs and admin interfaces. The agent counterpart: scoped tokens, allowed-tools lists and protected paths.
+
+Second: decouple the places where mistakes are made from the places where they cause failures, with sandboxes. The agent counterpart: ephemeral CI runners with no production credentials.
+
+Third: test thoroughly at all levels. The agent counterpart: the commit stage, acceptance tests, and eval suites.
+
+Fourth: quick and easy recovery, and rolling out new code gradually. The agent counterpart: feature flags, canaries and one-click rollback.
+
+Fifth: detailed, clear monitoring, telemetry. The agent counterpart: SLOs, error budgets, traces, and triage agents.
+
+DDIA defines reliability as "continuing to work correctly, even when things go wrong", chapter 1, printed page 6.
+
+Recap of part one. When code is cheap, delivery is the bottleneck; generation scales with money but review attention does not; large batches are the enemy; and the classic reliability practices for unreliable humans map one to one onto unreliable agents.
+
+Checklist for part one. You should be able to name Continuous Delivery's three old anti-patterns, state what DORA 2024 found about AI adoption, distinguish an output measure from an outcome measure, and pair each of DDIA's five approaches with its agent counterpart.
+
+Part two. Formal setup.
+
+This part defines change, deployment and release; the deployment pipeline; the commit stage; a gate and a gate stack; build once and promote; the four key measures and DORA's current set; SLIs, SLOs, error budgets and burn rate; observability signals; a headless agent run; and output versus outcome measures.
+
+Two point one, change, deployment and release. A change, written with the capital Greek letter delta, is one merged unit of work, a pull request, with an author kind, a of delta, which is either agent or human. A deployment installs a built artifact in an environment. A release makes a behaviour visible to users.
+
+Deployment and release are separate decisions. Code can be deployed dark, behind a flag that is off, and released later, to some users first, without another deployment. That is Continuous Delivery chapter 10.
+
+A batch is the set of changes that go to production together. The batch size, n, is the number of changes per deployment.
+
+Accelerate uses deployment frequency as the proxy for batch size: "the more frequently we deploy, the smaller the size of the batch". That is chapter 2, printed page 49, and its note 2.
+
+Two point two, the deployment pipeline. Continuous Delivery, which the deck shortens to CD, chapter 5, printed page 106, defines it as "an automated manifestation of your process for getting software from version control into the hands of your users." Every change goes through it.
+
+Its aims, from CD chapter 1, printed page 4, are three. One, make every part of building, deploying, testing and releasing visible to everybody. Two, improve feedback, so problems are found as early as possible. Three, let teams deploy and release any version to any environment through a fully automated process.
+
+Its stages, from CD chapter 5, printed page 110, are four. Commit: does it work at the technical level? Automated acceptance: functional and nonfunctional tests. Manual test: is it usable, and does it fulfil the requirements? Release: deliver it to users. Each later stage gives more confidence at more cost.
+
+Two point three, the commit stage. CD chapter 5, printed page 120: it is the first stage, and its aim is "to eliminate builds that are unfit for production and signal the team that the application is broken as quickly as possible." If it passes, the result is a release candidate.
+
+Its typical steps, on page 120: compile the code; run the commit tests; create binaries for later stages; analyse the code's health; and prepare artifacts, for example test databases.
+
+Its time budget: "ideally less than five minutes, certainly no more than ten", on page 120. And chapter 3, page 61: "ten minutes is about the limit, five minutes is better, and about ninety seconds is ideal".
+
+Two point four, a gate, and the gate stack. A gate, g, is a check that runs on a change and either passes it or rejects it. It has a cost, c sub g, measured in one unit, which may be runner minutes, tokens, or reviewer minutes. It has a rejection probability, r sub g, on the population of changes. And q sub g, the probability it passes, equals one minus r sub g.
+
+A gate stack runs gates g one up to g m in order and stops at the first rejection. Gate number k is reached with probability equal to the product of the pass probabilities of all the gates before it. So the expected cost of the stack, E of C, equals the sum, over k from 1 to m, of the cost of gate k times the product of the pass probabilities of the gates before k. In words: each gate's cost is paid only on the share of changes that survive to reach it.
+
+The unit rules file's stack for agent pull requests, ordered cheap to expensive, has six levels. One: format, lint, type check, and build with warnings as errors. Two: unit and integration tests, plus changed-test detection. Three: static application security testing, software composition analysis, and secret scanning, from Class 10. Four: the eval suite for LLM-facing changes, from Class 11. Five: size and scope limits. Six: human review, scaled by risk, from Class 08. The agent never merges its own pull request.
+
+Two point five, a release candidate is built once. CD chapter 5, printed page 113: binaries are built once, in the commit stage, stored outside version control, and the same artifact is promoted through every later stage to production.
+
+Why: "Every time you compile the code, you run the risk of introducing some difference": a different compiler version, a different third-party library, a different compiler configuration, page 113.
+
+"The binaries that get deployed into production should be exactly the same as those that went through the acceptance test process." Many pipelines check this by storing hashes of the binaries and verifying them at every later stage, page 114.
+
+For LLM features, the artifact includes the prompt version and the model identifier, from Class 12. They are configuration that changes behaviour, so they are versioned and promoted too.
+
+Two point six, the four key measures, Accelerate chapter 2. A good performance measure focuses on a global outcome, so teams are not pitted against each other, and on outcomes, not output, so there is no reward for busywork. That is page 47. The four chosen measures fall in two groups.
+
+Tempo. Delivery lead time: "from code committed to code successfully running in production", page 49. Deployment frequency: deployments to production or to an app store; the proxy for batch size, page 49.
+
+Stability. Time to restore service: the time to restore after an incident, an outage or an impairment, page 50. Change fail rate: the share of changes that degrade service or need remediation, such as a hotfix, a rollback, a fix-forward or a patch, pages 50 to 51.
+
+The key idea: two tempo measures and two stability measures, so a team cannot look good by trading one for the other.
+
+Two point seven, DORA's current metric set. Accelerate chapter 2 found that high performers do better on tempo and on stability: "there is no tradeoff", page 53. DORA's current guide lists five metrics in two groups.
+
+Throughput: change lead time, from commit to running in production; deployment frequency, how often you deploy to production; and failed deployment recovery time, the time to recover from a deployment that failed.
+
+Instability: change fail rate, the share of deployments that need immediate intervention; and deployment rework rate, the share of deployments that are unplanned fixes for production issues.
+
+The source is DORA's "four keys" metrics guide on the DORA site; check the exact definitions there. The lab uses the Accelerate four plus review rounds. The unit rules file simply says to check the current DORA report for the metric set it now uses; the deck gives that set.
+
+Two point eight, SLI, SLO, error budget and burn rate. An SLI, a service level indicator, is a measured quantity of service, such as the share of successful requests, or latency under a threshold. An SLO, a service level objective, is a target, s, for an SLI over a window, W. The error budget, B, is what the SLO allows to fail: B equals one minus s, times W, when time-based; or one minus s, times N, when request-based with N requests.
+
+Burn rate is the observed error rate divided by one minus s. A burn rate of 1 spends the budget exactly over the window; a burn rate of b spends it in W over b.
+
+The Google SRE book, Introduction: reliability is a target, not a maximum. The budget decides how much risk a release may take, whoever wrote it.
+
+The deck's example, computed with its class 13 calculation script: s equal to 99.95 per cent over 28 days gives B equal to 0.0005 times 40,320 minutes, which is 20.16 minutes.
+
+Two point nine, observability signals. Logs: discrete events with context. Metrics: aggregates over time, such as rates and percentiles. Traces: one request across services, made of spans, where a span is a timed operation with a parent. Logs and metrics tell you that something is wrong; a trace localises where. The sources are the rules file's operations paragraph and a CS146S Fall 2025 week 9 reading on traces and spans basics.
+
+The figure draws a trace on a time axis. The top span is the gateway's checkout request, spanning the whole time. Beneath it, an auth span, then a long orders-service span. Under the orders service, a long span coloured as a warning, the LLM call, marked slow, and a tiny database write after it. The caption: the slow child span explains the slow request.
+
+Two point ten, a headless agent run and its authorization. A headless run is a non-interactive agent invocation described by six things, trigger, task, tools, token, runner and limits, that ends in an artifact for review, a branch and a pull request, never in a merge.
+
+Trigger: who can start it. For example, a label only maintainers can apply, not any comment. Task: fixed by the workflow; the issue text is data, not instructions. Tools: an allow-list, for example read, edit, and run the tests. Token: the narrowest scopes that let it push a branch and open a pull request. Runner: ephemeral, with no production credentials. Limits: a job timeout, a turn limit, and a spend cap.
+
+Two point eleven, output versus outcome measures. Output, which is activity: lines of code generated; the share of code "written by AI"; the suggestion acceptance rate; pull requests opened and agent runs started. Outcome, which is delivery: lead time and deployment frequency; change fail rate, time to restore and rework; review time and rounds per pull request; and money per merged, non-reverted pull request.
+
+Accelerate rejects lines of code as a productivity measure: "we would prefer a 10-line solution to a 1,000-line solution to a problem", chapter 2, page 45.
+
+Goodhart's law: a measure that becomes a target stops measuring. Output measures are the easiest ones for agents to inflate.
+
+Recap of part two. A change is one merged pull request; deployment and release are separate decisions; the pipeline is an automated path with four stages, of which the commit stage must finish in minutes; a gate stack's expected cost weights each gate by the chance it is reached; binaries, prompts and model identifiers are built once and promoted; delivery is measured by tempo and stability together; SLOs give an error budget and a burn rate; traces localise what logs and metrics detect; a headless run has six authorization parameters; and outcomes, not outputs, are what count.
+
+Checklist for part two. You should be able to state the three aims and four stages of the pipeline, give the commit stage's steps and time budget, write the expected cost of a gate stack in words, explain why binaries are built once, name the four Accelerate measures and DORA's current five, compute an error budget from an SLO and a window, define burn rate, list the six parameters of a headless run, and sort a list of measures into output and outcome.

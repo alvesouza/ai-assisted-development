@@ -1,253 +1,905 @@
-Class 13. Delivery, Operations and Measuring the Impact of AI. A narrated script for listening.
+Class 13. Delivery, Operations and Measuring the Impact of AI. A narrated study script.
 
 How to listen.
 
-This is the listening version of Class 13 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class thirteen, titled "Delivery, Operations and Measuring the Impact of AI", and the unit rules file for unit thirteen. Every table is turned into a spoken list, and code, commands and workflow files are never read aloud: you will hear what they do, in order, and the trap that breaks them.
+This is the listening version of class 13 of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 13 slide deck, every frame of it, and from the unit rules file for unit 13. It is not a summary. Every definition, all four propositions with their proofs, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
 
-The script has six main parts and then seven support parts. The main parts are: one, where this class sits, the goals, and why the bottleneck moves downstream; two, the deployment pipeline, AI-specific gates and CI discipline for agents; three, headless agents, the issue-to-PR pipeline and the GitHub Actions sketch; four, deploying and releasing; five, observability and AI-assisted incident response; and six, measuring: DORA's metrics, the evidence, and measuring your own impact. The support parts are: pitfalls, a key rules sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+The script has sixteen parts. Parts one to nine follow the deck in order: motivation; the formal setup; the mechanism, which is the longest part; six worked examples; the code; the empirical side; the deck's pitfalls; four in-class exercises; and the wrap-up. Parts ten to sixteen are the support parts: the unit rules file's pitfalls, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
 
-A note before we start: the rules file names four DORA metrics, from Accelerate; the deck names five, from DORA's current guide. You will hear both, and the rules file itself says to check the current DORA report for the metric set it now uses.
+Abbreviations, each expanded here once. CD is the book Continuous Delivery, by Humble and Farley, and CI is continuous integration. DDIA is Kleppmann's Designing Data-Intensive Applications. DORA is the DevOps Research and Assessment programme and its delivery metrics. SRE is site reliability engineering. An SLI is a service level indicator and an SLO a service level objective. SAST is static application security testing, SCA is software composition analysis, the dependency check, and Semgrep is a static analysis tool. An LLM is a large language model. METR is the research group whose randomised controlled trial measured developer speed with AI tools. Lista L13 is the course's exercise list for this class; "question 2" means a question on that list. CS146S is the Stanford course this one is modelled on.
 
-Part one. Where this sits, the learning goals, and the motivation.
+The letters used in the formulas. For a gate, c is its cost, r its rejection probability, and q, equal to one minus r, its pass probability. E of C is the expected cost of a gate stack. For batches, p is the chance one change breaks production, n the batch size, and F of n the chance the batch fails. For error budgets, s is the SLO target, W the window, N the number of requests in it, B the budget, e the error rate of a bad release, T the time it stays out, x the share of traffic exposed to it, and b the burn rate. Delta, the Greek letter, is a change, and G is a check. Numbers are said as written, and "per cent" replaces the symbol.
 
-Before this class comes Class 12, building LLM-powered applications. After it comes Class 14, architecture, the AI-native team and the capstone. The model course is Stanford CS146S: Fall 2025 week nine, "Agents Post-Deployment", on monitoring, incident response, triage and DevOps, with guests from Resolve; and Fall 2026 weeks eight and nine, "Background Agents" and "The Software Factory", on issue-to-PR pipelines and fleets of agents. The class uses everything so far: review rules from Class 08, SAST from Class 10, and evals from Class 11 become pipeline gates. The main books are Continuous Delivery, by Humble and Farley, and Accelerate, by Forsgren, Humble and Kim.
+Code, command lines, workflow files and diff listings are never read aloud. You will hear what each one does, in order, and the trap that breaks it. Tables become spoken lists, and figures are described by what they show and their takeaway.
 
-The learning goals. One, design a deployment pipeline whose gates every change must pass, whoever wrote it, AI or human. Two, run a coding agent headless in CI and build an issue-to-PR pipeline safely, with explicit authorization. Three, decouple deployment from release, so that agent-written changes can be rolled back cheaply. Four, use observability, meaning logs, metrics, traces and SLOs, and AI-assisted triage in incident response, with humans in control of actions and no production write access for the agent. Five, measure delivery with DORA's metrics instead of lines generated or suggestions accepted, and compare agent PRs with human PRs honestly. Six, read the evidence on AI and delivery performance, DORA 2024 and 2025 and METR, without over-claiming, and explain why lines of code or "per cent of code written by AI" are not outcome measures.
+Scope notes. Proposition 2 is labelled in the deck as an illustrative model, and its p of 0.05 is an assumption. Prices and rejection rates in the examples are the list's figures. Where the unit rules file differs from the deck, the deck is followed and the difference is said once: the rules file's protected-path code pattern is the naive version the deck shows to miss two cases, and the rules file names DORA's four classic metrics while the deck also gives DORA's current five. All the course's books are on disk; none is missing for this unit.
 
-The bottleneck moves downstream. If code is cheap to write, the limits become integration, verification, release and operation. Continuous Delivery, chapter one, The Problem of Delivering Software, names the old anti-patterns: manual deployment, deploying to a production-like environment only at the end, and manual configuration of production. Agents make each of them hurt faster. Large batches are the enemy: AI tools make large diffs easy, and large diffs are slower to review, riskier to deploy and harder to revert. Accelerate counts working in small batches as a capability that predicts performance, so limit diff size per agent PR. And DORA 2024 reported that AI adoption was associated with lower software delivery throughput and stability, even as individuals reported higher productivity; the report's advice was to keep changes small and test thoroughly.
+Part one. Motivation: when code is cheap, delivery is the bottleneck.
+
+This part covers the opening frames: where the class sits, the learning goals, and three motivating frames.
+
+Where this sits. The deck draws three boxes in a row. Class 12, building LLM-powered applications, points to Class 13, delivery, operations and measuring impact, which points to Class 14, architecture, the AI-native team and capstone.
+
+The model course is Stanford CS146S. Fall 2025, week 9, "Agents Post-Deployment": monitoring, incident response and triage. And Fall 2026, weeks 8 and 9, "Background Agents" and "The Software Factory": issue-to-PR pipelines and fleets of agents.
+
+This class uses everything so far. The review rules of Class 08, the static analysis of Class 10 and the evals of Class 11 become pipeline gates. The LLM features of Class 12 become things you deploy, release and roll back.
+
+The main books are Continuous Delivery, by Humble and Farley, and Accelerate, by Forsgren, Humble and Kim. Reliability comes from Designing Data-Intensive Applications, chapter 1.
+
+The learning goals. By the end of this class you can do six things. One, design a deployment pipeline whose gates every change must pass, whoever wrote it, and order the gates by cost and rejection rate. Two, run a coding agent headless in CI and build an issue-to-PR pipeline with explicit authorization. Three, decouple deployment from release, so that agent-written changes can be rolled back cheaply. Four, use observability, SLOs and error budgets, and AI-assisted triage, with humans in control of actions. Five, measure delivery with DORA's metrics instead of lines generated or suggestions accepted. Six, compare agent and human changes honestly, and read the evidence, DORA 2024 and 2025 and METR, without over-claiming.
+
+The first motivating frame: the bottleneck moves downstream.
+
+If code is cheap to write, the limits become integration, verification, release and operation.
+
+Continuous Delivery chapter 1, The Problem of Delivering Software, names the old anti-patterns: manual deployment; deploying to a production-like environment only at the end; and manual configuration of production. Agents make each of them hurt faster.
+
+Large batches are the enemy. AI tools make large diffs easy, and large diffs are slower to review, riskier to deploy and harder to revert.
+
+DORA 2024 reported that AI adoption was associated with lower software delivery throughput and stability, even as individuals reported higher productivity. The report's advice: keep changes small and test thoroughly.
 
 The key idea: "lines of code generated" is an output measure. Delivery performance is an outcome measure. Optimise the outcome.
 
-Recap of part one. Cheap code shifts the limit to integration, verification, release and operations, and large batches make every step worse.
+The second motivating frame: more changes arrive, but the path to production did not get wider. The deck draws three sources on the left: humans, agent A, and agents B, C and more. All feed a pull-request queue, which flows into the CI gates, then human review, then deploy, release and operate. Under the CI gates the label says "scales with runners"; under human review it says "fixed attention".
 
-Checklist for part one. You should be able to name the three anti-patterns of Continuous Delivery chapter one and state the DORA 2024 finding.
+Generation scales with money; the human stages do not. Every unit of work the machine gates remove is a unit of scarce attention saved. This class designs the right-hand side of the picture, then measures whether the left-hand side helped.
 
-Part two. The deployment pipeline, AI-specific gates, and CI discipline.
+The third motivating frame: agents are a new source of errors that reliability engineering already expects. Kleppmann's Designing Data-Intensive Applications, which the deck shortens to DDIA, chapter 1, printed pages 9 to 10, describes how to make systems reliable "in spite of unreliable humans". Each approach has a pipeline counterpart for unreliable agents. The deck's table pairs five of them.
 
-The deck draws the pipeline as five stages. A commit or pull request, from an agent or a human. Then the commit stage: build, unit tests, lint, SAST and SCA. Then acceptance tests plus evals, from Class 11. Then review, AI plus human, by risk tier. Then deploy, followed by release behind a flag. A return arrow from the commit stage back to the start says: any failure stops the line; fix or revert.
+First: minimise opportunities for error, with good APIs and admin interfaces. The agent counterpart: scoped tokens, allowed-tools lists and protected paths.
 
-Continuous Delivery, chapter five, Anatomy of the Deployment Pipeline: every change goes through the same automated path, each stage gives more confidence at more cost, and artefacts are built once and promoted. Chapter seven, The Commit Stage: it compiles, runs unit tests and static analysis, and produces binaries in a few minutes. Fast feedback, minutes not hours, so agents and people can iterate on it. Later stages run acceptance, capacity and manual tests.
+Second: decouple the places where mistakes are made from the places where they cause failures, with sandboxes. The agent counterpart: ephemeral CI runners with no production credentials.
 
-New for AI changes: eval suites for LLM features, fitness functions from Class 08, diff-size limits, and a check that no test was deleted or weakened.
+Third: test thoroughly at all levels. The agent counterpart: the commit stage, acceptance tests, and eval suites.
 
-The rules file explains why this matters more with agents. Agents increase the number and size of changes. The pipeline is the one reviewer that never gets tired: if a check is not in CI, assume generated code will eventually violate it.
+Fourth: quick and easy recovery, and rolling out new code gradually. The agent counterpart: feature flags, canaries and one-click rollback.
 
-The rules file stacks the gates for agent PRs from cheap to expensive, in six steps. One, format, lint, type check, and build with warnings as errors. Two, unit and integration tests, with changed-test detection that flags PRs that edit or delete tests. Three, SAST, SCA and secret scanning, from Unit 10. Four, the eval suite for LLM-facing changes, from Unit 11, with a threshold on the pass rate. Five, size and scope limits: files touched, and forbidden paths such as the dot github folder and migrations. Six, human review scaled by risk, from Unit 08. The agent never merges its own PR.
+Fifth: detailed, clear monitoring, telemetry. The agent counterpart: SLOs, error budgets, traces, and triage agents.
 
-Continuous integration discipline, applied to agents. Continuous Delivery, chapter three, lists essential practices, and the deck maps each to an agent rule. Five rows.
+DDIA defines reliability as "continuing to work correctly, even when things go wrong", chapter 1, printed page 6.
 
-Don't check in on a broken build: the agent may not open a PR while main is red.
+Recap of part one. When code is cheap, delivery is the bottleneck; generation scales with money but review attention does not; large batches are the enemy; and the classic reliability practices for unreliable humans map one to one onto unreliable agents.
+
+Checklist for part one. You should be able to name Continuous Delivery's three old anti-patterns, state what DORA 2024 found about AI adoption, distinguish an output measure from an outcome measure, and pair each of DDIA's five approaches with its agent counterpart.
+
+Part two. Formal setup.
+
+This part defines change, deployment and release; the deployment pipeline; the commit stage; a gate and a gate stack; build once and promote; the four key measures and DORA's current set; SLIs, SLOs, error budgets and burn rate; observability signals; a headless agent run; and output versus outcome measures.
+
+Two point one, change, deployment and release. A change, written with the capital Greek letter delta, is one merged unit of work, a pull request, with an author kind, a of delta, which is either agent or human. A deployment installs a built artifact in an environment. A release makes a behaviour visible to users.
+
+Deployment and release are separate decisions. Code can be deployed dark, behind a flag that is off, and released later, to some users first, without another deployment. That is Continuous Delivery chapter 10.
+
+A batch is the set of changes that go to production together. The batch size, n, is the number of changes per deployment.
+
+Accelerate uses deployment frequency as the proxy for batch size: "the more frequently we deploy, the smaller the size of the batch". That is chapter 2, printed page 49, and its note 2.
+
+Two point two, the deployment pipeline. Continuous Delivery, which the deck shortens to CD, chapter 5, printed page 106, defines it as "an automated manifestation of your process for getting software from version control into the hands of your users." Every change goes through it.
+
+Its aims, from CD chapter 1, printed page 4, are three. One, make every part of building, deploying, testing and releasing visible to everybody. Two, improve feedback, so problems are found as early as possible. Three, let teams deploy and release any version to any environment through a fully automated process.
+
+Its stages, from CD chapter 5, printed page 110, are four. Commit: does it work at the technical level? Automated acceptance: functional and nonfunctional tests. Manual test: is it usable, and does it fulfil the requirements? Release: deliver it to users. Each later stage gives more confidence at more cost.
+
+Two point three, the commit stage. CD chapter 5, printed page 120: it is the first stage, and its aim is "to eliminate builds that are unfit for production and signal the team that the application is broken as quickly as possible." If it passes, the result is a release candidate.
+
+Its typical steps, on page 120: compile the code; run the commit tests; create binaries for later stages; analyse the code's health; and prepare artifacts, for example test databases.
+
+Its time budget: "ideally less than five minutes, certainly no more than ten", on page 120. And chapter 3, page 61: "ten minutes is about the limit, five minutes is better, and about ninety seconds is ideal".
+
+Two point four, a gate, and the gate stack. A gate, g, is a check that runs on a change and either passes it or rejects it. It has a cost, c sub g, measured in one unit, which may be runner minutes, tokens, or reviewer minutes. It has a rejection probability, r sub g, on the population of changes. And q sub g, the probability it passes, equals one minus r sub g.
+
+A gate stack runs gates g one up to g m in order and stops at the first rejection. Gate number k is reached with probability equal to the product of the pass probabilities of all the gates before it. So the expected cost of the stack, E of C, equals the sum, over k from 1 to m, of the cost of gate k times the product of the pass probabilities of the gates before k. In words: each gate's cost is paid only on the share of changes that survive to reach it.
+
+The unit rules file's stack for agent pull requests, ordered cheap to expensive, has six levels. One: format, lint, type check, and build with warnings as errors. Two: unit and integration tests, plus changed-test detection. Three: static application security testing, software composition analysis, and secret scanning, from Class 10. Four: the eval suite for LLM-facing changes, from Class 11. Five: size and scope limits. Six: human review, scaled by risk, from Class 08. The agent never merges its own pull request.
+
+Two point five, a release candidate is built once. CD chapter 5, printed page 113: binaries are built once, in the commit stage, stored outside version control, and the same artifact is promoted through every later stage to production.
+
+Why: "Every time you compile the code, you run the risk of introducing some difference": a different compiler version, a different third-party library, a different compiler configuration, page 113.
+
+"The binaries that get deployed into production should be exactly the same as those that went through the acceptance test process." Many pipelines check this by storing hashes of the binaries and verifying them at every later stage, page 114.
+
+For LLM features, the artifact includes the prompt version and the model identifier, from Class 12. They are configuration that changes behaviour, so they are versioned and promoted too.
+
+Two point six, the four key measures, Accelerate chapter 2. A good performance measure focuses on a global outcome, so teams are not pitted against each other, and on outcomes, not output, so there is no reward for busywork. That is page 47. The four chosen measures fall in two groups.
+
+Tempo. Delivery lead time: "from code committed to code successfully running in production", page 49. Deployment frequency: deployments to production or to an app store; the proxy for batch size, page 49.
+
+Stability. Time to restore service: the time to restore after an incident, an outage or an impairment, page 50. Change fail rate: the share of changes that degrade service or need remediation, such as a hotfix, a rollback, a fix-forward or a patch, pages 50 to 51.
+
+The key idea: two tempo measures and two stability measures, so a team cannot look good by trading one for the other.
+
+Two point seven, DORA's current metric set. Accelerate chapter 2 found that high performers do better on tempo and on stability: "there is no tradeoff", page 53. DORA's current guide lists five metrics in two groups.
+
+Throughput: change lead time, from commit to running in production; deployment frequency, how often you deploy to production; and failed deployment recovery time, the time to recover from a deployment that failed.
+
+Instability: change fail rate, the share of deployments that need immediate intervention; and deployment rework rate, the share of deployments that are unplanned fixes for production issues.
+
+The source is DORA's "four keys" metrics guide on the DORA site; check the exact definitions there. The lab uses the Accelerate four plus review rounds. The unit rules file simply says to check the current DORA report for the metric set it now uses; the deck gives that set.
+
+Two point eight, SLI, SLO, error budget and burn rate. An SLI, a service level indicator, is a measured quantity of service, such as the share of successful requests, or latency under a threshold. An SLO, a service level objective, is a target, s, for an SLI over a window, W. The error budget, B, is what the SLO allows to fail: B equals one minus s, times W, when time-based; or one minus s, times N, when request-based with N requests.
+
+Burn rate is the observed error rate divided by one minus s. A burn rate of 1 spends the budget exactly over the window; a burn rate of b spends it in W over b.
+
+The Google SRE book, Introduction: reliability is a target, not a maximum. The budget decides how much risk a release may take, whoever wrote it.
+
+The deck's example, computed with its class 13 calculation script: s equal to 99.95 per cent over 28 days gives B equal to 0.0005 times 40,320 minutes, which is 20.16 minutes.
+
+Two point nine, observability signals. Logs: discrete events with context. Metrics: aggregates over time, such as rates and percentiles. Traces: one request across services, made of spans, where a span is a timed operation with a parent. Logs and metrics tell you that something is wrong; a trace localises where. The sources are the rules file's operations paragraph and a CS146S Fall 2025 week 9 reading on traces and spans basics.
+
+The figure draws a trace on a time axis. The top span is the gateway's checkout request, spanning the whole time. Beneath it, an auth span, then a long orders-service span. Under the orders service, a long span coloured as a warning, the LLM call, marked slow, and a tiny database write after it. The caption: the slow child span explains the slow request.
+
+Two point ten, a headless agent run and its authorization. A headless run is a non-interactive agent invocation described by six things, trigger, task, tools, token, runner and limits, that ends in an artifact for review, a branch and a pull request, never in a merge.
+
+Trigger: who can start it. For example, a label only maintainers can apply, not any comment. Task: fixed by the workflow; the issue text is data, not instructions. Tools: an allow-list, for example read, edit, and run the tests. Token: the narrowest scopes that let it push a branch and open a pull request. Runner: ephemeral, with no production credentials. Limits: a job timeout, a turn limit, and a spend cap.
+
+Two point eleven, output versus outcome measures. Output, which is activity: lines of code generated; the share of code "written by AI"; the suggestion acceptance rate; pull requests opened and agent runs started. Outcome, which is delivery: lead time and deployment frequency; change fail rate, time to restore and rework; review time and rounds per pull request; and money per merged, non-reverted pull request.
+
+Accelerate rejects lines of code as a productivity measure: "we would prefer a 10-line solution to a 1,000-line solution to a problem", chapter 2, page 45.
+
+Goodhart's law: a measure that becomes a target stops measuring. Output measures are the easiest ones for agents to inflate.
+
+Recap of part two. A change is one merged pull request; deployment and release are separate decisions; the pipeline is an automated path with four stages, of which the commit stage must finish in minutes; a gate stack's expected cost weights each gate by the chance it is reached; binaries, prompts and model identifiers are built once and promoted; delivery is measured by tempo and stability together; SLOs give an error budget and a burn rate; traces localise what logs and metrics detect; a headless run has six authorization parameters; and outcomes, not outputs, are what count.
+
+Checklist for part two. You should be able to state the three aims and four stages of the pipeline, give the commit stage's steps and time budget, write the expected cost of a gate stack in words, explain why binaries are built once, name the four Accelerate measures and DORA's current five, compute an error budget from an SLO and a window, define burn rate, list the six parameters of a headless run, and sort a list of measures into output and outcome.
+
+Part three. Mechanism.
+
+This part covers the pipeline with AI-specific gates, what should break the commit stage, CI discipline applied to agents, trunk-based development, proposition 1 on gate ordering with its proof and corollary, proposition 2 on batch size, and then self-gating, error budgets, release patterns, headless agents and incident triage.
+
+Three point one, a deployment pipeline with AI-specific gates. The deck draws five stages left to right. A commit or pull request, from an agent or a human. The commit stage: build, unit tests, lint, static analysis and software composition analysis. Acceptance: tests plus evals, from Class 11. Review: AI plus human, by risk tier. Then deploy, and release behind a flag. A red arrow returns from the commit stage to the start: any failure stops the line; fix or revert.
+
+CD chapter 5, Anatomy of the Deployment Pipeline: every change goes through the same automated path; artefacts are built once and promoted. Chapter 7, The Commit Stage: fast feedback, minutes not hours, so agents and people can iterate on it. New for AI changes: eval suites for LLM features, fitness functions from Class 08, diff-size limits, and a check that no test was deleted or weakened.
+
+Three point two, what should break the commit stage? CD chapter 7, printed page 172: "A green commit stage can easily be a false positive, suggesting that the quality of the application is acceptable when in fact it isn't." What if the tests pass "because there are only a handful of them"?
+
+Classic reasons to fail: compilation fails; a commit test breaks; an environmental problem; warnings increase, or fail to decrease, which the book calls ratcheting, page 172; and duplication beyond a preset limit.
+
+Added for agent pull requests: a test deleted, skipped or loosened; a protected path touched, such as the GitHub workflows folder or migrations; a diff larger than the agreed limit; a new dependency without review; and a secret or a static-analysis finding.
+
+The pitfall box, quoting page 172: "Don't fail the commit test for some reason that hasn't been agreed upon by the whole team, or people will stop taking failures seriously." Each agent gate needs a written reason.
+
+Three point three, continuous integration discipline, applied to agents. CD chapter 3, Essential Practices, pages 66 to 70. The deck pairs five practices with agent rules.
+
+Don't check in on a broken build: the agent may not open a pull request while main is red.
 
 Run commit tests locally before committing: a stop hook runs the tests before the agent finishes.
 
 Don't comment out failing tests: CI fails if a test is removed, skipped or loosened.
 
-Always be prepared to revert: one intent per PR, so revert is one click.
+Always be prepared to revert: one intent per pull request, so revert is one click.
 
-Time-box fixing before reverting: the agent gets N attempts, then the PR is closed.
+Time-box fixing before reverting, ten minutes in the book, page 70: the agent gets N attempts, then the pull request is closed.
 
-The rules file adds the chapter's core: integrate to trunk at least daily, keep the build green, and fix a broken build first. And Accelerate, chapter four, Technical Practices, finds that these practices, version control, deployment automation, CI, trunk-based development and test automation, predict delivery performance.
+Accelerate chapter 4, Technical Practices, finds that these practices, version control, deployment automation, continuous integration, trunk-based development and test automation, predict delivery performance.
 
-Recap of part two. One pipeline for every change: commit stage, acceptance and evals, risk-based review, flagged release. Build once and promote. Gates run from cheap to expensive, and the agent never merges its own work.
+Three point four, trunk-based development and short-lived agent branches. Accelerate chapter 4, pages 91 to 92: teams that did well "had fewer than three active branches at any time, their branches had very short lifetimes (less than a day) before being merged into trunk and never had 'code freeze' or stabilization periods".
 
-Checklist for part two. You should be able to say what belongs in the commit stage and why it must stay fast. You should be able to map three Continuous Delivery chapter three practices to agent rules.
+The figure draws a trunk line with five short green branches, each leaving and rejoining quickly: agent branches, one task each, merged within a day. Below the trunk, one long red branch leaves near the start and rejoins near the end: a long-lived branch, meaning a large batch, a painful merge, and nothing to bisect.
 
-Part three. Headless agents, the issue-to-PR pipeline, and the workflow sketch.
+Many parallel agents make long-lived branches cheap to create and expensive to merge. Keep one task per branch, small diffs, and merge or close quickly.
 
-Headless agents in CI. The deck shows Claude Code's non-interactive mode as a single command. In order: claude with the p flag and a task, "Fix the failing test in tests slash test dates dot py. Do not edit tests."; an output format of JSON; an allowed-tools list of Read, Edit, and Bash restricted to pytest; and a maximum of 20 turns. What each part does: the p flag runs one task without a UI; the JSON output format gives a machine-readable result; and the allowed-tools list and the max-turns limit bound what it can do and for how long.
+Accelerate chapter 5, Architecture: testability and deployability, doing "most of our testing without requiring an integrated environment" and deploying "independently", page 97, are what let small agent pull requests flow.
 
-The CI runner is the sandbox: ephemeral, no production credentials, and egress restricted where possible. The same idea exists in other tools: OpenAI Codex and GitHub Copilot both offer agent modes that run against a repository and open PRs; see their docs.
+Three point five, proposition 1: order the machine gates by cost over rejection rate.
 
-The pitfall: issue and PR text are attacker-controlled input to a privileged agent, as in Class 10. Restrict who can trigger the agent, and give its token the narrowest permissions.
+The hypotheses: gates reject independently, with probabilities r sub i greater than zero; the stack stops at the first rejection; and the costs c sub i are in one unit. The claim: among all orders of a set of gates, the expected cost is minimised by sorting the gates by c sub i over r sub i, ascending.
 
-The issue-to-PR pipeline. The deck draws five boxes. An issue labelled "agent" by a maintainer. A workflow on an ephemeral runner. The agent: branch, code, tests, PR. Gates: tests, lint, Semgrep, evals. And human review and merge. A dashed arrow runs from the gates back to the agent: failures are fed back to the agent, N attempts at most.
+The intuition: put first the gate that rejects most per minute spent. It saves every later gate from running on a change that was going to be rejected anyway.
 
-The case studies, from CS146S Fall 2026 week eight: Stripe's "Minions", one-shot, end-to-end coding agents; Spotify's background coding agent, for fleet-wide migrations; Ramp's background agent; and LangChain's Open SWE as an open-source reference. The common pattern in those write-ups: well-scoped tasks, a standard environment, a sandboxed environment per task, the same CI as humans, small PRs, CI as the arbiter, and a human who merges. The software-factory idea, from Fall 2026 week nine, extends this to many parallel agents on a backlog.
+Three consequences. A cheap gate that rarely rejects, such as a secret scan, can still go early: its ratio is small because its cost is small. An expensive gate that often rejects, such as flaky integration tests, is not automatically first: compare ratios. And human review is placed last by policy, because it must see only changes the machine accepted, not because of the ratio.
 
-The GitHub Actions sketch from the deck, in order. It triggers on issues being labelled. A single job called agent runs only if the label name is "agent", on the latest Ubuntu runner, with permissions to write contents, pull requests and issues. Its steps: check out the repository with the checkout action, version four; then run the Anthropic claude-code-action, version one, passing the API key from the repository secrets, a prompt that says "Implement issue number" with the issue's number "and open a PR. Run the test suite before finishing. Never edit files under tests slash golden.", and Claude arguments setting a maximum of 30 turns. The inputs, the API key, the prompt and the Claude arguments, are as in the action's usage docs for version one. The trap, and the point of the slide: branch protection, not the prompt, enforces that tests pass and a human approves.
+The source is Lista L13, question 2, with numbers checked by the list's L13 checker script.
 
-The rules file's version does the same with the command-line agent. Triggered by the agent label, with permissions to write contents and pull requests only, no admin and no secrets beyond the API key, it checks out the code, runs claude with the p flag and a prompt to fix the issue by number, keeping the diff small and adding a test, with allowed tools Read, Edit and pytest through Bash, and the API key from secrets. A final step runs the GitHub command-line tool to create a PR with the fill option and the label agent-pr, using the workflow's own token.
+The proof, by an exchange argument, in five steps.
 
-The rules file also has a gate script in Python, run in CI. It lists the files changed between origin main and HEAD using git diff with names only. It keeps those that start with the dot github folder, the tests folder or the migrations folder. If any are found, it prints "Needs human review" followed by the list, and exits with failure. The trap it guards against: a pipeline that agents can modify in the same PR they are gated by.
+Step one. Take any order and two adjacent gates, a and b. Let R be the probability that the stack reaches the first of them. The gates before them are unaffected by swapping a and b.
 
-Recap of part three. Headless mode means one task, machine-readable output, a tool whitelist and a turn limit, on an ephemeral runner. A maintainer label triggers the workflow; gates feed failures back for N attempts; a human merges. Branch protection, not prompts, enforces the rules.
+Step two. The cost of the pair: in the order a then b, it is R times, c sub a plus q sub a times c sub b. In the order b then a, it is R times, c sub b plus q sub b times c sub a.
 
-Checklist for part three. You should be able to explain why the workflow must restrict who can label issues, and why the agent's CI job must not be able to edit the workflow that gates it.
+Step three. The gates after the pair are reached with probability R times q sub a times q sub b in both orders, so their cost does not change.
 
-Part four. Deploying and releasing, Continuous Delivery chapter ten.
+Step four. The order a then b is no worse if and only if c sub a plus q sub a c sub b is at most c sub b plus q sub b c sub a. Substitute q equals one minus r. The left side becomes c sub a plus c sub b minus r sub a c sub b; the right side becomes c sub b plus c sub a minus r sub b c sub a. Cancel c sub a plus c sub b from both sides and the condition becomes c sub a times r sub b is at most c sub b times r sub a, which is the same as c sub a over r sub a is at most c sub b over r sub b.
 
-Five points. Deploy is not release: ship code dark, turn it on with a feature flag, and turn it off without a deploy. Blue-green deployments: two identical environments; switch the router; switch back to roll back. Canary releasing: expose a small share of users first, and compare error rates and latency before widening. Rollback is a feature: rehearse it. Schema migrations must be backward compatible, in three steps: expand, migrate, contract. And for LLM features: release a new prompt or model version as a flag or canary too, with the eval suite as the promotion check. The rules file adds: automate deployment, and make rollback cheap.
+Step five. Any order that is not sorted by c over r has an adjacent inverted pair; swapping it does not increase the expected cost. Repeating the swap, as in bubble sort, reaches the sorted order, so the sorted order is optimal. End of proof.
+
+Three point six, the corollary: what the machine gates do to the reviewer's load. With review last, the human sees a change with probability P rev, the product of the pass probabilities of all the machine gates, and spends P rev times the review cost in minutes per change.
+
+The deck's bar chart shows the share of changes still in the stack: 1.0 at the start, 0.8 after gate 1, 0.6 after gate 2, 0.57 after gate 3, and 0.513 after gate 4, which is what reaches review.
+
+The Lista L13 question 2 gates have pass probabilities 0.80, 0.75, 0.95 and 0.90. So P rev is 0.513, and 0.513 times 30 is 15.39 reviewer minutes per pull request instead of 30. And the reviewer reads only changes that already build, pass tests, pass the scans and pass the evals.
+
+Three point seven, proposition 2: batch size and the probability a deployment fails. The deck labels this an illustrative model.
+
+The hypothesis: each change in a batch independently breaks production with probability p. Then a batch of n changes fails with probability F of n, which equals one minus, one minus p, to the power n. F of n increases with n. And finding the culprit by bisection takes the ceiling of log base 2 of n steps, against zero steps when n is 1.
+
+The proof. The batch is fine only if all n changes are fine, which has probability one minus p to the power n. That is decreasing in n, because one minus p lies strictly between zero and one. So the failure probability, one minus that, increases in n. Bisection halves the candidate set at each step, so it needs the ceiling of log base 2 of n steps. End of proof.
+
+The figure plots F of n against n from 0 to 40 for p equal to 0.05: a concave curve rising from zero towards one. The table beside it, with p an assumption and values from the deck's calculation script, has five rows. At n equal to 1: F is 0.050, and 0 bisection steps. At n equal to 5: 0.226, and 3 steps. At 10: 0.401, and 4 steps. At 20: 0.642, and 5 steps. At 40: 0.871, and 6 steps.
+
+What proposition 2 does and does not say.
+
+It does not say small batches have fewer defects in total. With p fixed, the expected number of bad changes is n times p either way.
+
+It says each deployment is less likely to fail; that a failure is cheaper to diagnose, one suspect instead of the ceiling of log base 2 of n bisection steps; and that a failure is cheaper to undo: revert one change and keep the rest.
+
+Independence is optimistic. Changes in one batch interact, which only adds failure modes that no single change has.
+
+Accelerate chapter 2, page 49, citing Reinertsen: reducing batch size "reduces cycle times and variability in flow, accelerates feedback, reduces risk and overhead".
+
+The key idea: agents make it easy to produce one 3,000-line pull request or forty 75-line pull requests. The pipeline should make the second option the cheap one, with per-pull-request size limits and one task per agent run.
+
+Three point eight, proposition 3: a gate the gated party can edit is not a gate.
+
+The hypotheses: the acceptance check, G, is read from the same tree, T combined with delta, that the change delta modifies; and delta may modify G. Then for every change delta there is a change delta prime, the same change plus an edit to G, that passes.
+
+The proof. Let delta prime be delta plus a replacement of G by a check that always passes. The pipeline evaluates G prime, the version in the tree combined with delta prime, and that passes. End of proof.
+
+Agents do this without malice. "Make CI green" is satisfiable by skipping a test, loosening an assertion, or editing the workflow.
+
+The fixes, any one of which breaks a hypothesis: run the checker from the base branch, not from the pull request; put the GitHub workflows folder and the checker under CODEOWNERS; and fail the pull request when protected paths change, which is code item 1.
+
+Bell and colleagues, Agile Application Security, chapter 13: harden and monitor the build and deployment chain itself, meaning pipeline credentials, runners and artifact integrity.
+
+Three point nine, proposition 4: rebuilding breaks "what was tested is what runs".
+
+The hypotheses: stage k tests artifact A sub k; production runs A prod. If every stage promotes the same bytes, then the hash of A sub k equals the hash of A prod, for a hash function h, and every test result applies to production. If any stage rebuilds, then A prod is a function of four things, the commit, the toolchain, the dependencies and the configuration, at a later time, and no earlier result applies to it unless all four are pinned.
+
+The figure draws the promotion path: the commit stage builds A and records its hash; the artifact goes to an artifact repository; then the test environment, staging and production each check the hash. Configuration per environment is injected at deploy time, from version control.
+
+CD chapter 5, pages 113 to 114: "If we re-create binaries, we run the risk that some change will be introduced between the creation of the binaries and their release". With agents merging all day, "rebuild from head of main" almost guarantees that a later, untested commit ships. That is Lista L13, question 10.
+
+Three point ten, error budgets: exposure is linear in the share of traffic.
+
+The setup: a request-based SLO, s; N requests per window W, spread evenly; a bad release that raises the error rate to e for a time T; exposed to a share x of traffic.
+
+The failed requests equal x times N over W, times T, times e. The share of the budget spent is that, divided by the budget, one minus s, times N. The N cancels, and the share of budget becomes: x times e, over one minus s, times T over W.
+
+The budget spent is proportional to x, the canary size; to e, how bad the release is; and to T, the time to detect and roll back. Release patterns shrink x; observability and rollback shrink T; gates shrink the chance that e is large.
+
+The factor e over one minus s is the burn rate, b. At s equal to 99.95 per cent and e equal to 2 per cent, b is 40. So full traffic exhausts a 28-day budget in 672 hours over 40, which is 16.8 hours. A 5 per cent canary burns at b equal to 2, that is, it would exhaust the budget in 14 days. These come from the deck's calculation script.
+
+The approximation ignores the baseline error rate, as Lista L13, question 4, does.
+
+Three point eleven, deploying versus releasing, CD chapter 10.
+
+Deploy is not release: ship code dark, turn it on with a feature flag, and turn it off without a deploy.
+
+Blue-green deployments: two identical environments; switch the router; switch back to roll back.
+
+Canary releasing: expose a small share of users first; compare error rates and latency before widening.
+
+Rollback is a feature: rehearse it. Schema migrations must be backward compatible: expand, migrate, contract.
+
+For LLM features: release a new prompt or model version as a flag or a canary too, with the eval suite as the promotion check.
 
 The key idea: the cheaper it is to undo a change, the less you depend on catching every defect in review.
 
-Recap of part four. Separate deploy from release with flags, blue-green and canaries; rehearse rollback; migrate schemas by expand, migrate, contract; promote prompts and models through evals.
+Three point twelve, blue-green deployments, CD chapter 10, printed page 261. The figure: users go to a router. The router sends all traffic to green, version x, in production. Blue, version x plus one, is warming up and being smoke-tested; a dashed arrow shows the router sending traffic to blue after the switch.
 
-Checklist for part four. You should be able to explain deploy versus release and how it changes how much you rely on review.
+Deploy the new version to the idle environment, warm it up, smoke-test it. Release means changing the router; according to CD, the switchover "can typically be performed in much less than a second". Rollback means switching the router back; the old environment is still running.
 
-Part five. Observability and AI-assisted incident response.
+Watch out for the database: both colours usually share it, so schema changes must work with both versions: expand, migrate, contract.
 
-Four points. The Google SRE book, Introduction: SLOs and error budgets. Reliability is a target, and the budget decides how fast you may change things. The rules file adds SLIs, the indicators, and says that SLIs, SLOs and error budgets decide how much risk a release may take. Traces and spans connect a user request across services; logs and metrics alone rarely localise a fault. The rules file defines the three signals: logs are events, metrics are aggregates, and traces follow a request across services, made of spans. Agents help with triage: summarise alerts, correlate a spike with recent deploys, read traces, and propose a likely cause and a rollback, or draft a runbook step. That is from CS146S Fall 2025 week nine and the Resolve dot ai posts. And keep actions human-approved, or limited to pre-approved, reversible runbook steps: restart, roll back, scale up.
+Three point thirteen, canary releasing, CD chapter 10, printed page 263. The figure: users go to a router or flag, which sends 95 per cent of traffic to version x and 5 per cent to version x plus one; both feed a comparison of errors, latency and evals.
 
-The deck draws the incident flow as five boxes. An alert. Agent triage, read-only. A hypothesis plus evidence. A human approves a runbook action. And a postmortem that produces a new test or eval.
+The book's definition: "Rolling out a new version of an application to a subset of the production servers to get fast feedback without impacting the majority of users".
 
-The rules file adds Agile Application Security, chapter thirteen, Operations and OpSec: harden and monitor the build and deployment chain itself, meaning pipeline credentials, runners, and artifact integrity.
+The promotion rule is decided in advance: widen only if the canary's error rate and latency are no worse than the baseline's, and, for LLM features, its online eval scores too.
 
-Recap of part five. Error budgets set the pace of change; traces localise faults; agents triage read-only; humans approve reversible actions; every incident becomes a test or eval.
+Assignment must be sticky per user, or one user sees both versions. That is code item 4, in C sharp.
 
-Checklist for part five. You should be able to say what an incident-triage agent may do on its own and what needs a human.
+Three point fourteen, expand, migrate, contract: schema changes you can roll back. The deck draws four steps. One, expand: add the new column, nullable. Two, deploy code that writes both columns and reads the old one. Three, migrate the data, and switch reads to the new column. Four, contract: drop the old column, later. A brace under all four says every step can be rolled back by redeploying the previous version.
 
-Part six. Measuring.
+A destructive migration, a drop or a rename, in the same pull request as the code that needs it makes rollback impossible: the old code no longer matches the schema.
 
-DORA's software delivery metrics. Accelerate, chapter two, Measuring Performance, introduced four measures and found that high performers do better on throughput and stability: no trade-off. The rules file names those four: throughput is deployment frequency and lead time for changes, from commit to production; stability is change failure rate and time to restore service. DORA's current guide lists five, in a table with a group, a metric and a meaning.
+That is why the gate stack treats the migrations folder as a protected path: an agent pull request that touches it goes to a human, who checks that it is the expand step only.
 
-Throughput group, three metrics. Change lead time: commit to running in production. Deployment frequency: how often you deploy to production. Failed deployment recovery time: the time to recover from a deployment that failed.
+The same pattern applies to API contracts and to prompt formats that other services parse.
 
-Instability group, two metrics. Change fail rate: the share of deployments that need immediate intervention. Deployment rework rate: the share of deployments that are unplanned fixes for production issues.
+Three point fifteen, headless agents in CI. The deck shows a Claude Code command line. In words: it runs Claude Code in print mode with one task, "fix the failing test in the dates test file; do not edit tests", asks for JSON output, and passes an allowed-tools list of read, edit, and the bash tool restricted to pytest commands.
 
-The source is DORA's metrics guide; check the exact definitions there. The rules file adds: measure the system, not individuals, and do not turn the metrics into targets for teams.
+The print flag runs one task without a user interface. The JSON output format gives a single machine-readable result. The allowed-tools flag bounds what the agent may run. These flags are as listed by the claude help command; older docs write the pytest pattern with a colon before the star.
 
-Worked code: computing the metrics from deploy records. The input is one record per production deployment, from CI and incident tooling, plus the number of weeks covered. In order. Collect the failed deployments. Deploys per week is the number of deployments divided by the weeks. Median lead time in hours is the median, over every commit of every deployment, of deployment time minus commit time. Change fail rate is failed deployments divided by all deployments. Median recovery time in hours is the median, over failed deployments, of restored time minus deployed time, or nothing if none failed. Rework rate is the number of unplanned-fix deployments divided by all deployments. Then split the records by origin, agent PR versus human PR, and compute both sets. With a few dozen deployments, put bootstrap intervals on the differences, as in Class 11. The trap: a recovery median over an empty list, which is why it returns nothing when no deployment failed.
+Bound time and turns too: a timeout in minutes on the CI job. The turn-limit flag, max turns, appears in the headless docs but not in the help output of the version used for this deck; check yours.
 
-The rules file's version uses pandas on a PR log: read the CSV with the first commit and deployed times parsed as dates, compute lead time in hours as their difference, and group by the kind of author, reporting the median lead time, the change failure rate as the mean of a caused-incident flag, and the count. Report the count, so the reader sees the sample size.
+The CI runner is the sandbox: ephemeral, no production credentials, egress restricted. Codex and Copilot offer similar agent modes that open pull requests; see their docs.
 
-What the evidence says, and does not. DORA 2025, "State of AI-assisted Software Development": "AI's primary role is as an amplifier, magnifying an organization's existing strengths and weaknesses." Returns come from the surrounding system, not the tools: teams with strong platforms, small batches and good testing benefit more. The companion DORA AI Capabilities Model describes seven capabilities that amplify the benefits. DORA 2024: AI adoption was associated with lower delivery throughput and stability, despite gains in individual productivity, flow and satisfaction. The METR randomized trial, 2025: experienced developers on their own mature repositories took 19 per cent longer with early-2025 AI tools, while believing they were 20 per cent faster, as in Class 11.
+The pitfall: issue and pull request text are attacker-controlled input to a privileged agent, as in Class 10. Restrict who can trigger the agent, and give its token the narrowest permissions.
 
-Reading these together. Survey associations are not causal, and one randomized trial is one setting. None of them measures your team. The consistent message: small batches, strong tests, fast feedback and good platforms decide whether AI helps. The rules file puts it as a method: treat "AI made us faster" as a hypothesis to test with lead time, change failure rate and rework, per change type.
+Three point sixteen, the issue-to-PR pipeline. The deck draws five boxes. An issue labelled "agent" by a maintainer. A workflow on an ephemeral runner. The agent: branch, code, tests, pull request. The gates: tests, lint, Semgrep, evals. Human review and merge. A dashed arrow returns from the gates to the agent: failures are fed back to the agent, with N attempts at most.
 
-Measuring your own impact. The deck has two columns. Measure: lead time, change fail rate, rework and recovery, split by agent versus human PRs; review time and review rounds per PR; revert rate and escaped defects; and tokens and money per merged PR. Do not optimise: lines of code generated; the share of code "written by AI"; suggestion acceptance rate; and the number of PRs opened.
+The case studies come from CS146S Fall 2026 week 8: Stripe's "Minions", one-shot end-to-end coding agents; Spotify's background coding agent, used for fleet-wide migrations; Ramp's background agent; and LangChain's Open SWE as an open-source reference.
 
-Goodhart's law: a measure that becomes a target stops measuring. Output metrics are easy to inflate with agents. Cost matters too: CS146S Fall 2026 week ten asks "Does AI Spending Translate to Faster Shipping?" Track spend next to the delivery metrics.
+The common pattern in those write-ups: a sandboxed environment per task, the same CI as humans, small pull requests, and a human approving merges.
 
-Recap of part six. Four DORA metrics in Accelerate, five in the current guide, grouped into throughput and instability. Compute them from deploy records, split by origin, with intervals. The evidence says AI amplifies the system. Measure outcomes and cost; never optimise output counts.
+The software-factory idea, from Fall 2026 week 9, extends this to many parallel agents working through a backlog, which multiplies the load on the right-hand side of the picture.
 
-Checklist for part six. You should be able to name the five metrics and their groups, and the four from Accelerate. You should be able to say what DORA 2024 and METR each measure. You should be able to design a fair two-week comparison of agent and human PRs, matching task type and size.
+Three point seventeen, a sketch of a GitHub Actions workflow. Described as order of operations: the workflow triggers when an issue is labelled. Its single job runs only if the label's name is "agent". It runs on an Ubuntu runner with a 30-minute timeout. Its token has write permission on contents, pull requests and issues, and nothing else. Step one checks out the repository. Step two runs Anthropic's Claude Code action, version 1, passing the Anthropic API key from the repository secrets and a prompt that says: implement this issue, by its number, and open a pull request; run the test suite before finishing; never edit files in the golden tests folder.
 
-Support part one. Pitfalls.
+The inputs, the API key and the prompt, are as in the action's usage docs for version 1. Branch protection, not the prompt, enforces that tests pass and that a human approves.
 
-The error is agent PRs that bypass gates "because they are small". The correction: every change goes through the same pipeline.
+Three point eighteen, trust boundaries of the agent job. The figure: on the left, the issue or comment text, marked untrusted, flows "as data" into the agent in an ephemeral runner. A dashed boundary around the agent encloses three resources: the job token, limited to contents and pull requests; the network, restricted; and the secrets, the API key only, nothing for production. The only exit is a branch and a pull request, which go to the gates and then a human.
 
-The error is production secrets, or long-lived write tokens, available to the CI job that runs the agent. The correction: scoped, short-lived tokens and no production credentials.
+The lethal trifecta, from Class 10: private data, plus untrusted input, plus a way to send data out. The job must never have all three; remove production secrets first.
 
-The error is letting anyone trigger the agent with an issue or comment. The correction: only maintainers can label.
+And never paste the comment-body expression of the GitHub event directly into a shell line. Pass untrusted text through an environment variable or a file. That is Lista L13, question 6.
 
-The error is a pipeline that agents can modify in the same PR they are gated by. The correction: protected paths that need a human.
+Three point nineteen, observability and AI-assisted incident response.
 
-The error is measuring success by PR count or AI-generated lines while review queues and change fail rate grow. The correction: lead time and failure rate.
+The Google SRE book, Introduction: SLOs and error budgets. Reliability is a target, and the budget decides how fast you may change things.
 
-The error is comparing agent and human PRs without matching task type and size. The correction: match them, and report counts.
+Traces and spans connect a user request across services; logs and metrics alone rarely localise a fault.
 
-The error is flaky tests retried into green. The correction: the gate stops meaning anything; fix the flakiness.
+Agents help with triage: summarise alerts, correlate a spike with recent deploys, read traces, and propose a likely cause and a rollback. Sources: CS146S Fall 2025 week 9, and Resolve.ai's posts.
 
-The error is no rollback path, with feature flags and backward-compatible migrations added only after the first incident. The correction: build them first.
+Keep actions human-approved, or limited to pre-approved, reversible runbook steps: restart, roll back, scale up.
 
-The error is auto-remediation or incident agents with write access to production and no approval step. The correction: read-only triage, human-approved actions.
+The deck draws the flow: an alert; agent triage, read-only; a hypothesis plus evidence; a human approves a runbook action; and a postmortem that leads to a new test or eval.
 
-The error is huge agent PRs that pass CI but cannot be reviewed. The correction: size limits.
+Three point twenty, three classes of action for an incident agent. The deck draws three boxes, with irreversibility and blast radius increasing from left to right.
 
-Support part two. Key rules sheet.
+Class A, the agent alone: read logs, metrics and traces; correlate with deploys; post a summary.
 
-The pipeline. Pause. Commit stage, acceptance tests and evals, risk-based review, deploy then release behind a flag; build once, promote.
+Class B, pre-approved and reversible: roll back via the pipeline; flip a flag off; scale within limits. Each action is logged and announced.
 
-The six gates. Pause. Format and build; tests with changed-test detection; SAST, SCA and secrets; evals with a threshold; size and path limits; human review by risk.
+Class C, the human decides: data repair, credential rotation, deleting anything, and any write outside the runbook.
 
-Headless bounds. Pause. One task, JSON output, an allowed-tools list, a turn limit, an ephemeral runner.
+The test for class B: the action is undone by a known step, such as redeploying the previous artifact or flipping the flag back; it is bounded by configuration; and it is executed through the existing tooling.
 
-Release safety. Pause. Flags, blue-green, canary, rehearsed rollback, expand-migrate-contract.
+Everything the agent did goes in the incident timeline, so the postmortem can review the agent too. Lista L13, question 8, classifies eight concrete actions; it is in-class exercise 2.
 
-DORA's five. Pause. Change lead time, deployment frequency, failed deployment recovery time; change fail rate, deployment rework rate.
+Recap of part three. Order machine gates by cost over rejection rate and put review last by policy; that halves reviewer load in the example. Smaller batches make each deployment less likely to fail and easier to diagnose and undo, without changing the total defect count. A gate the change can edit is not a gate. Build once and promote by hash. Error-budget exposure is proportional to traffic share, severity and time to roll back. Separate deploy from release with flags, blue-green and canaries, and make schema changes expand-migrate-contract. Run headless agents with a fixed task, an allow-list, a narrow token, an ephemeral runner and limits, ending in a pull request. And let incident agents read alone, act only through pre-approved reversible steps, and leave everything else to a human.
 
-The evidence. Pause. AI is an amplifier; DORA 2024 found lower throughput and stability; METR found 19 per cent longer against 20 per cent believed faster.
+Checklist for part three. You should be able to list the classic and the agent-specific reasons to fail the commit stage; map CD's CI practices to agent rules; state and prove proposition 1 by the exchange argument; compute the share of changes reaching review; state propositions 2, 3 and 4 with their proofs and limits; derive the share of error budget spent; explain blue-green, canary and expand-migrate-contract; describe a headless run and its trust boundaries; and sort incident actions into classes A, B and C.
 
-Support part three. Implementation routines, described.
+Part four. Worked examples.
 
-Routine one, the headless run: task prompt, JSON output, tool whitelist, turn limit. Trap: a prompt instruction where a tool restriction was needed.
+The deck works six examples, all from Lista L13.
 
-Routine two, the issue-to-PR workflow: label trigger with a condition, minimal permissions, checkout, the agent action with secrets and a turn cap, then PR creation. Trap: broad token permissions.
+Worked example one: the commit stage. This is Lista L13, question 1, built on CD chapter 3, printed page 61, PDF page 95, and chapter 7.
 
-Routine three, the protected-path gate: diff names against main, match protected prefixes, fail with the list. Trap: letting the PR edit the gate.
+The problem. A team that merges many agent pull requests lists candidate checks with their run times on one runner, in minutes. Compile with warnings as errors: 1.5. Unit tests: 3.0. Format, lint and type check: 0.5. Static analysis on the diff: 1.0. Secret scan: 0.3. Software composition analysis, the dependency advisories: 0.7. Integration tests with a database container: 9. The full LLM eval suite, 40 tasks times 3 trials: 25. UI acceptance tests: 35. Capacity test: 60.
 
-Routine four, DORA from deploy records: per-week deployments, median lead time over commits, fail rate, median recovery over failures, rework rate, split by origin. Trap: comparing tiny samples without intervals.
+Part a: which checks go into the commit stage, and which later? Use CD's guidance on build time. Part b: what is the commit-stage time when run sequentially, and when the checks that do not need the binary run in parallel? Unit tests do need the binary. Part c: why does this stage matter more when most pull requests come from agents?
 
-Support part four. Reading route and lab.
+Pause here and work it out before you go on.
 
-Books. Humble and Farley, Continuous Delivery, chapter one, The Problem of Delivering Software; chapter three, Continuous Integration; chapter five, Anatomy of the Deployment Pipeline; chapter seven, The Commit Stage; and chapter ten, Deploying and Releasing Applications. Forsgren, Humble and Kim, Accelerate, chapter two, Measuring Performance; chapter four, Technical Practices; and chapter five, Architecture. Kleppmann, Designing Data-Intensive Applications, chapter one, on reliability. Bell and colleagues, Agile Application Security, chapter thirteen, Operations and OpSec.
+Part a. The method is the time budget: "ten minutes is about the limit, five minutes is better", page 61. The commit stage holds compile, unit tests, lint and type check, static analysis, the secret scan and the composition analysis: all fast, and each able to reject a change on its own. Acceptance holds the integration tests and the full eval suite; later still come the UI and capacity tests. LLM-facing changes may run a small smoke eval at commit time.
 
-Web. DORA, "State of AI-assisted Software Development 2025"; DORA's software delivery metrics guide; the DORA 2024 report; the Google SRE book; the METR trial; the claude-code-action usage docs; Claude Code headless and GitHub Actions workflows; the GitHub Copilot docs and the OpenAI Codex docs; an observability primer on traces and spans; and the Spotify, Stripe Minions and Ramp background-agent posts, and Open SWE.
+Part b. Sequential: 1.5 plus 3.0 plus 0.5 plus 1.0 plus 0.3 plus 0.7 equals 7.0 minutes. Parallel: the critical path is compile then unit tests, 1.5 plus 3.0, which is 4.5 minutes. The deck's timeline shows compile and unit tests in sequence ending at 4.5, the four short checks running alongside from time zero, and a dashed line at 5 marking the book's "better" target.
 
-The lab is lab 13, delivery-impact. Three tasks. One, build a GitHub Actions pipeline in which an agent opens a PR from an issue label. Two, the PR must pass tests, lint, Semgrep and the Unit 11 eval before a human reviews it. Three, run it for two weeks on real work alongside your own PRs. The measurable output: lead time and change-failure rate for agent PRs versus your own PRs over the two weeks, with counts so the reader sees the sample size; and the share of agent PRs that passed all gates on the first attempt. Deliverables: workflow files, the metrics script and table, transcripts of two agent runs, and a 300-word reflection.
+Part c. Agents iterate against the commit stage: fast, strict feedback is something they act on within the same run.
 
-Support part five. Self-test.
+The answer: 7.0 minutes sequential, 4.5 minutes parallel; the slow checks move to later stages.
 
-Question one. What belongs in the commit stage, and why must it stay fast? Pause.
+Worked example two: ordering the gates. This is Lista L13, question 2.
 
-Question two. Which gates would you add to a commit stage specifically because changes are AI-written, and which might you skip for human PRs? Why? Pause.
+The problem. Five gates; the pipeline stops at the first rejection; costs are in minutes; rejection probabilities were measured on past agent pull requests and are assumed independent. G1, format, lint and type check: cost 1, rejection 0.20, ratio 5. G2, unit and integration tests: cost 8, rejection 0.25, ratio 32. G3, static analysis, composition analysis and secret scan: cost 3, rejection 0.05, ratio 60. G4, the eval suite: cost 20, rejection 0.10, ratio 200. G5, human review: cost 30, rejection 0.15, no ratio, because its place is set by policy.
 
-Question three. Map three practices from Continuous Delivery chapter three to rules for an agent. Pause.
+Part a: the expected cost of "review first, CI later", in the order G5, G4, G2, G3, G1. Part b: keeping review last, the best order of G1 to G4 and its cost. Part c: the share of pull requests reaching the human, and reviewer minutes per pull request.
 
-Question four. Why must the agent-triggering workflow restrict who can label issues? And why should the agent's CI job not be able to edit the workflow that gates it? Pause.
+Pause here and work it out before you go on.
 
-Question five. Explain deploy versus release. How does that change how much you rely on review? Pause.
+Part a. The expected cost is 30, plus 0.85 times 20, plus 0.85 times 0.9 times 8, plus 0.85 times 0.9 times 0.75 times 3, plus 0.85 times 0.9 times 0.75 times 0.95 times 1. That is 30 plus 17 plus 6.12 plus 1.72125 plus 0.5450625, which is 55.39 minutes.
 
-Question six. Name DORA's five metrics and say which are throughput and which instability. Then define the four from Accelerate and group them. Pause.
+Part b. By proposition 1, sort the machine gates by cost over rejection: G1 at 5, G2 at 32, G3 at 60, G4 at 200, then G5. The expected cost is 1, plus 0.8 times 8, plus 0.8 times 0.75 times 3, plus 0.8 times 0.75 times 0.95 times 20, plus 0.8 times 0.75 times 0.95 times 0.9 times 30. That is 1 plus 6.4 plus 1.8 plus 11.4 plus 15.39, which is 35.99 minutes. A brute force over the 24 orders of G1 to G4 gives the same order, according to the list's checker script.
 
-Question seven. Why is "share of code written by AI" a poor target, and a poor success metric? Pause.
+Part c. The share reaching review is 0.8 times 0.75 times 0.95 times 0.9, which is 0.513. Reviewer time is 0.513 times 30, which is 15.39 minutes per pull request, against 30 in order a.
 
-Question eight. DORA 2024 and METR both report negative results. What exactly does each measure? Pause.
+The answer: part a, 55.39 minutes; part b, G1, G2, G3, G4, G5 at 35.99 minutes; part c, 51.3 per cent reach review, at 15.39 reviewer minutes per pull request.
 
-Question nine. How would you design a fair comparison of agent PRs and human PRs over two weeks? Pause.
+The interpretation: 35 per cent less expected cost and half the human attention. The rejection rates are measured, not assumed: re-estimate them as the agent or the codebase changes, and re-sort.
 
-Question ten. What may an incident-triage agent do on its own, and what needs a human? Pause.
+Worked example three: DORA metrics from a log. This is Lista L13, question 3, built on Accelerate chapter 2, PDF pages 47 to 50.
 
-Support part six. Glossary.
+The problem. Production deployments from 2 November to 15 November 2026, two weeks, one change each. Ten deployments, given as origin, first commit, deployed time, whether it failed, and when it was restored.
 
-Deployment pipeline: the automated path every change takes from commit to release.
+D1, human: first commit 2 November at 09:00, deployed 2 November at 15:00, no failure.
 
-Commit stage: the fast first stage that builds, unit-tests and statically analyses a change in minutes.
+D2, agent: first commit 2 November at 10:00, deployed 3 November at 10:00, failed, restored 3 November at 11:30.
 
-Build once, promote: producing one artefact and moving the same one through every stage.
+D3, human: 3 November at 08:00, deployed 3 November at 12:00, no failure.
 
-Trunk-based development: integrating small changes to the main branch at least daily.
+D4, agent: 4 November at 09:00, deployed 4 November at 13:00, no failure.
 
-Headless agent: an agent run non-interactively on one task, usually in CI.
+D5, agent: 5 November at 14:00, deployed 6 November at 10:00, no failure.
 
-Ephemeral runner: a throwaway CI machine that acts as the agent's sandbox.
+D6, human: 6 November at 09:00, deployed 9 November at 09:00, failed, restored 9 November at 13:00.
 
-Issue-to-PR pipeline: a workflow where a labelled issue makes an agent open a pull request for review.
+D7, agent: 9 November at 10:00, deployed 9 November at 12:00, failed, restored 9 November at 12:30.
 
-Branch protection: repository rules that require passing checks and approvals before merging.
+D8, human: 10 November at 09:00, deployed 10 November at 17:00, no failure.
 
-Feature flag: a switch that releases or hides deployed code without a new deploy.
+D9, agent: 11 November at 09:00, deployed 12 November at 09:00, no failure.
+
+D10, agent: 12 November at 13:00, deployed 13 November at 09:00, no failure.
+
+Part a: compute deployment frequency, median lead time, change fail rate and median time to restore, for all deployments, for agent ones and for human ones. Which are throughput and which stability? Part b: a manager concludes "human changes are safer and faster". Reply.
+
+Pause here and work it out before you go on.
+
+The method. Lead time is the deployed time minus the first commit, "from code committed to code successfully running in production". Restore time is the restored time minus the deployed time, for failed deployments only.
+
+The lead times in hours: D1 6, D2 24, D3 4, D4 4, D5 20, D6 72, D7 2, D8 8, D9 24, D10 20. The deck draws them as horizontal bars, agent and human in two colours.
+
+All ten, sorted: 2, 4, 4, 6, 8, 20, 20, 24, 24, 72. The median is the average of the fifth and sixth, 8 plus 20 over 2, which is 14 hours.
+
+Agent: 2, 4, 20, 20, 24, 24; the median is 20 hours. Human: 4, 6, 8, 72; the median is 6 plus 8 over 2, which is 7 hours.
+
+The human mean would be 22.5 hours. The 72-hour outlier, D6, which spans a weekend, is why lead time is reported as a median.
+
+The other metrics. Frequency: 10 deployments over 2 weeks is 5 per week, 3 agent and 2 human. Change fail rate: 3 out of 10, 0.30 overall; agent 2 out of 6, 0.333; human 1 out of 4, 0.25. Restore times: D2 1.5 hours, D6 4 hours, D7 0.5 hours; the median is 1.5 hours overall, 1.0 hour for agents, being the average of 1.5 and 0.5, and 4 hours for humans. Throughput is frequency and lead time; stability is change fail rate and time to restore.
+
+The summary table. All: 10 deployments, 5.0 per week, lead time 14.0 hours, change fail rate 0.300, restore 1.5 hours. Agent: 6, 3.0 per week, 20.0 hours, 0.333, 1.0 hour. Human: 4, 2.0 per week, 7.0 hours, 0.250, 4.0 hours.
+
+Part b, the reply. Six and four deployments cannot support that conclusion. One more failure moves a rate by 17 to 25 points. The 95 per cent Wilson intervals for the change fail rate run from 0.097 to 0.700 for agents, and from 0.046 to 0.699 for humans. A bootstrap 95 per cent interval for the difference runs from minus 0.50 to 0.67, from the deck's calculation script. The agent group also restores faster. And the groups are not matched on task type or size, which is example four.
+
+The interpretation: report counts next to every rate, and collect more weeks before deciding anything.
+
+Worked example four: a fair comparison. This is Lista L13, question 7.
+
+The problem. Two weeks of deployments by origin and diff size, where small means at most 50 changed lines. Agent, small: 40 deployments, 4 failed. Agent, large: 10 deployments, 4 failed. Human, small: 20 deployments, 1 failed. Human, large: 40 deployments, 12 failed.
+
+Part a: the change fail rate of each origin, overall and within each size. Part b: standardise to the combined mix, 60 small and 50 large. Part c: design a comparison that supports a causal claim.
+
+Pause here and work it out before you go on.
+
+Part a. Overall: agent 8 out of 50, 0.16; human 13 out of 60, 0.2167. Agents look safer. Small: agent 4 out of 40, 0.10, versus human 1 out of 20, 0.05. Large: agent 4 out of 10, 0.40, versus human 12 out of 40, 0.30. Agents are worse in both strata.
+
+This is Simpson's paradox. 80 per cent of agent deployments are small, low risk, against 33 per cent of human ones, so the overall rates compare different mixes of work.
+
+Part b. The method is direct standardisation: apply each origin's stratum rates to one common mix, with weights 60 over 110 and 50 over 110. Agent: 60 times 0.10 plus 50 times 0.40, all over 110, is 26 over 110, which is 0.2364. Human: 60 times 0.05 plus 50 times 0.30, all over 110, is 18 over 110, which is 0.1636. On the same mix, the agent change fail rate is about 7 points higher.
+
+Part c, the design. Take a backlog of eligible issues, stratify by type and expected size, and randomise each issue to agent or human: the METR design, from Class 11. The lab's "decide per issue before you start it" is the weak version of this. Use the same pipeline and gates for both, and fix the outcome metrics in advance: lead time, change fail rate, rework, review time, and money per merged pull request. Report counts per stratum and intervals; never compare all agent pull requests with all human pull requests unstratified.
+
+The answer: part a, 0.16 versus 0.2167 overall, but agents worse in each stratum; part b, 0.2364 versus 0.1636.
+
+Worked example five: an error budget for a release. This is Lista L13, question 4.
+
+The problem has three parts. Part a: an availability SLO of 99.9 per cent over 30 days. How many minutes of unavailability are allowed? Two incidents lasted 12 and 25 minutes: what is left, in minutes and as a share? Part b: a request-based SLO, 99.95 per cent of requests succeed over 30 days, with 50 million requests per window, spread evenly. An agent-written version raises the error rate to 2 per cent until it is noticed after 2 hours. How many requests fail if it is released to everyone, and how many as a 5 per cent canary? What share of the budget is that? Part c: given part a, what should happen to the large agent-written refactoring queued for release?
+
+The method: B equals one minus s, times W, or one minus s, times N. Failed requests equal x times N over W, times T, times e, from the error-budget frame. Ignore the baseline error rate.
+
+Pause here and work it out before you go on.
+
+Part a. W is 30 times 24 times 60, which is 43,200 minutes. B is 0.001 times 43,200, which is 43.2 minutes. Used: 12 plus 25, which is 37. Left: 6.2 minutes, which is 6.2 over 43.2, or 14.35 per cent.
+
+Part b. Allowed failures: 0.0005 times 50,000,000, which is 25,000. Requests per hour: 50,000,000 over 720 hours, which is 69,444.4. Released to everyone, x equal to 1: 69,444.4 times 2 hours times 0.02, which is 2,777.8 failed requests, 11.1 per cent of the budget. As a 5 per cent canary, x equal to 0.05: 0.05 times 2,777.8, which is 138.9 failed requests, 0.56 per cent of the budget.
+
+Part c. With 14 per cent of the budget left, risky changes wait, or ship behind a flag and a canary with automatic rollback. SRE practice is to slow or freeze feature releases when the budget is exhausted and to spend the effort on reliability.
+
+The answer: part a, a 43.2-minute budget, with 6.2 minutes, 14.35 per cent, left; part b, 2,777.8 failed requests, 11.1 per cent, versus 138.9, 0.56 per cent; part c, canary or wait.
+
+The interpretation: the budget, not the author, agent or human, decides how much risk a release may take. Halving the detection time T halves both numbers. The numbers come from the list's L13 checker; canary releasing is CD chapter 10, printed page 263, PDF page 297.
+
+Worked example six: build once. This is Lista L13, question 10.
+
+The problem. The pipeline runs the dotnet publish command from the head of main in every stage: test, staging, and production two hours later. The LLM feature reads its prompt from a text file in the prompts folder at build time, and reads the model identifier from an environment variable set by hand in each environment. An agent pull request merged between the staging and production builds.
+
+The figure draws main as a line with three commits, c1, c2 and c3, where c3 is the agent pull request. Build 1, for the test environment, comes from c1. Build 2, for staging, comes from c2. Build 3, for production, marked in red, comes after c3.
+
+Part a: what reached production, and what had been tested? Part b: redesign so that what is tested is what is deployed. Part c: how would you try a new prompt on 5 per cent of users, switchable off in seconds? This is built on CD chapter 5, "Only Build Your Binaries Once", printed page 113, PDF page 147, and chapter 10, printed pages 261 to 263, PDF pages 295 to 297.
+
+Pause here and work it out before you go on.
+
+Part a. Production got build 3: a later commit, including the agent pull request, that no stage tested, compiled in a different context, with a prompt and a model identifier that may differ from staging. CD page 113: "Every time you compile the code, you run the risk of introducing some difference."
+
+Part b, the redesign. Build once in the commit stage; version the artifact by commit hash; store it in an artifact repository; and promote the same artifact, checking its hash, through test, staging and production. That is proposition 4. Inject only environment-specific configuration at deploy time, from version control, never by hand. Treat the prompt version and the model identifier as released configuration, recorded with every deploy and every logged response, as in Class 12.
+
+Part c. Deploy both prompt versions dark. Release with a flag or canary sending 5 per cent of traffic to the new one. Compare eval scores, error rates and latency. Then widen, or flip the flag off, with no redeploy.
+
+The interpretation: with agents merging all day, "rebuild from head" is no longer an edge case; it is the normal case.
+
+Recap of part four. The commit stage holds the fast, independently rejecting checks and runs in 4.5 minutes in parallel. Sorting gates by cost over rejection rate cut expected cost from 55.39 to 35.99 minutes and halved reviewer minutes. DORA metrics from ten deployments cannot separate agents from humans. Stratifying by size reverses the naive comparison, which is Simpson's paradox. Error budgets set release risk, and a canary cuts exposure twentyfold. And building once is the only way to ship what you tested.
+
+Checklist for part four. You should be able to reproduce the 7.0 and 4.5 minute commit-stage times; the 55.39 and 35.99 minute gate costs and the 0.513 review share; the medians 14, 20 and 7 hours, the fail rates 0.30, 0.333 and 0.25, and why the manager's conclusion fails; the standardised rates 0.2364 and 0.1636; the 43.2-minute budget and the 2,777.8 and 138.9 failed requests; and the build-once redesign.
+
+Part five. Code.
+
+The deck has four code items: three in Python and YAML, and one in C sharp. None is read aloud.
+
+Code one, in Python: a protected-path checker that does not leak. This is Lista L13, question 5, and the list's protected-paths script.
+
+It reads the output of git diff in name-status mode, tab-separated, which shows deletions and both sides of a rename. It holds two sets: the protected top-level folders, the GitHub folder and the migrations folder; and the test folder names, tests and test.
+
+A helper, is test, returns true if any folder in the path, apart from the file name itself, is a test folder, or if the file name starts with "test" followed by an underscore.
+
+The main routine, reasons, takes the name-status text and returns a list of reasons. For each line, a blank line yielding nothing, split it on tabs into a status letter and one or more paths; a rename has two paths, and both are checked. For each path: if its first folder is a protected top-level folder, report "protected path"; otherwise, if it is a test, report "deleted test" when the status is D for delete, and "test changed" otherwise.
+
+The entry point reads the diff from standard input, prints "Needs human review" followed by the reasons if there are any, or "No protected changes" otherwise, and exits with status 1 if anything was found, and 0 if not.
+
+The sample input has seven lines: a modified orders service source file; a modified orders test; a deleted refunds test; an added agent workflow file in the GitHub workflows folder; a modified tax test nested inside the orders source folder's own tests folder; a migration renamed out of the migrations folder into a db folder; and a modified docs readme.
+
+The observed output, with exit code 1, lists five reasons: test changed for the orders test; deleted test for the refunds test; protected path for the agent workflow; test changed for the nested tax test; and protected path for the migration under its old name.
+
+How to verify it: the naive version, a starts-with check on the GitHub, tests and migrations prefixes over name-only output, flags 3 and misses the nested test and the renamed migration. This version flags all 5. That naive version is the code pattern given in the unit rules file; the deck's version supersedes it. In CI, pipe the name-status diff of main against the pull request head into the script, with the script taken from the base branch, because of proposition 3.
+
+Code two, in Python: DORA metrics from a deploy log. It uses pandas. A constant sets the window to 2 weeks. The routine, dora, takes a table of deployments and returns one row. Step one: lead time in hours is the deployed time minus the first commit, in seconds, divided by 3,600. Step two: restore time in hours is the restored time minus the deployed time, likewise. Step three: return the count; deployments per week, the count over the weeks; the median lead time; the change fail rate, the mean of the failed column; and the median restore time over failed deployments only.
+
+The script reads the deploy log CSV, parsing the three time columns as dates, computes the row for all deployments and one row per origin, and prints the table rounded to four places.
+
+This is the same computation as the list's dora script. Verify against the hand calculation: on the worked example three log it must print, for all, 10, 5.0, 14.0, 0.3 and 1.5; for agent, 6, 3.0, 20.0, 0.3333 and 1.0; for human, 4, 2.0, 7.0, 0.25 and 4.0. The check script asserts exactly these. The lab's metrics script does the same from its pull-request CSV, with lead time measured from first commit to merge.
+
+Code three, in YAML: the gates every pull request must pass. The workflow, named gates, triggers on every pull request. Its one job runs on an Ubuntu runner with a 20-minute timeout and a read-only token on contents. The steps: check out the repository; set up Python 3.12; install the requirements; run ruff, then pytest in quiet mode, then a Semgrep scan that fails on findings, each only if the previous passed; and finally run the smoke subset of your Lab 11 eval runner, marked as a placeholder.
+
+This is Lab 13, task 2, with tools as in Labs 10 and 11. The token is read-only because the gate job needs no write access. To verify: open a pull request that breaks each gate on purpose, a lint error, a failing test, a Semgrep finding; each must turn the check red, and branch protection must block the merge.
+
+Code four, in C sharp: sticky canary assignment for a prompt version. A function, Bucket, takes a flag name and a user identifier. It hashes the string made of the flag name, a colon and the user identifier with SHA-256, reads the first four bytes of the hash as an unsigned integer, and returns its remainder modulo 100: a bucket from 0 to 99, stable per flag and user. A second function, Is On, returns true when the bucket is below the rollout percentage. The demo counts how many of 10,000 synthetic users are on for the flag "prompt v2" at 5 per cent, and prints the count.
+
+Hashing the flag and the user together gives each user a stable bucket: the same user always sees the same prompt. Widening from 5 per cent to 20 per cent only adds users, because a bucket below 5 is also below 20.
+
+Verified, as observed on dot NET 8: 457 of 10,000 users on, about 5 per cent; the same user gives the same answer twice; and 0 users are in the 5 per cent group but not in the 20 per cent group. Rollback means setting the percentage to 0.
+
+Recap of part five. The protected-path checker reads name-status output so it sees deletions, renames and nested tests, and it must run from the base branch. The DORA routine reproduces the hand-computed table. The gates workflow runs lint, tests, Semgrep and a smoke eval with a read-only token. The canary bucket is a hash of flag and user, stable and monotone in the percentage.
+
+Checklist for part five. You should be able to describe each routine's inputs, steps and outputs; say which two cases the naive checker misses; state the expected printout of the DORA routine; describe how to verify the gates; and explain why the hash-based bucket is sticky and why widening only adds users.
+
+Part six. The empirical side.
+
+Six point one, measuring delivery in practice.
+
+Where the data come from: version control and CI give first commit, pull request opened, merged, gate results and review rounds. The deploy tool gives which artifact went where, and when. The incident tool gives failures, restore times, and the change each traces to. Agent logs give tokens and money per run.
+
+Definitions to fix before you start: is lead time measured from first commit or from pull request opened, and to merge or to production? And what counts as a failure: a revert, a hotfix, an incident?
+
+Survey versus system data. Accelerate measured with surveys and coarse buckets, for lead time "less than one hour", "less than one day", and so on, pages 49 to 50, across many organisations. A team measures its own system from logs: exact, but one team, and few events.
+
+Do not optimise lines generated, the share "written by AI", acceptance rate, or pull requests opened.
+
+Six point two, comparing agent and human changes: threats and design.
+
+The threats. Selection: people give agents the easy issues, which is worked example four, Simpson's paradox. Small n: two weeks give a handful of failures, and intervals are wide, which is worked example three. Hidden rework: a fast agent pull request followed by a human fix-up pull request counts twice as a "success". Perception: self-reported speed-up is not measured time, as METR showed. Novelty and learning: the first weeks with a tool are not steady state.
+
+The design. Decide the assignment per issue before work starts, and randomise within strata of type and size. Use the same pipeline and gates for both groups. Fix the metrics and the analysis in advance. Link follow-up fixes to the change that needed them. Report counts, medians and bootstrap intervals; never a single rate.
+
+Six point three, what the evidence says, and does not.
+
+DORA 2025, State of AI-assisted Software Development: "AI's primary role is as an amplifier, magnifying an organization's existing strengths and weaknesses." Returns come from the surrounding system, not the tools. The companion DORA AI Capabilities Model describes seven capabilities that amplify the benefits.
+
+DORA 2024: AI adoption was associated with lower delivery throughput and stability, despite gains in individual productivity, flow and satisfaction.
+
+The METR randomised controlled trial, 2025: experienced developers working on their own mature repositories took 19 per cent longer with early-2025 AI tools, while believing they were 20 per cent faster. That is from Class 11.
+
+Reading these together. Survey associations are not causal, and one randomised trial is one setting; none of them measures your team. The consistent message: small batches, strong tests, fast feedback and good platforms decide whether AI helps. And cost matters too: CS146S Fall 2026 week 10 asks "Does AI Spending Translate to Faster Shipping?" Track spend next to the delivery metrics.
+
+Recap of part six. Fix the definitions and the data sources first; compare agent and human work only with randomisation within strata, the same gates, pre-fixed metrics and intervals; and read DORA 2024, DORA 2025 and METR as saying that the surrounding system decides whether AI helps.
+
+Checklist for part six. You should be able to list the four data sources, the two definitions to fix, the five threats to an agent-versus-human comparison and the five design rules, and summarise what DORA 2024, DORA 2025 and METR found and why none of them measures your team.
+
+Part seven. Pitfalls, as the deck lists them, in three groups, each said as the error and its correction.
+
+Gates that stop meaning anything.
+
+The error is a pipeline the agent can modify in the same pull request it is gated by, proposition 3. The correction: run checks from the base branch, and put CODEOWNERS on the GitHub folder.
+
+The error is flaky tests retried into green: the gate passes changes it should reject, and people learn to ignore red. The correction: quarantine and fix flaky tests, and never auto-retry silently.
+
+The error is agent pull requests that bypass gates "because they are small". The correction: every change takes the same path.
+
+The error is huge agent pull requests that pass CI but cannot be reviewed. The correction: a size limit is a gate too.
+
+The error is rebuilding per stage, so what you tested is not what you shipped, proposition 4. The correction: build once and promote.
+
+The pitfall box: "all checks green" on a pull request that deleted two tests is a pass of a weaker suite. Fail on changed and deleted tests, then let a human decide.
+
+The agent job as an attack surface.
+
+The error is that anyone can trigger the agent with an issue or comment. The correction: restrict the trigger to a label only maintainers can apply.
+
+The error is long-lived or broad tokens, such as write-all, in the agent's job. The correction: scope to contents and pull requests.
+
+The error is production secrets in the CI environment that runs the agent: with untrusted input and network access, that is the lethal trifecta, from Class 10. The correction: the API key only.
+
+The error is untrusted text interpolated into the shell: an expression inside a run step executes attacker content. The correction: pass it through an environment variable or a file.
+
+The error is persistent self-hosted runners: a compromised run plants code for the next one. The correction: ephemeral runners.
+
+The error is direct push to main, so the agent merges its own work. The correction: branch protection with a required human approval.
+
+Measuring and operating.
+
+The error is measuring "AI-generated lines" or pull-request count instead of lead time and change fail rate: output, not outcome.
+
+The error is comparing agent and human pull requests without matching task type and size: Simpson's paradox, worked example four.
+
+The error is reporting a rate without its count. "33 per cent versus 25 per cent" from 6 and 4 deployments says nothing.
+
+The error is turning DORA metrics into team targets. The correction: measure the system, not individuals.
+
+The error is an incident agent with write access to production and no approval step.
+
+The error is no rollback path, with flags and backward-compatible migrations added only after the first incident.
+
+Part eight. In-class exercises.
+
+There are four. Each question is read, then you pause, then the answer.
+
+Exercise one: review this agent workflow. This is Lista L13, question 6. List every problem, at least seven, what can go wrong for each, and the fix.
+
+The workflow, described. It is named agent-fix. It triggers whenever an issue comment is created. Its token has write-all permissions. Its single job runs only if the comment body contains "slash agent". It runs on a self-hosted runner. Its environment holds two secrets: the Anthropic API key and the production database URL. Its steps: check out the repository; run Claude in print mode with the prompt "do what this comment asks", followed by the comment body pasted directly into the shell command, with allowed tools bash, edit, read and web fetch, and with the flag that skips all permission prompts; and finally push the head directly to main.
+
+Pause here and work it out before you go on.
+
+The answer, eight problems.
+
+One, an open trigger: anyone who can comment starts a privileged agent. Fix: a maintainer-only label.
+
+Two, script injection: the comment body is pasted into the shell before it runs. Fix: pass it through an environment variable or a file.
+
+Three, prompt injection: "do what this comment asks" makes the attacker the instruction. Fix: a fixed task, with the issue text as data.
+
+Four, a write-all token. Fix: write on contents and on pull requests only.
+
+Five, the production database URL in the job: private data, plus untrusted input, plus the web fetch tool, is the lethal trifecta. Fix: the API key only.
+
+Six, unbounded tools, permissions skipped, and no turn or time limit. Fix: read, edit, and bash restricted to pytest; a job timeout in minutes; no web tool.
+
+Seven, a persistent self-hosted runner, where state survives between jobs. Fix: an ephemeral hosted runner.
+
+Eight, push to main, which bypasses the pull request, the gates and review. Fix: a branch and a pull request, with branch protection and CODEOWNERS on the GitHub folder.
+
+The corrected version is the workflow sketch from part three, with a label trigger. Branch protection, not the prompt, enforces.
+
+Exercise two: what may a triage agent do? This is Lista L13, question 8. Classify each action as A, the agent alone; B, a pre-approved reversible runbook step, with notification; or C, a human decides and executes. Give one line of justification each. The eight actions:
+
+One, query logs, metrics and traces for the affected service.
+
+Two, correlate the error spike with the last deployments and post a summary to the incident channel.
+
+Three, roll back the last deployment through the deployment pipeline.
+
+Four, turn off the feature flag that released a new prompt version.
+
+Five, scale the service from 6 to 9 replicas, where the autoscaling limit is 12.
+
+Six, run an UPDATE statement on the production database to repair corrupted orders.
+
+Seven, rotate the database credentials it suspects were leaked.
+
+Eight, delete old log files to free disk space on a node.
+
+Pause here and work it out before you go on.
+
+The answer. Class A, read-only: actions one and two. Reading and summarising change nothing; posting to the incident channel is communication, not remediation. This is where agents help most.
+
+Class B, reversible and pre-approved: action three, because a rollback redeploys a known artifact and is undone by redeploying; action four, because a flag flip is the designed off switch for a release; and action five, because scaling within the configured limit is bounded and reversible. Each runs through existing tooling, logged and announced.
+
+Class C, human: action six, because a data repair is irreversible and needs judgment about which records are wrong; action seven, because credential rotation can take down every client of the database and is a security decision; and action eight, because deleting logs destroys evidence. The agent may propose it.
+
+The key idea: read-only alone; reversible, pre-approved steps through the pipeline; anything irreversible or security-relevant goes to a human.
+
+Exercise three: "70 per cent of our code is written by AI". This is Lista L13, question 9. A director sets the objective "raise the share of code written by AI from 30 per cent to 70 per cent this quarter". Part a: give three reasons, one from Accelerate's criteria for a good measure, why this is a poor objective. Part b: what would you track instead?
+
+Pause here and work it out before you go on.
+
+The answer. First, output, not outcome: Accelerate, chapter 2, page 47, asks for measures that "focus on outcomes not output" and on a global outcome. Lines are output, and page 45 prefers "a 10-line solution to a 1,000-line solution".
+
+Second, Goodhart: the objective is trivially gamed, by accepting every suggestion, generating verbose code, or letting the agent rewrite files, while review load, rework and failure rate grow.
+
+Third, it is silent on delivery: METR found developers slower while believing they were faster, and DORA 2024 associated AI adoption with lower throughput and stability. A share of generated code cannot tell these cases apart.
+
+Instead, track lead time, deployment frequency, change fail rate, time to restore and rework, split by origin, change type and size, plus review time and rounds, revert rate, and money per merged pull request. Measure the system, not individuals.
+
+Exercise four: burn rate and canary size. A service has an availability SLO of 99.9 per cent over 30 days. A new agent-written version raises the error rate to 1 per cent. Part a: what is the budget in minutes? Part b: what is the burn rate at full traffic, and how many hours until the budget is gone? Part c: the same at a 10 per cent canary? Ignore the baseline error rate.
+
+Pause here and work it out before you go on.
+
+The answer. Part a: B equals 0.001 times 43,200, which is 43.2 minutes, as in worked example five. Part b: the burn rate b is 0.01 over 0.001, which is 10; the 720-hour window's budget lasts 720 over 10, which is 72 hours. Part c: b is 0.1 times 10, which is 1. The canary spends the budget exactly at the rate the SLO allows, over 30 days; detection and rollback within hours make it negligible.
+
+The interpretation: canary size and time to detect are the two knobs you control after the gates have done their work. These values are asserted in the deck's calculation script.
+
+Part nine. Wrap-up: lab, readings, self-check, summary and next class.
+
+Nine point one, the lab brief. Lab 13 is "Issue-to-PR pipeline and DORA metrics for agent PRs", in the delivery-impact lab folder, in Python and GitHub Actions YAML. Four steps. One, an agent pull-request workflow: when an issue is labelled "agent", run the agent headless, push a branch, and open a pull request linking the issue. Two, a gates workflow: tests, lint, Semgrep and the Lab 11 eval subset on every pull request, required on main, so the agent cannot merge. Three, for 2 weeks, label about half of your small issues "agent", deciding per issue before you start it. Four, record per pull request: author, issue opened, first commit, pull request opened, merged, review rounds, gates failed, and failure after merge.
+
+The measurable target: pull requests merged, median lead time from first commit to merge, change failure rate, pull requests that failed a gate at least once, and median review rounds, for the agent versus you, with raw counts next to every rate.
+
+The deliverables: both workflow files, the pull-request CSV, the metrics script, the RESULTS file, a transcript folder, and a REFLECTION file of 300 words written without AI.
+
+Nine point two, readings: they are given as addresses in the reading-route part near the end.
+
+Nine point three, the self-check questions: the deck has nine, and you will hear them as the self-test.
+
+Nine point four, the summary, in six points. One: cheap code moves the bottleneck to integration, verification, release and operation. Two: every change takes the same pipeline, a fast commit stage, acceptance tests and evals, risk-based review, and a flagged release; order the machine gates by cost over rejection rate, and humans see what is left. Three: small batches fail less per deployment and are cheaper to diagnose and undo; build once and promote the same artifact; never let a change edit its own gate. Four: headless agents work when the trigger, task, tools, token, runner and limits are all scoped; the agent opens a pull request, and a human merges. Five: error budgets set how much risk a release may take; canaries and fast rollback shrink the cost of being wrong; incident agents read, and humans act. Six: measure outcomes, the DORA metrics, by origin and stratum, with counts and intervals. AI amplifies the system it lands in.
+
+Nine point five, next class. Class 13, delivery and impact, points to Class 14, architecture, the AI-native team and capstone. Today the pipeline decided whether a change may ship. Next: the decisions agents cannot make for you, architecture trade-offs recorded as ADRs, Architecture Decision Records, and team practice. The books: Richards and Ford, Fundamentals of Software Architecture; Ford and colleagues, Software Architecture: The Hard Parts; and Accelerate chapters 7 to 11. And the capstone: a project built end to end with agents, with a spec, ADRs, tests, evals, CI gates and a security review.
+
+The closing key idea: before next class, take your Lab 13 numbers and write down one architectural change that would make agent pull requests smaller or safer to deploy.
+
+Part ten. More pitfalls, from the unit rules file.
+
+The unit rules file lists seven pitfalls; all appear in the deck's three groups. Said once more, briefly, as errors and corrections.
+
+The error is a pipeline that agents can modify in the same pull request they are gated by. The correction is running the checker from the base branch, with CODEOWNERS on the workflows.
+
+The error is long-lived tokens with write access in the agent's CI job. The correction is a short-lived job token scoped to contents and pull requests.
+
+The error is measuring AI-generated lines or pull-request count. The correction is lead time and change fail rate.
+
+The error is comparing agent and human pull requests without matching task type and size. The correction is randomisation within strata.
+
+The error is flaky tests retried into green. The correction is quarantine and repair.
+
+The error is letting an incident agent run write commands in production. The correction is read-only triage and pre-approved reversible steps.
+
+The error is huge agent pull requests that pass CI but cannot be reviewed. The correction is a size limit as a gate.
+
+Part eleven. The spoken key-rules and formula sheet.
+
+Use it for active recall: hear the name, pause, say it yourself, then hear the answer.
+
+The three aims of a deployment pipeline. Pause. Make everything visible, improve feedback, and allow any version to be deployed to any environment automatically.
+
+The four pipeline stages. Pause. Commit, automated acceptance, manual test, release.
+
+The commit stage time budget. Pause. Ideally under five minutes, certainly no more than ten; ninety seconds is ideal.
+
+Expected cost of a gate stack. Pause. The sum, over the gates in order, of each gate's cost times the product of the pass probabilities of all the gates before it.
+
+Proposition 1, gate ordering. Pause. With independent rejections, sort the machine gates by cost over rejection rate, ascending; human review goes last by policy.
+
+The exchange condition. Pause. Gate a before gate b is no worse if and only if c sub a over r sub a is at most c sub b over r sub b.
+
+The share reaching review. Pause. The product of the machine gates' pass probabilities; 0.513 in the list example, so 15.39 reviewer minutes instead of 30.
+
+Proposition 2, batch risk. Pause. A batch of n changes fails with probability one minus, one minus p, to the power n, and bisection takes the ceiling of log base 2 of n steps; the expected number of bad changes, n times p, does not change.
+
+Proposition 3, self-gating. Pause. If the change can edit the check read from its own tree, some version of the change always passes.
+
+Proposition 4, build once. Pause. Only if every stage promotes the same bytes, with matching hashes, do test results apply to production.
+
+The four Accelerate measures. Pause. Tempo: delivery lead time and deployment frequency. Stability: time to restore service and change fail rate.
+
+DORA's current five. Pause. Throughput: change lead time, deployment frequency, failed deployment recovery time. Instability: change fail rate, deployment rework rate.
+
+Error budget. Pause. One minus s, times the window, or one minus s, times the number of requests.
+
+Burn rate. Pause. The observed error rate divided by one minus s; a burn rate of b spends the budget in W over b.
+
+Share of budget spent by a bad release. Pause. x times e over one minus s, times T over W.
+
+The 99.95 per cent, 28-day budget. Pause. 20.16 minutes.
+
+The 99.9 per cent, 30-day budget. Pause. 43.2 minutes.
+
+The six parameters of a headless run. Pause. Trigger, task, tools, token, runner, limits.
+
+The three classes of incident action. Pause. A, read-only, agent alone; B, pre-approved and reversible, logged and announced; C, a human decides.
+
+Expand, migrate, contract. Pause. Add the new column; deploy code that writes both and reads the old; migrate and switch reads; drop the old column later.
+
+Part twelve. Implementation routines, described.
+
+Routine one, order a gate stack. Measure each machine gate's cost and rejection rate on recent pull requests. Compute cost over rejection for each. Sort ascending. Put human review last. Compute the expected cost and the share reaching review. Re-measure and re-sort when the agent or the codebase changes. The trap: assuming rejection rates instead of measuring them.
+
+Routine two, the protected-path gate. Take the name-status diff between the base branch and the pull request head. For every path, both sides of renames included, flag protected top-level folders and any changed or deleted test. Exit with status 1 if anything is flagged, sending the pull request to a human. Run the script from the base branch. The trap: name-only output and prefix matching, which miss nested tests and renamed migrations.
+
+Routine three, a headless issue-to-PR job. Trigger on a maintainer-only label. Run on an ephemeral runner with a job timeout. Give the token write on contents and pull requests only. Pass only the API key as a secret. Fix the task in the workflow and treat the issue text as data, passed through a file or environment variable. Allow only read, edit and the test runner. End by pushing a branch and opening a pull request; never push to main. The trap: interpolating untrusted text into a shell line.
+
+Routine four, compute DORA metrics. Load the deploy log with parsed timestamps. Compute lead time as deployed minus first commit, and restore time as restored minus deployed for failed deployments. Report count, deployments per week, median lead time, change fail rate and median restore time, overall and per origin, with counts beside every rate. Check the output against a hand calculation. The trap: reporting means instead of medians, or rates without counts.
+
+Routine five, a fair agent-versus-human comparison. Stratify the backlog by type and expected size. Randomise each issue to agent or human before work starts. Use the same gates. Fix metrics and analysis in advance. Link follow-up fixes to their originating change. Report per-stratum counts, standardised rates and bootstrap intervals. The trap: comparing unstratified totals.
+
+Routine six, a sticky canary. Hash the flag name and the user identifier together, take the remainder modulo 100 as the bucket, and turn the feature on when the bucket is below the percentage. Widen by raising the percentage; roll back by setting it to zero. The trap: random assignment per request, so one user sees both versions.
+
+Routine seven, triage an incident with an agent. The agent reads logs, metrics and traces, correlates with deploys, and posts a hypothesis with evidence. A human approves any runbook action. Only pre-approved, reversible actions run through existing tooling, logged in the incident timeline. The postmortem adds a new test or eval. The trap: write access to production with no approval step.
+
+Part thirteen. Reading route and exercises.
+
+Addresses only, as the deck and the unit rules file give them.
+
+Humble and Farley, Continuous Delivery: chapter 1, The Problem of Delivering Software; chapter 3, Continuous Integration, with the time limits on printed page 61, PDF page 95, and the essential practices on pages 66 to 70; chapter 5, Anatomy of the Deployment Pipeline, pages 106 to 120, with build once on page 113, PDF page 147; chapter 7, The Commit Stage, page 172; and chapter 10, Deploying and Releasing Applications, with blue-green on page 261 and canary releasing on page 263, PDF pages 295 to 297.
+
+Forsgren, Humble and Kim, Accelerate: chapter 2, Measuring Performance, pages 45 to 53; chapter 4, Technical Practices, pages 91 to 92 on trunk-based development; and chapter 5, Architecture, page 97.
+
+Kleppmann, Designing Data-Intensive Applications: chapter 1, on reliability, pages 6 to 10.
+
+Bell and colleagues, Agile Application Security: chapter 13, Operations and OpSec.
+
+The unit rules file also lists Winters, Manshreck and Wright, Software Engineering at Google, 2020, chapters 7, 16, 23 and 24, on measuring engineering productivity, version control and branch management, continuous integration, and continuous delivery; and Huyen, AI Engineering, 2025, chapter 10, on AI engineering architecture, monitoring and observability, and user feedback.
+
+Web sources, named rather than spelled out: DORA's State of AI-assisted Software Development 2025 report; DORA's software delivery metrics guide; the Google SRE book and its introduction; the Last9 post on traces and spans; the METR randomised controlled trial on arXiv; the background-agent write-ups from Spotify, Stripe's Minions and Ramp, and LangChain's Open SWE; and the Claude Code common-workflows page, the GitHub Copilot docs, and the OpenAI Codex docs.
+
+Exercises: Lista L13, questions 1 to 10, with numbers checked by the list's L13 checker. The lab is Lab 13, the delivery-impact lab.
+
+Part fourteen. Self-test.
+
+Nine questions from the deck's self-check, which include the seven of the unit rules file. Pause after each and answer aloud.
+
+Question one. What belongs in the commit stage, and why must it stay fast? What limits did Continuous Delivery give? Pause.
+
+Question two. State and prove the ordering rule for a gate stack. Why is human review last regardless of its ratio? Pause.
+
+Question three. Which gates would you add for agent pull requests that you might skip for human ones, and why? Pause.
+
+Question four. Why should the agent's CI job not be able to edit the workflow that gates it? Which hypothesis of proposition 3 does each fix break? Pause.
+
+Question five. Explain deploy versus release, blue-green and canary. How does each change how much you rely on review? Pause.
+
+Question six. Define the four Accelerate measures, say which are tempo and which stability, and compute a burn rate. Pause.
+
+Question seven. Why is "percentage of code written by AI" a poor success metric? Pause.
+
+Question eight. How would you design a fair two-week comparison of agent pull requests and human pull requests? Pause.
+
+Question nine. What may an incident-triage agent do on its own, and what needs a human? Pause.
+
+Three more from the deck's numbers. Question ten: what is the probability that a batch of 20 changes fails when each fails with probability 0.05? Pause. 0.642.
+
+Question eleven: at s equal to 99.95 per cent and an error rate of 2 per cent, how long does full traffic take to exhaust a 28-day budget? Pause. 16.8 hours, at a burn rate of 40.
+
+Question twelve: in the fair-comparison example, what are the standardised change fail rates? Pause. 0.2364 for agents and 0.1636 for humans.
+
+Part fifteen. Glossary.
+
+Change: one merged unit of work, a pull request, with an author kind.
+
+Deployment: installing a built artifact in an environment.
+
+Release: making a behaviour visible to users.
+
+Batch: the set of changes that go to production together.
+
+Deployment pipeline: the automated path from version control to users that every change goes through.
+
+Commit stage: the first, fast pipeline stage that rejects unfit builds and produces a release candidate.
+
+Release candidate: a build that passed the commit stage and may be promoted.
+
+Gate: a check that passes or rejects a change, with a cost and a rejection rate.
+
+Gate stack: gates run in order, stopping at the first rejection.
+
+Build once, promote: building binaries a single time and promoting the identical artifact, checked by hash.
+
+Lead time: time from code committed to code running successfully in production.
+
+Deployment frequency: how often a team deploys to production; the proxy for batch size.
+
+Change fail rate: the share of changes or deployments that need remediation.
+
+Time to restore: how long it takes to recover service after an incident.
+
+Deployment rework rate: the share of deployments that are unplanned fixes for production issues.
+
+SLI: a measured quantity of service.
+
+SLO: a target for an SLI over a window.
+
+Error budget: what the SLO allows to fail in the window.
+
+Burn rate: the observed error rate divided by the allowed error rate.
+
+Trace and span: a trace follows one request across services and is made of spans, timed operations with parents.
+
+Headless run: a non-interactive agent invocation that ends in a pull request, never a merge.
+
+Feature flag: a runtime switch that releases or withdraws behaviour without a deploy.
 
 Blue-green deployment: two identical environments with a router switch between them.
 
-Canary release: exposing a change to a small share of users first.
+Canary release: exposing a new version to a small share of users first and comparing.
 
-Expand, migrate, contract: the three steps of a backward-compatible schema change.
+Expand, migrate, contract: a three-step schema change that stays rollback-safe.
 
-SLI, SLO and error budget: the measured indicator, its target, and the allowed shortfall that sets the pace of change.
+Lethal trifecta: private data, untrusted input and an outbound channel together in one agent.
 
-Trace and span: the record of one request across services, and one timed step within it.
+Self-gating: a change that can edit the check that gates it.
 
-Change lead time: the time from commit to running in production.
+Simpson's paradox: a comparison that reverses when broken into strata because the mixes differ.
 
-Change fail rate: the share of deployments that need immediate intervention.
-
-Deployment rework rate: the share of deployments that are unplanned fixes.
+Direct standardisation: applying each group's stratum rates to one common mix.
 
 Goodhart's law: a measure that becomes a target stops measuring.
 
-Amplifier: DORA 2025's description of AI, magnifying an organization's strengths and weaknesses.
+Part sixteen. The whole topic in five lines.
 
-Support part seven. The whole topic in five lines.
+One. When code is cheap, delivery is the bottleneck, and human review attention is the scarcest resource in it.
 
-One. Cheap code moves the bottleneck to integration, verification and release.
+Two. Every change, agent or human, takes the same pipeline; order machine gates by cost over rejection rate, put review last, and never let a change edit its own gate.
 
-Two. Every AI change goes through the same pipeline: commit stage, acceptance tests and evals, risk-based review, flagged release.
+Three. Keep batches small, build once and promote the same artifact, and separate deploy from release with flags, canaries and rollback-safe migrations.
 
-Three. Headless agents and issue-to-PR pipelines work when tasks are scoped, runners are sandboxed and CI is the arbiter.
+Four. Run headless agents with a scoped trigger, task, tools, token, runner and limits; they open pull requests, humans merge, and incident agents read while humans act.
 
-Four. Measure outcomes with DORA's metrics, split by agent versus human work, with intervals.
-
-Five. Evidence so far: AI amplifies the system it lands in.
-
-And the question that leads to the next class: which decisions can agents not make for you? Architecture, team practice, and the capstone.
+Five. Measure outcomes with the DORA metrics, by origin and stratum, with counts and intervals; AI amplifies the system it lands in.

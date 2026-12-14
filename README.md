@@ -101,7 +101,7 @@ Open the project root as a vault; `Map/` holds the wiki-linked cross references.
 
 ## Missing books
 
-Five of the six missing books arrived on 2026-12-12 (Berryman & Ziegler, Jurafsky & Martin's SLP3 draft,
-*Software Engineering at Google*, Fowler's *Refactoring* 2nd ed., Ousterhout 2nd ed.). Still missing: Huyen,
-*AI Engineering*, and a current SLP3 build with the LLM chapters. Table: `rules/99_course_program.md`,
-section "Missing books that would improve the course".
+All six missing books are now on disk: Berryman & Ziegler, Jurafsky & Martin's SLP3 draft (2020 build),
+*Software Engineering at Google*, Fowler's *Refactoring* 2nd ed. and Ousterhout 2nd ed. arrived on 2026-12-12;
+Huyen, *AI Engineering* (2025), and the SLP3 draft of 12 Jan 2025 (with the LLM, alignment and RAG chapters)
+arrived on 2026-12-14. Bibliography: `rules/99_course_program.md`.

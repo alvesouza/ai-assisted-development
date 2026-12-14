@@ -1,0 +1,157 @@
+Class 05, Context Engineering and Agent-Ready Repositories, part 3 of 5: worked examples and code. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface; here it nearly always means the Claude API, the Messages endpoint you call from code. MCP is the Model Context Protocol, the standard for plugging tool servers into an agent, the subject of class 04. TTL is time to live, the lifetime of a cache entry. USD is United States dollars, and MTok is a million tokens, so "3 USD per MTok" means three dollars per million tokens. ACE-FCA is HumanLayer's "Advanced Context Engineering for Coding Agents", built on frequent intentional compaction. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. CI is continuous integration. TTFT is time to first token. JSON is JavaScript Object Notation, the data format hooks receive. ADR is an Architecture Decision Record. List L05 is the course's exercise list for this class; "Question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part eight. Five worked examples.
+
+This part works five problems: standing cost and disclosure; diagnosing a context failure; rewriting a memory file; when to compact; and connascence. Each one is read as a question first. Pause where you are asked to, and try it before you hear the answer.
+
+Worked example 1, from list L05, Question 7: standing cost and disclosure. The source is list L05, Question 7, an original exercise on the context budget built on the rule file, with its numbers reproduced by the list's checker script.
+
+The problem. Hypothetical prices in USD per million tokens: input 3, cache write 3.75, cache read 0.30. (a) A 1,200-token memory file over a 40-turn session: what are its token-turns, and what does it cost without and with prefix caching? (b) What breaks the cache? (c) 30 skills have 60-token descriptions and 1,500-token bodies. Compare the token-turns over 40 turns of loading all bodies always against loading descriptions always and two bodies from turn 21 on. What share of a 200,000-token window would the 30 bodies take?
+
+The method: definition 2 for token-turns, proposition 1 for caching, proposition 3 for what moves the prefix, and proposition 4 for disclosure.
+
+Pause here and work it out before you go on.
+
+The answer to (a). 1,200 times 40 is 48,000 token-turns. Without caching, 48,000 times 3, divided by one million, is 0.144 USD. With caching, by proposition 1: 1,200 times 3.75 divided by one million, plus 39 times 1,200 times 0.30 divided by one million, which is 0.01854 USD. That is 87 per cent less; precisely, s of 40 is 87.125 per cent, from proposition 2.
+
+The answer to (b). Caching is a prefix match, so any change before or inside the cached block invalidates it from that point on: editing the memory file mid-session, a timestamp or session id near the top, adding a tool or an MCP server, or toggling a skill. That is proposition 3.
+
+The answer to (c). All bodies always: 30 times 1,500 is 45,000 tokens, times 40 is 1,800,000 token-turns. Disclosure: 30 times 60 is 1,800 tokens of descriptions, times 40 is 72,000; plus 2 times 1,500 times 20, which is 60,000; total 132,000. That is 13.6 times fewer. The 30 bodies alone, 45,000 tokens, would fill 22.5 per cent of a 200,000-token window.
+
+The interpretation. Caching cuts the price of standing tokens, by up to 1 minus rho. Disclosure cuts their number, which also frees the window and removes distractors. Do both: cache what must stand, and make everything else on demand.
+
+Worked example 2, from list L05, Question 8: diagnose the context failure. The source is list L05, Question 8, an original exercise built on Breunig's "How Long Contexts Fail". For each case, name the failure, poisoning, distraction, confusion or clash, and the fix.
+
+(a) At turn 12 the agent guessed that the TIMEOUT setting is in seconds. From turn 30 on, three edits cite "as established, TIMEOUT is in seconds". It is in milliseconds.
+
+(b) In a 180-turn session the agent keeps re-applying the approach it tried at turn 20, ignoring a clearly better pattern it would normally use.
+
+(c) 70 tools from 6 MCP servers are loaded. Asked to read a local file, the agent calls a cloud-storage tool.
+
+(d) CLAUDE dot md says "run tests with pytest". The README, read at turn 4, says "use tox with the py312 environment". The agent alternates between them and reports conflicting results.
+
+The method: match each symptom to the definitions in the pitfalls part, "How long contexts fail", then pick the context operation from definition 5 that removes the cause.
+
+Pause here and work it out before you go on.
+
+The answers. (a) is poisoning. Verify the fact, by reading the definition or running a test; correct it in a notes file; and start a fresh context from a clean summary, rather than arguing inside the poisoned one.
+
+(b) is distraction. Compact at a task boundary, or restart from the plan file with only the current step's context: frequent intentional compaction.
+
+(c) is confusion. Load only the servers the task needs, using the mcp config flag together with the strict mcp config flag, or a per-project disable, and use namespaced tool names.
+
+(d) is clash. Keep one source of truth: correct the wrong file, because the memory file must match the repository, and make it checkable, with a CI job that runs the documented command.
+
+The interpretation. Every fix is a context operation. (a) is persist plus compact. (b) is compact. (c) is removing standing segments. (d) is editing a standing segment once, at session start. None of them is "tell the model to be careful": the bad tokens are still in the window.
+
+Worked example 3, from list L05, Question 9: rewrite a memory file. The source is list L05, Question 9, an original exercise on writing CLAUDE dot md or AGENTS dot md.
+
+The problem. A 4,000-token CLAUDE dot md for a C sharp web API contains, among other things, these lines. A heading, "Project". An opening: "This is a REST API built with ASP.NET Core. ASP.NET Core is a cross-platform framework", and so on, then three paragraphs explaining what REST is. A line in capitals: "IMPORTANT!!! Always write clean code and follow best practices." A test line: "Run tests with dotnet test", next to a note that the solution now uses dotnet test on the Api solution file with a filter that excludes the Slow category. A location line: "The Orders module is in src Orders", with a note that it moved to src Sales Orders in March. A rule: "Never edit files under src Generated; they come from running the ClientGen project in the tools folder." A convention: "Money is decimal, never double; amounts are in cents in the database but in units in the API." And a change log: "2025-11-02: fixed bug in tax rounding, see PR 412. 2025-11-09: added Swagger", and so on.
+
+Three tasks. (a) Classify each line: keep, fix, move or delete. (b) Write the new file, at most about 20 lines. (c) Which line should also become a hook, and why?
+
+Pause here and work it out before you go on.
+
+The answer to (a), line by line, with verdict and reason.
+
+The REST and ASP.NET explanation: delete. The model knows it; it is inferable.
+
+"Clean code, best practices": delete. It is uncheckable, and it is pressure language.
+
+The test command: fix. It is wrong, which makes it a built-in context clash.
+
+The Orders path: fix or delete. It is stale, and the agent can find the module anyway.
+
+The generated-files rule: keep. It is not inferable, and violating it is costly.
+
+The money convention: keep. It is a convention the code does not show at a glance.
+
+The change log: delete. Git history and the pull requests hold it.
+
+The answer to (c). "Never edit src Generated" is an invariant with a mechanical check. A PreToolUse hook that exits 2 on Edit or Write under that path enforces it even when the model is busy; that is Code 6 in part nine. The line stays in the memory file too, so the agent knows why, and what to do instead.
+
+The answer to (b), the new file. The deck shows it; here is what it contains. A title: Orders API, ASP.NET Core 8, C sharp 12. A Commands section with three lines: build, with dotnet build on the Api solution; fast tests, with dotnet test on the solution filtered to exclude the Slow category, with a note that dropping the filter runs everything and CI runs all; and format and lint, with dotnet format and the verify no changes flag. A section called "Conventions the code does not show", with two lines: money is decimal, never double, the database stores cents as a long integer while the API uses units, and conversion happens only in the Money file of the Sales area; and the Generated folder is produced by running the ClientGen tool, so never edit it, regenerate it. A section called "Where things are", with one line: modules live under the source folder by area and module, and architecture notes are in the docs folder, to be read when adding a module.
+
+The interpretation. The list's checked solution estimates the rewrite at about 300 tokens, against 4,000. By definition 2, that is 3,700 times T token-turns saved in every session. And the smaller file is also more correct: the deleted lines were the clash, the stale path and the noise. Shorter and truer go together.
+
+Worked example 4, from list L05, Question 11: when to compact. The source is list L05, Question 11, an original exercise on compaction and subagents. The problem is the incident from the motivation. Recall it: the session is at 70 per cent of the window; the agent has read 40 files on a payment flow, written a plan, implemented steps 1 to 3 of 6 with tests green, and is debugging step 4 on the hypothesis that a currency conversion runs twice. (a) Is now a good moment to compact; if not, when? (b) What must be written to files before compacting, and where? (c) How would ACE-FCA have organized this work to avoid reaching 70 per cent? (d) Which part should have gone to a subagent?
+
+Pause here and work it out before you go on.
+
+The answer to (a): not now. Mid-debugging, the summary is likely to drop the live hypothesis and its evidence. Finish step 4, with tests green, and compact at that boundary; or first write the hypothesis down, then compact.
+
+The answer to (b): to the plan file, in the dot agent plans folder, named for the task. Write steps 1 to 3 as done, with their checks; the status of step 4; the hypothesis, "conversion applied in PricingService and again in InvoiceBuilder"; the evidence, the failing test with the observed and the expected amount; and the next action. The payment-flow knowledge goes to a payment-flow notes file in the dot agent notes folder, with file-and-line references.
+
+The answer to (c): ACE-FCA would have run research, then a findings file, then a fresh context, then the plan, then a fresh context, then the implementation, each phase starting from the previous phase's file.
+
+The answer to (d): the reading of the 40 files. A read-only scout subagent returns a short report with file-and-line references, and the files never enter the main context.
+
+The interpretation, with propositions 6 and 7. Answer (a) is proposition 6's hidden term: capital sigma of k counts tokens, but it says nothing about what the summary keeps. A boundary k, with tests green, is where the state is coherent and a short summary is complete.
+
+Answer (b) is persist before compact, from definition 5: what must survive leaves the window for a file, so the summary no longer has to carry it.
+
+Answer (d) is proposition 7's good case: R large, 40 files; r small; and many later calls, T prime. It is the scout row of the table, not the lookup row.
+
+Answer (c) keeps n sub t low throughout, so the session never reaches the zone where distraction and rot start, from class 01.
+
+The key idea: compaction is lossy compression of state. Decide what must survive, write it to a file, and only then compress.
+
+Worked example 5: connascence. The source is Richards and Ford, Fundamentals of Software Architecture, 2020, the Self-Assessment Questions for chapter 3, Questions 1 to 3, on printed page 374. No answer is printed; the definitions are in chapter 3, pages 48 to 51. It is also list L05, Question 1. These three questions are short and are part of the deck's own frame, so here they are.
+
+One: what is meant by the term connascence? Two: what is the difference between static and dynamic connascence? Three: what does connascence of type mean, and is it static or dynamic connascence?
+
+Pause here and work it out before you go on.
+
+The answers, from the list's checked solution. One: Page-Jones, quoted in FSA: "Two components are connascent if a change in one would require the other to be modified in order to maintain the overall correctness of the system."
+
+Two: static connascence is visible in the source code: names, types, the meaning of values, argument position, algorithm. It is found by analysis. Dynamic connascence appears only at run time: execution order, timing, values, identity. It is found only by executing.
+
+Three: connascence of type means components must agree on an entity's type. It is static.
+
+The interpretation: context per change. An agent sees only what it reads. Static connascence is discoverable by search: rename a function, and grep finds every caller, so the retrieval pipeline works.
+
+Dynamic connascence, such as "call init before send", or a shared queue, is invisible to search. Recall is zero unless a test or a memory-file line states it.
+
+In definition 4's terms, the relevant set R star of a change is the set of components connascent with it. Low coupling keeps R star small, so a small budget B suffices.
+
+Agent-ready code keeps strong connascence local, inside one module, and writes the unavoidable dynamic contracts down where the agent will read them.
+
+The key idea: modularity is a context-engineering tool. It bounds how much an agent must read to change one thing safely.
+
+Recap of part eight. Example 1: 48,000 token-turns, 0.144 USD uncached against 0.01854 cached, and disclosure 13.6 times cheaper than loading all bodies. Example 2: poisoning, distraction, confusion and clash, each fixed by a context operation, never by asking the model to be careful. Example 3: a 4,000-token memory file rewritten to about 300 tokens, more correct, with the generated-folder rule also enforced by a hook. Example 4: do not compact mid-debugging; persist the hypothesis, compact at a boundary, use ACE-FCA phases and a scout subagent. Example 5: static connascence is searchable, dynamic is not, and low coupling shrinks the relevant set.
+
+Checklist for part eight. You should be able to redo each of the five examples from the question alone, with every number, and say which definition or proposition each step uses.
+
+Part nine. Code in Python and C sharp.
+
+This part covers six code frames. None is read aloud; each is described as an order of operations, with what the deck says about whether it was run.
+
+Code 1: count the standing prefix before the session. Purpose: measure P, the standing prefix, in the target model's own tokens. Inputs: the Anthropic client; the model id, read from an environment variable, never hard-coded; a one-word user message; your memory file; and your tool list. Steps. First, define a small function that calls the count tokens endpoint with the model, the one-word message, and an optional system prompt and optional tools, and returns the input token count. Second, count the bare message alone; that is the base. Third, read CLAUDE dot md as text. Fourth, count again with the memory file as the system prompt and the tools attached, and subtract the base; that is P. Output: P, and its projection over 40 turns, 40 times P token-turns.
+
+The deck notes it was not run here, because it needs an API key. Subtracting the count of a bare message removes the wrapper overhead, from class 01. To verify: the same input counted twice gives the same number; a different model id may not. The trap: never estimate with another vendor's tokenizer, the context rules file, rule 16.
+
+Code 2: place the breakpoint, then read the usage fields. Purpose: confirm that caching actually happens. Steps. First, build the system prompt as a single text block holding the memory file, which must be stable, with no dates and no ids, and mark it with an ephemeral cache control: that is the breakpoint at the end of the prefix. Second, define an ask function that sends a request with that system prompt and the question as the user message, so the volatile part comes last. Third, from the response usage, compute the hit rate: cache read tokens divided by the sum of cache read, cache creation and plain input tokens, guarding against division by zero. Fourth, print the read, write and uncached counts and the hit rate. Fifth, call ask twice with two different questions: which command runs the fast tests, and where money gets converted.
+
+Not run here. To verify: call 1 shows a write, and call 2 shows a read of the same size. If the read stays at 0, a silent invalidator is at work, or the prefix is below the model's minimum cacheable length. And a trap for current models: no temperature setting and no prefill; they reject both.
+
+Code 3: pack retrieved chunks under a budget, in Python. Purpose: implement G plus from proposition 5. Input: a list of chunks, each with an id, a token count and a score; and a budget. Steps. First, sort the chunks by score per token, highest first. Second, walk them in that order, and add each chunk whose tokens still fit in what is left of the budget, keeping a running total of tokens used and value. Third, find the best single chunk by score among those that fit the budget alone. Fourth, if that single chunk's score beats the greedy total, return just that chunk; otherwise return the greedy pick. Two assertions follow. On the A and B instance with budget 10, where A costs 1 and scores 2 and B costs 10 and scores 10, the packer returns B, where greedy alone would pick A. On the a, b, c instance with budget 7, it returns a, although the optimum is b plus c, worth 12.
+
+This one was run, as a scratch check: both assertions pass, and on 2,000 random instances against brute force, the budget is always respected and the value is always at least half the optimum, as proposition 5 says. The second assertion documents the method's known gap.
+
+Code 4: the same packer in C sharp. Purpose and steps are those of Code 3. It defines a Chunk record with an id, a token count and a score; orders the chunks by score over tokens, descending; adds each one that fits, tracking tokens used and value; finds the highest-scoring chunk that fits alone; and returns that single chunk if it beats the greedy value, else the greedy list. The top of the file builds the a, b, c instance, packs it with budget 7, throws an exception unless the result is exactly a, and prints a success line.
+
+It was run with the dotnet run command on the single file, as a dot NET 10 file-based app, and printed "Pack: a ok". The scratch copy also checks the A and B counterexample. Same contract as Code 3: the budget is respected, and the value is at least half the optimum.
+
+Code 5: context editing and compaction on the API, both in beta. Two calls. The first clears old tool results and keeps the rest verbatim: a beta messages request with the model, the tools and the messages, the context-management-2025-06-27 beta, and a context management setting whose one edit is the clear tool uses strategy, version 20250919. The second summarizes earlier history server-side when it grows large: a beta messages request with the compact-2026-01-12 beta and a context management edit of type compact, version 20260112; then the full response content is appended to the messages as the assistant turn, which keeps the compaction block.
+
+Not run here; it needs an API key. Three notes. Two different features use two different betas; do not mix their names. Append the whole response content, not just its text, because the compaction block replaces the history on the next request. And to verify: log the input tokens of each call; they should drop after an edit or a compaction, as definition 5 and proposition 6 predict.
+
+Code 6, list L05, Question 10: a PreToolUse hook that protects tests. Purpose: block writes to the tests folder and to the generated memory files. Two patterns are defined. The first, for file paths, matches anything inside a tests folder, or a file named CLAUDE dot md or AGENTS dot md. The second, for shell commands, matches a write operation, an output redirect, tee, sed in place, rm, mv, cp, or git checkout, followed by one of those protected targets. A decide function takes the hook's event and returns an exit code and a message. Its steps. First, read the tool name and the tool input. Second, if the tool is Edit, Write or MultiEdit and the file path matches the protected pattern, return 2 with the message: "Blocked: tests are the spec; change the implementation. CLAUDE.md and AGENTS.md are generated: edit rules and run the sync rules tool." Third, if the tool is Bash and the command matches the shell-write pattern, return 2 with the message that the command writes to tests or a generated file. Otherwise return 0.
+
+It is condensed from the list's checked solution, a guard paths script in the list's checker folder. It was run: the list's self-test and this condensed copy each pass 10 payloads. Blocked: an Edit of test billing in the tests folder, and a sed in place into the tests folder. Allowed: a rank file in a folder called contests, which only looks like tests, and running pytest quietly on the tests folder, which reads but does not write. The limit: a regular expression over shell commands is a speed bump, not a sandbox.
+
+Recap of part nine. Measure the standing prefix with the count tokens endpoint, in the target model's tokens. Put a cache breakpoint at the end of a stable prefix and confirm reads in the usage fields. Pack retrieved chunks with greedy by ratio plus the best-single fix, in Python and in C sharp, checked against brute force. Use the two API betas for clearing and compaction without mixing them, and keep the compaction block. Enforce invariants with a PreToolUse hook, knowing that a regex is a speed bump.
+
+Checklist for part nine. You should be able to describe each of the six routines as inputs, steps, output and trap; say which three were not run and why; give the two assertions of the packer; and explain why the protected-paths hook allows a path under contests and a pytest run on the tests folder.

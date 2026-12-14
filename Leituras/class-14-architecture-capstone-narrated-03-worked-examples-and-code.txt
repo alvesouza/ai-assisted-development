@@ -1,0 +1,171 @@
+Class 14, Architecture, the AI-Native Team and Capstone, part 3 of 5: worked examples and code. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. Hard Parts is Software Architecture: The Hard Parts, by Ford, Richards, Sadalage and Dehghani. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach. An ADR is an Architecture Decision Record. CI is continuous integration. An LLM is a large language model; an SDK is a software development kit, here a provider's client library; MCP is the Model Context Protocol. MECE means mutually exclusive and collectively exhaustive. DORA is the DevOps Research and Assessment programme and its delivery metrics. Lista L14 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part four. Worked examples.
+
+The deck works four examples. Two come from Lista L14, one from FSA chapter 2, and one is the support-ticket case from the motivation.
+
+Worked example one: queues or a topic? This is FSA chapter 2, printed pages 30 to 34.
+
+The problem. An auction system: a Bid Producer sends each bid to three services, Bid Capture, Bid Tracking and Bid Analytics. Should it use point-to-point queues, or one publish-and-subscribe topic? Later, a Bid History service is required.
+
+The figure shows both designs. In design a, the producer sends to one topic, which fans out to Capture, Tracking and Analytics. In design b, the producer sends to three separate queues, one per consumer.
+
+The method: list benefits and trade-offs for each. FSA quotes Rich Hickey: "Programmers know the benefits of everything and the trade-offs of nothing. Architects need to understand both."
+
+For the topic: Bid History just subscribes, with no change to the producer, which is extensibility; and the producer does not know its consumers, which is decoupling.
+
+For the queues: each consumer gets its own contract; a rogue listener on a queue is noticed; and each queue can be monitored and scaled on its own.
+
+Pause here and decide which you would choose, and what you would need to know first, before you go on.
+
+The answer and interpretation. FSA's Table 2-1, on printed page 33, lists the topic's advantages and disadvantages. Advantages: architectural extensibility, and service decoupling. Disadvantages: data access and data security concerns; no heterogeneous contracts; and monitoring and programmatic scalability. Hard Parts chapter 15, printed pages 412 to 414, revisits the case with Bid History, as its example against evangelism.
+
+The answer is: "It depends!" The book's bottom-line question is: "which is more important: extensibility or security?" The table does not decide; the business drivers do.
+
+The interpretation. The topic looks "obvious" when you list only benefits. An agent asked to "design the bid flow" will list benefits; ask it for the trade-off table and the scenario where each option fails.
+
+What goes in the ADR: the table goes in Consequences, and the driver that ranked security or extensibility first goes in Decision.
+
+Worked example two: route by eval. This is Lista L14, question 9.
+
+The problem. Three agent configurations are measured on two private eval suites of n equal to 50 tasks each, one for small fixes and one for refactors. Costs per task are illustrative.
+
+S-low: on small fixes, a pass rate of 0.86 at a cost of 0.04 per task; on refactors, 0.42 at 0.10.
+
+M-medium: on small fixes, 0.94 at 0.21; on refactors, 0.78 at 0.65.
+
+L-high: on small fixes, 0.96 at 0.90; on refactors, 0.92 at 2.40.
+
+The routing function on the frame, described as steps. Take the task kind, the table of results per configuration, and a floor that defaults to 0.9. Keep only the configurations whose pass rate is at least the floor. If any are left, return the one with the lowest cost per task. If none is left, return "escalate to human".
+
+Four questions. Part a: which configuration is picked at a floor of 0.9, and at 0.95? Part b: what is the monthly cost for 400 small fixes and 60 refactors, routed at 0.9, versus running everything on L-high? Part c: what is the cost per solved small fix for S-low, and why does the floor still exclude it? Part d: what is the 95 per cent interval for M-medium's small-fix rate, and what does it say about part a?
+
+Pause here and work out parts a to d before you go on.
+
+Part a, the picks. At a floor of 0.9, the small-fix candidates are M-medium, at 0.94 and 0.21, and L-high, at 0.96 and 0.90. The cheaper is M-medium. For refactors, only L-high, at 0.92, clears the floor, so L-high. At a floor of 0.95, small fixes go to L-high, the only one at or above 0.95; and for refactors no configuration qualifies, so the answer is escalate to human. As proposition 2 predicts, raising the floor made nothing cheaper.
+
+Part b, the monthly cost. Routed at 0.9: 400 times 0.21 is 84, plus 60 times 2.40 is 144, for a total of 228. All on L-high: 400 times 0.90 is 360, plus 60 times 2.40 is 144, for a total of 504. The saving is 276, which is 276 over 504, or 54.8 per cent, all of it on small fixes.
+
+Part c, per solved task. S-low: 0.04 over 0.86 equals 0.0465. M-medium: 0.21 over 0.94 equals 0.2234. S-low is cheaper in model spend, but 14 per cent of its attempts fail, and each failure costs review time, a rerun, and the risk that a wrong fix passes review. With a failure cost above r star, about 1.79 per attempt, M-medium wins per outcome, as the cost-per-outcome frame showed. And the floor excludes S-low simply because its 0.86 is below 0.9.
+
+The numbers were re-run for this deck with the list's checker, the route script in the L14 check folder, and the deck's class 14 calculation script.
+
+Part d, error bars. The standard error is the square root of 0.94 times 0.06, over 50, which is 0.0336. The normal interval is 0.94 plus or minus 0.0658, which runs from 0.874 to 1.006: it spills past 1, which is impossible for a rate. The Wilson interval does not: it runs from 0.838 to 0.979.
+
+The deck's figure draws both intervals on an axis from 0.80 to 1.00, with a red dashed line at the floor of 0.9. The normal interval runs from 0.874 past 1.00; the Wilson interval runs from 0.838 to 0.979. Both start to the left of the floor.
+
+The answer in full. Part a: at 0.9, M-medium for small fixes and L-high for refactors; at 0.95, L-high and escalate. Part b: 228 versus 504 a month, 54.8 per cent saved. Part c: 0.0465 versus 0.2234 per solved task, before failure costs. Part d: both intervals reach below 0.9, so at n equal to 50 the pick is not statistically secure.
+
+The interpretation. Compare the floor with a lower confidence bound, or use a larger suite. If the observed rate stayed at 0.94, the Wilson lower bound would reach 0.90 only at n equal to 217, according to the deck's calculation script. Re-run when the model or the prompt changes.
+
+Worked example three: should all LLM calls go through a gateway? This is Lista L14, question 10, and it is the three incidents from the motivation.
+
+The problem has three parts. Part a: a Hard Parts-style analysis, without numeric scores. Part b: the ADR and its first status. Part c: the compliance check.
+
+The MECE options: A, direct SDK calls from each service; B, a shared client library; C, a gateway service.
+
+The comparison table walks eight dimensions.
+
+Key custody: with A, keys sit in every service; with B, keys still sit in every service; with C, keys are in one place.
+
+Spend control: with A, the invoice only; with B, per process, and bypassable; with C, per team, and enforced.
+
+Logging and privacy: with A, per team and inconsistent; with B, consistent if every team upgrades; with C, enforced at one point.
+
+Provider outage: with A, each team handles it; with B, a fallback in each process; with C, one fallback path.
+
+Latency: A and B are lowest; C adds one extra hop.
+
+Availability risk: with A and B, the risk is per provider; with C, the gateway sits on the critical path.
+
+Policy rollout: with A, every team must change; with B, every team must upgrade; with C, one deploy.
+
+Effort: A needs none; B is low; C means building and operating a service.
+
+The drivers: the privacy incident and the invisible spend; latency is secondary here. The entangled dimensions: enforcement needs a choke point, and a choke point is an availability risk. The bottom line: only C enforces the policies.
+
+Part b, the ADR. The deck shows it as a short text record; here is what it says, section by section. Title: ADR 012, all LLM calls go through the internal LLM gateway. Status: Proposed, because it has cross-team impact, security implications and a recurring cost, so it goes to the review board. Context: three teams call providers directly with their own keys; spend is seen only on the invoice; one team logged prompts with customer data; a provider outage took down two features; the options are A, direct SDK calls, B, a shared client library, and C, a gateway service. Decision: we will route every LLM call through the gateway, option C. It holds the provider keys, enforces per-team budgets and the logging policy, and fails over to a second provider. Why: A and B cannot enforce policy. Consequences, on the plus side: one place for keys, budgets, logging and fallback, with routing possible later. On the minus side: one extra hop, and the gateway on the critical path, so it runs stateless and redundant. Compliance: a CI fitness function fails if any module outside the gateway folder imports a provider SDK, and the gateway dashboard alerts when a team passes 80 per cent of its budget. Notes: author, the platform lead; review board date pending.
+
+Why the status is Proposed and not Accepted: by FSA's criteria, from Lista L14, question 6, the decision has cross-team impact, security implications and a recurring cost, so the architect cannot self-approve it. The deck notes the ADR is condensed from the list's solution.
+
+Part c, the compliance check. The gateway fitness script parses every Python file with Python's abstract syntax tree module and reports any import of a provider SDK, or of a submodule of one, outside the gateway folder. Its code is code item 3, in the code part.
+
+The deck's sample tree has four files. The gateway's client file imports the anthropic package: allowed. The tickets summarise file imports the gateway client: allowed. The search rerank file, on line 2, imports OpenAI from the openai package: a violation. The billing notes file, on line 1, imports the types submodule of the anthropic package under a short alias: also a violation. The script's output lists exactly those two, the search rerank file at line 2 with openai, and the billing notes file at line 1 with anthropic types, and then exits with status 1, so the build fails.
+
+Observed when re-run for this deck: exactly those two lines, and exit status 1.
+
+Parsing the syntax tree avoids false hits in comments and strings. It does not catch dynamic imports done through Python's importlib. State that limit in the ADR's Notes.
+
+The interpretation: with ADR 012 linked from the AGENTS dot md file and the check required in CI, an agent's direct SDK call gets a red build with the reason attached.
+
+Worked example four: where does the LLM call live?
+
+The problem. Summarise a support ticket when it is opened. The MECE options are two: a synchronous call in the request path, or an asynchronous job run after the ticket is saved. FSA says "synchronous by default, asynchronous when necessary". Is asynchrony necessary here?
+
+The deck's table compares the two on five dimensions.
+
+User-visible latency: the synchronous call adds LLM latency to every save; the asynchronous job adds none, and the summary appears later.
+
+Failure isolation: with the synchronous call, a provider outage blocks ticket creation; with the job, the ticket is saved and the job retries.
+
+Cost control: the synchronous call is hard to batch or rate-limit; the job can batch, throttle and prioritise.
+
+Freshness: the synchronous call makes the summary available immediately; the job runs seconds to minutes behind.
+
+Complexity: the synchronous call is the lowest; the job needs a queue, retries and idempotency keys.
+
+Pause here and decide which option you would choose, and name the driver that decides it, before you go on.
+
+The steps. The driver "never lose a ticket" dominates, so asynchrony is necessary, so the answer is the asynchronous job. A different driver could flip it: for instance, if an agent must route the ticket instantly using the summary.
+
+This has the same shape as Hard Parts Table 15-3, which compares synchronous and asynchronous credit approval: reduce it to one bottom-line question for the product owner.
+
+The answer, written as an ADR. The deck shows it as a short text record; here it is, section by section. Title: ADR 007, ticket summaries are generated asynchronously. Status: Accepted, dated 11 December 2026. Context: ticket creation must not fail when the LLM provider is down. The options are a, a synchronous call in the handler that creates tickets, and b, a job on a queue. The drivers: availability of ticket creation matters more than summary freshness. Decision: option b. The ticket-creation handler enqueues a summarise-ticket message carrying the ticket identifier, and returns. The worker is idempotent on the ticket identifier and retries with backoff. Consequences, on the plus side: no LLM latency or outage on the write path, and batching and rate limits become possible. On the minus side: summaries lag by seconds, and there is a queue, retries and dead-letter handling to operate. Compliance: a fitness function fails the build if the Tickets API project references the LLM client assembly, and a dashboard alert fires when the oldest message in the queue is more than 5 minutes old. Notes: supersedes nothing; revisit if routing needs summaries inline.
+
+The interpretation. The analysis, not the conclusion, is the valuable part: the Notes line names the new driver that would supersede this ADR. And the 5-minute queue-age threshold is a design choice to tune, not a measured fact.
+
+Recap of part four. Example one shows that a benefits-only list makes an option look obvious and that the bottom-line question decides. Example two shows routing at two floors, the monthly saving, cost per solved task, and why 50 tasks cannot secure the pick. Example three runs the full decide, record, enforce chain for the gateway, ending in a build that fails on two planted violations. Example four shows synchronous by default, overturned by one dominant driver, written as an accepted ADR.
+
+Checklist for part four. You should be able to list the topic's advantages and disadvantages in the bid example and state the bottom-line question; reproduce the picks, the 228 and 504 monthly costs, the 54.8 per cent saving, and the 0.0465 and 0.2234 per solved task; compute the standard error and both intervals for 0.94 on 50 tasks; fill the eight-dimension gateway table and explain why the ADR is Proposed; and write the asynchronous-summary ADR from memory.
+
+Part five. Code.
+
+The deck has five code frames, three in Python, one in C sharp, and one more in Python. None is read aloud; each is described as its order of operations.
+
+Code one, in Python: the routing rule with a self-check. The routine is called route. Its inputs are a task kind, a table of results keyed by configuration name, where each entry holds a pass rate and a cost per task measured on that task kind's eval, and a floor that defaults to 0.9. Step one: build the feasible set by keeping only configurations whose pass rate is at least the floor. Step two: if the feasible set is not empty, return the configuration with the lowest cost per task. Step three: if it is empty, return the string "escalate to human".
+
+The frame then builds the small-fix table, with S-low at 0.86 and 0.04, M-medium at 0.94 and 0.21, and L-high at 0.96 and 0.90, and asserts three outcomes: at a floor of 0.90 the route is M-medium; at 0.95 it is L-high; and at 0.97 it is escalate to human.
+
+The filtering line builds F of tau; the return line is the minimum by cost with the empty-set fallback, exactly as in proposition 2. To verify: the asserts pin each branch, including escalation, and they pass, according to the deck's route check script for class 14. The Lista L14 checker printed the picks of worked example two when re-run for this deck. And escalate is a real outcome, not an error: the task goes to a person.
+
+The trap: forgetting the empty-set branch, so that a floor nobody can reach raises an error or, worse, silently picks the cheapest configuration anyway.
+
+Code two, in Python: route on a lower confidence bound. The first routine, called wilson low, returns the lower end of the Wilson score interval for a pass rate p measured on n tasks, with z defaulting to 1.96 for 95 per cent. The steps. First, compute a denominator d equal to one plus z squared over n. Second, compute the centre: p plus z squared over 2 n, all divided by d. Third, compute the half-width: z times the square root of, p times one minus p over n, plus z squared over 4 n squared; then divide that by d. Fourth, return the centre minus the half-width.
+
+The second routine, route safe, is the same as route, except that the feasibility test compares the Wilson lower bound of each pass rate, at the given n, with the floor, instead of the raw pass rate.
+
+The output of the deck's calculation script on the question 9 data, with n equal to 50, is a small table by floor. With the floor applied to the Wilson lower bound at 0.90: small fixes escalate, and refactors escalate. At 0.85: small fixes go to L-high, and refactors escalate. At 0.80: small fixes go to M-medium, and refactors go to L-high.
+
+This is proposition 2, part two, in action: the honest rule is stricter. The fix is a bigger eval, not a lower floor.
+
+Code three, in Python: the fitness function for ADR 012. It starts from a set of provider SDK names: anthropic, openai, the genai module of the google package, and mistralai. The routine, called violations, takes a mapping from file path to source text and returns a list of violation strings. The steps. For each file: if its path is inside the gateway folder, skip it. Otherwise, parse the source into a syntax tree and walk every node. For a plain import statement, collect each imported name; for a from-import statement, collect the module name, or an empty name if there is none; for any other node, collect nothing. For each collected name, flag it if it equals one of the provider names exactly or starts with a provider name followed by a dot. Each flag records the path, the line number and the name. Return the list.
+
+How to verify a fitness function, four checks. One, it passes on the main branch. Two, it fails on a planted violation: the sample tree has two, and the script asserts exactly those. Three, it ignores look-alikes: an import of a package called openai helpers, with an underscore in its name, is not flagged, because the match is on the whole name or a dotted prefix. Four, the exit status, not the printout, fails CI.
+
+Code four, in C sharp: the same rule applied to project references. The program takes a root folder as an optional argument, defaulting to the current folder, and a list of provider package identifiers, OpenAI and Anthropic. The steps. Enumerate every C sharp project file under the root, recursively. Compute each file's path relative to the root, with forward slashes. Skip any project inside the Gateway folder. Load the project file as XML and visit every package reference element. Read its Include attribute, the package identifier. Flag it if it equals a provider identifier, ignoring case, or starts with a provider identifier followed by a dot. Record the relative path and the package identifier. At the end, print "no violations" or the list, and return exit code 0 if the list is empty and 1 otherwise.
+
+It was run with the dotnet run command directly on the single source file, on the dot NET 10 SDK, against a sample tree where the Gateway project references Anthropic, the Tickets project references only the gateway project, and the Search project references OpenAI. Observed: one line, the Search project file pointing to OpenAI, and exit code 1.
+
+Why a project-reference check: it catches fully qualified uses that a scan of using directives misses. Its assumption: SDK-style project files.
+
+Code five, in Python: lint the ADRs themselves. The routine holds a tuple of required section names: Status, Context, Decision, Consequences and Compliance. It also holds a pattern for the status line that accepts only Proposed, Accepted, Superseded by a number, or Request for Comments, ignoring case. The routine, called problems, takes an ADR's file name and text. Step one: for each required section, if no line starts with that section name followed by a colon, report "missing" and the section. Step two: if there is a Status line but it does not match the allowed vocabulary, report "unknown status". Return the list of problems.
+
+It enforces the capstone rule "every ADR has a compliance line" and FSA's status vocabulary. Observed on two sample ADRs with the deck's ADR lint script: the gateway ADR, file 0002, produced two problems, missing Compliance and unknown status, because its status read "Approved-ish"; the script exited with status 1; the well-formed ADR passed.
+
+The trap: it checks form, not quality. A present but empty Compliance line passes. Reading the ADR stays a human job.
+
+Recap of part five. Route is a filter and a minimum with an escalation branch; route safe swaps the point estimate for the Wilson lower bound and becomes stricter; the Python and C sharp fitness functions turn ADR 012's Compliance line into a failing exit code; and the ADR lint checks that the records themselves have the required form.
+
+Checklist for part five. You should be able to describe each routine's inputs, steps and output, state the four checks that verify a fitness function, say what the syntax-tree approach cannot catch, and explain why the Wilson table escalates more often than the point-estimate rule.

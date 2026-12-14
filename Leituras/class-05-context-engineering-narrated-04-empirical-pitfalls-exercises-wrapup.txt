@@ -1,0 +1,181 @@
+Class 05, Context Engineering and Agent-Ready Repositories, part 4 of 5: empirical side, pitfalls, in-class exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. An LLM is a large language model. An API is an application programming interface; here it nearly always means the Claude API, the Messages endpoint you call from code. MCP is the Model Context Protocol, the standard for plugging tool servers into an agent, the subject of class 04. TTL is time to live, the lifetime of a cache entry. USD is United States dollars, and MTok is a million tokens, so "3 USD per MTok" means three dollars per million tokens. ACE-FCA is HumanLayer's "Advanced Context Engineering for Coding Agents", built on frequent intentional compaction. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. CI is continuous integration. TTFT is time to first token. JSON is JavaScript Object Notation, the data format hooks receive. ADR is an Architecture Decision Record. List L05 is the course's exercise list for this class; "Question 7" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part ten. The empirical side: measuring context strategies.
+
+This part covers what to measure, how to design a comparison, probes, confidence intervals, and threats to validity.
+
+What to measure about a context strategy. The deck gives six quantities, each with its estimator and the instrument that produces it.
+
+One, task success at a fixed budget. Estimator: passed tasks divided by tasks, with all runs under the same window size or token cap. Instrument: a fixed task set with tests.
+
+Two, tokens per completed task. Estimator: total input plus output tokens, divided by tasks passed. Instrument: the usage of each call, summed.
+
+Three, cache hit rate. Estimator: the sum over calls of h sub t, divided by the sum over calls of h sub t plus c sub t plus u sub t. Instrument: the usage fields, as in Code 2.
+
+Four, standing cost. Estimator: P in tokens, then P times T. Instrument: the count tokens endpoint, as in Code 1.
+
+Five, context utilization. Estimator: n sub t divided by n max, over the session. Instrument: snapshots from the slash context command.
+
+Six, retrieval recall. Estimator: needed chunks found, divided by needed chunks. Instrument: labelled tasks.
+
+Two notes. Judge cost per completed task, not per request: a cheaper context that needs more turns or retries is not cheaper. That is class 03's cost per completed task. And timings, time to first token and wall time: measure them, because they depend on the model, the provider and the load.
+
+Designing a comparison, and probes. Five points.
+
+Before and after on the same tasks, as in Lab 05, task 10: the same 3 small tasks on the baseline commit, checked out as a git worktree, and on the agent-ready commit. Record pass or fail, steps and tokens.
+
+Fix the measure first: commit the readiness checklist and its weights before the change, so they cannot be tuned to flatter it.
+
+Needle and distractor probes: plant a fact at several depths of a long context, with and without look-alike distractors. The outcome is exact retrieval. That is class 01, Code 5.
+
+Clash probe: give the memory file and the README contradictory commands, and count how often the agent uses each.
+
+How sure are you? Wilson 95 per cent intervals, from class 01, computed by c05 calc. 3 out of 3 gives an interval from 0.438 to 1.000. 2 out of 3 gives 0.208 to 0.939. 27 out of 30 gives 0.744 to 0.965.
+
+The pitfall on that frame: 3 tasks cannot separate two setups. "3 out of 3" is consistent with a true pass rate near 44 per cent. Report the lab's result as a pilot, or grow the task set.
+
+Threats to validity. Six.
+
+Learning effect: running "after" second, you have already seen the tasks and the failures, so your prompts improve, not the repository. Write the prompts once, before both runs.
+
+Task leakage: tasks chosen after writing the CLAUDE dot md test exactly what you wrote down.
+
+Variance: one run per task is an anecdote, as class 01 said. Repeat runs.
+
+Cache state: the first call after a gap is a write. Compare costs on matched cache state, or report reads and writes separately.
+
+Moving target: the model id and the Claude Code version change behaviour. Record both, with the date.
+
+Measuring the proxy: a higher readiness score is not a higher pass rate. Report both.
+
+Recap of part ten. Measure success at a fixed budget, tokens per completed task, cache hit rate, standing cost, utilization and retrieval recall. Compare before and after on the same tasks with the measure fixed in advance, use needle, distractor and clash probes, and put Wilson intervals on small counts: 3 out of 3 still allows a pass rate near 44 per cent. Guard against learning effects, task leakage, variance, cache state, moving targets and proxy measures.
+
+Checklist for part ten. You should be able to name the six quantities with their estimators and instruments, explain why cost is judged per completed task, describe the before-and-after design of Lab 05, state the three Wilson intervals, and list the six threats to validity.
+
+Part eleven. Pitfalls from the deck.
+
+This part covers Breunig's four ways long contexts fail, the deck's pitfall boxes, and four misconceptions with their corrections.
+
+How long contexts fail, from Breunig, 2025. Four failures, each with what happens and the coding-agent symptom.
+
+Poisoning: an error or hallucination enters the context and is referenced again. Symptom: a wrong assumption about an API is repeated in every later edit.
+
+Distraction: the long history outweighs what the model learned in training. Symptom: the agent repeats earlier actions instead of planning new ones.
+
+Confusion: superfluous content, such as many tools, is used anyway. Symptom: the agent calls an irrelevant MCP tool because it is there.
+
+Clash: parts of the context contradict each other. Symptom: CLAUDE dot md says pytest, and an old message says unittest.
+
+Chroma's "Context Rot" adds the fifth: degradation with length, even on easy tasks, from class 01.
+
+The pitfall on that frame: "fix it in the same session" after a bad turn often fails, because the bad turn is still in context. Rewind or clear, then restate the task with what you learned.
+
+The deck's first page of pitfalls has four boxes.
+
+A 2,000-line CLAUDE dot md. It is loaded every session; most of it is ignored, and it clashes with itself. Move detail to imported files and skills.
+
+Relying on the memory file for rules that must always hold. Instructions are probabilistic; hooks and CI are not.
+
+Hooks that are slow or noisy: a 5-minute test suite on every edit, or a hook whose failure output floods the context. Scope them, and truncate their output.
+
+Letting auto-compaction decide what matters, or compacting mid-debugging. Compact on your terms, with a focus instruction, at phase boundaries.
+
+The second page adds three more. Pasting whole files or logs "for context" instead of paths and the relevant lines. Many always-on skills or MCP servers whose descriptions crowd the context. And volatile content, dates or session ids, at the top of a prompt, breaking cache reuse.
+
+Then four misconceptions, each with its correction.
+
+"Caching makes a long prefix free." Correction: at best it is 1 minus rho cheaper, by proposition 2, and it is still in the window, still a distractor.
+
+"A big window means no curation." Correction: capacity is not quality; that is class 01's context rot.
+
+"The summary keeps everything." Correction: compaction is lossy, so persist first, as in worked example 4.
+
+"A subagent is always cheaper." Correction: not for small lookups with a cached parent, by proposition 7.
+
+Recap of part eleven. Four named failures, poisoning, distraction, confusion and clash, plus rot. Seven practical pitfalls, from oversized memory files to volatile bytes at the top of the prompt. Four misconceptions, each refuted by a proposition or an earlier class.
+
+Checklist for part eleven. You should be able to give each of Breunig's four failures with a coding-agent symptom, explain why fixing a bad turn in the same session often fails, list the seven pitfalls, and correct each of the four misconceptions with its proposition.
+
+Part twelve. In-class exercises.
+
+There are four. Each is read as a question, then you pause, then you hear the deck's answer with its reasoning.
+
+In-class exercise 1: a session id in the prefix. List L05 hypothetical prices: input 3, cache write 3.75, cache read 0.30 USD per million tokens. An 8,000-token standing prefix, 25 turns. Question one: what does the prefix cost without caching, and with caching, by proposition 1? Question two: a session id is inserted after the first 5,000 tokens and changes every turn; what is the cost now, by proposition 3? Question three: and if it sits at the very top?
+
+Pause here and work it out before you go on.
+
+The answer, computed by c05 calc. One: without caching, 25 times 8,000 times 3, divided by one million, is 0.60 USD. With caching: 8,000 times 3.75 divided by one million is 0.03, plus 24 times 8,000 times 0.30 divided by one million, which is 0.0576; total 0.0876 USD.
+
+Two: j equals 5,000. The first call is still a full write, 0.03. Each of the other 24 calls reads 5,000 tokens at 0.30 and writes 3,000 at 3.75: 1,500 plus 11,250, which is 12,750, per million, per call. 24 times that is 0.306. Total 0.03 plus 0.306, which is 0.336 USD.
+
+Three: j equals 0. Every call is a full write: 25 times 8,000 times 3.75, divided by one million, is 0.75 USD, above the 0.60 of no caching. Move the id after the breakpoint and you are back to 0.0876 USD.
+
+In-class exercise 2: three kinds of memory. The source is Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 7, Questions, Question 1, on printed page 184, with the answer printed on page 185; and list L05, Question 5. The question, as the deck quotes it: "What are the three primary types of memory architecture in agent systems, and why are they important for maintaining effective agent behavior?" Then map each type to a coding agent.
+
+Pause here and work it out before you go on.
+
+The answer. Short-term, or working, memory is the current interaction state. In a coding agent it is the context window: messages, files read, tool output. It is lost at session end or at compaction.
+
+Long-term memory, the knowledge base, holds persistent facts. In a coding agent: memory files and rule packs, CLAUDE dot md, AGENTS dot md, and the rules folder.
+
+Episodic memory holds past interactions and outcomes. In a coding agent: plans, progress files, notes, and git history.
+
+Why it matters: the model keeps nothing between calls. Working memory is the scarce one, so facts that must survive go to files. This agrees with the book's answer.
+
+In-class exercise 3: levels of context. The source is Biswas and Talukdar, 2025, chapter 7, Questions, Question 3, on printed page 184, with the answer printed on page 185; and list L05, Question 6. The question: "How does context management contribute to effective agent operation, and what are the key levels of context that need to be maintained?" Then map the levels to Claude Code.
+
+Pause here and work it out before you go on.
+
+The answer. Context management keeps the agent's view relevant and consistent: the information the current step needs, at the right scope, and nothing that distracts or contradicts. The book's levels are three.
+
+Global: system-wide settings and status. In Claude Code: the system prompt, the tool definitions, and user-level memory, present in every session and every turn.
+
+Session: the current interaction state and temporary preferences. In Claude Code: the project memory file, the conversation, and the files read.
+
+Task: the details and current step of a multi-step process. In Claude Code: the plan file, and the slice of code and test output for this step.
+
+The footnote: a hypothesis being tested is task-level. Write it to the plan, not only to a transcript that compaction may summarize away.
+
+In-class exercise 4: pack under a budget. Budget B equals 7, in thousands of tokens. Three candidate chunks, given as cost and estimated relevance: a is 5 and 10; b is 4 and 7; c is 3 and 5. Question one: what does the ratio-greedy rule G pick, and what does G plus pick? Question two: what is the optimum, and is proposition 5's bound respected? Question three: name one reason the "optimum" may still be the wrong context.
+
+Pause here and work it out before you go on.
+
+The answer, from c05 calc and Code 3. One: the ratios are 2, 1.75 and 1.67. G takes a, cost 5; then neither b, cost 4, nor c, cost 3, fits in the remaining 2. Its value is 10. The best single chunk is also a, so G plus is 10.
+
+Two: the optimum is b plus c, cost 7, value 12. The bound requires 10 to be at least 12 divided by 2, which is 6. It is respected, but not tight.
+
+Three: relevance is not additive. If c is the type that b uses, they belong together; if b and c overlap, 12 overstates their joint value. And the scores are estimates.
+
+Recap of part twelve. Exercise 1: 0.60 uncached, 0.0876 cached, 0.336 with an id at offset 5,000, and 0.75 with it at the top. Exercise 2: working, long-term and episodic memory map to the window, the memory files, and the notes and history. Exercise 3: global, session and task context map to the standing block, the conversation, and the current step's slice. Exercise 4: greedy and G plus both give 10, the optimum is 12, and the bound of 6 holds.
+
+Checklist for part twelve. You should be able to redo all four exercises from the question alone, with every number, and say which proposition each one uses.
+
+Part thirteen. Wrap-up: the lab, the readings, the self-check and the summary, and what comes next.
+
+The lab brief. Lab 05, in the lab 05 context engineering folder of the Labs directory: audit a working agent setup, this repository's, then make a repository of yours agent-ready. It follows CS146S Fall 2026, weeks 4 and 5. Three steps.
+
+Part A: measure the standing cost with the token report tool, using its all flag; run the hook tests, the sync rules check, and the profile tool's status command; and find references that do not resolve.
+
+Part B: write a readiness checklist and score your repository, as a baseline committed first; write CLAUDE dot md, AGENTS dot md or both; add a hook that runs lint and tests; and write one skill.
+
+Then rescore, and give an agent the same 3 small tasks before and after, using a git worktree of the baseline commit.
+
+The measurable output: the checklist score, the instruction files' standing tokens, and the tasks passed, before against after; and the dangling references found. The deliverables are an audit file, a checklist file, a results file, a transcript folder, and a 300-word reflection written without AI.
+
+The rule file adds that Lab 05 audits this repository's setup for references that do not resolve, and describes that setup as tiers. Tier 0 is CLAUDE dot md and AGENTS dot md, generated from the core rules file by the sync rules tool, whose check flag exits 1 when they are stale, with the budget enforced by the token report tool's budget flag. Tiers 1 and 2 are the rule packs in the rules folder, with an index file and long-form references, loaded on demand; a profiles file and the profile tool choose which packs and skills are active, because each active skill's description costs context permanently. Skills live in the dot claude skills folder, for example ctx, route and rulesmith, each pointing to a pack. Two hooks: a guard context hook, PreToolUse on Bash, which blocks an unscoped recursive search with exit 2; and a check generated hook, PostToolUse on Edit and Write, which warns when a generated file is hand-edited. Their tests are in the tools folder, and the wiring is in the dot claude settings file. And a detect conventions tool writes the conventions file in the dot agent folder.
+
+The readings are in part seventeen, the reading route.
+
+The self-check questions from the deck are in part eighteen, the self-test.
+
+The summary frame, five lines. One: the context of a call is an ordered list of segments, and each is paid once per call it stays in: standing cost times turns. Two: caching prices a stable prefix at rho after one write; it pays from T greater than T star, and one volatile byte at position j turns everything after j into writes. Three: progressive disclosure and just-in-time retrieval cut the number of tokens; packing under a budget is a knapsack, and greedy needs the single-best fix. Four: compaction, clearing and subagents are operations on the context with computable savings, and unpriced quality risks; persist before you compress. Five: memory files ask, skills teach on demand, hooks enforce; and agent-ready repositories are well-engineered repositories: fast feedback, modular code, plain-text knowledge, automation.
+
+Next class: class 06, agentic workflows, autonomy, planning and multi-agent work. Today's operations become workflow design: research, plan, implement and test loops with a context boundary between phases; subagents as planner, implementer and reviewer, and when proposition 7 says no; and parallel worktrees and background agents. Before then, finish Lab 05, part A, so you have your own standing-cost numbers.
+
+The key idea of the last frame: next class puts it together into workflows, plan, act, verify, and decides how much autonomy and how many agents a task deserves.
+
+Recap of part thirteen. Lab 05 audits this repository's tiered context system, then makes one of your repositories agent-ready and measures it before and after. The summary is the five lines you just heard. Class 06 turns today's operations into workflows.
+
+Checklist for part thirteen. You should be able to list the steps and deliverables of Lab 05, describe this repository's tiers, skills and two hooks, and say what class 06 builds on from today.

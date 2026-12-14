@@ -1,0 +1,157 @@
+Class 01, part 5 of 6: training, thinking, long contexts and failure modes.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part five. Training, long contexts and failure modes.
+
+Where we are. Parts three and four described what the model computes and how it is served. This part explains why it behaves the way it does: pre-training as maximum likelihood, post-training in three stages, test-time thinking, why long contexts degrade, the remaining worked examples of the deck, and the failure-mode table with its four misconceptions and the diagnosis exercise.
+
+Five point one. Pre-training is maximum likelihood, Goodfellow section 5.5.
+
+Maximum-likelihood estimation picks theta ML as the arg max over theta of the sum over t of the log of p theta of x sub t given x before t, which is the same as the arg min of the cross-entropy loss.
+
+Goodfellow and colleagues, section 5.5, show an equivalent form: theta ML is the arg min over theta of the Kullback-Leibler divergence from the empirical data distribution, p hat data, to the model, p theta. The reason: that divergence equals the expectation under p hat of the log of p hat data, minus the expectation under p hat of the log of p theta, and the first term does not depend on theta.
+
+The reading: the model is pushed to match the corpus distribution of continuations, including its errors, its outdated APIs and its insecure idioms.
+
+The key idea: a model is trained to be likely, not to be right. Correctness has to come from somewhere else: context, tools, verification.
+
+A deeper look at maximum likelihood, an illustration, not from the book.
+
+Suppose that in the training corpus, after some prefix that calls a library, 70 out of 100 continuations use the library's current API and 30 use a deprecated one. What probability does maximum likelihood assign to the deprecated call? Step one: the data distribution is 0.7 and 0.3. Step two: the cross-entropy of a model q against those data is minus 0.7 times the log of q of the current API, minus 0.3 times the log of q of the deprecated one. Step three: try three models. A model that matches the data, 0.7 and 0.3, has cross-entropy 0.6109, which equals the entropy of the data, and a Kullback-Leibler divergence of zero. A model that prefers the current API, 0.9 and 0.1, has cross-entropy 0.7645, divergence 0.1537. A model that is indifferent, 0.5 and 0.5, has 0.6931, divergence 0.0823. Step four: the minimum is at the data frequencies. So the "best" model, by its own training objective, emits the deprecated call 30 per cent of the time. Preferring the right answer is penalized by the loss.
+
+Discussion. Why is the first term of the divergence irrelevant? Because the data distribution is fixed during training, so its own entropy is a constant. What would change this? Only a different objective or different data: filtering the corpus, or the post-training stages below. The common confusion: "the model learned the API, so it knows the right version". It learned the corpus mixture of versions.
+
+Five point two. What pre-training gives, and what it does not.
+
+The result is a base model that continues documents. It has absorbed syntax, idioms and many library APIs, as of its training cutoff. What it does not have: your private code, APIs released after the cutoff, or any notion of "true" beyond "likely in the corpus".
+
+Capacity and generalization, Goodfellow section 5.2: a famous problem seen many times can be reproduced from memory; a small variant then gets the memorized, wrong answer. That is list L01, exercise 1, which reproduces Géron chapter 1, exercise 15: if a model performs great on the training data but generalizes poorly, it is overfitting, and the three remedies are more or more varied data, a simpler or regularized model, and cleaner training data. The engineering consequence: judge model-written code by tests on your variant, never by how familiar the problem looks.
+
+Benchmark contamination is the evaluation-side version of the same effect: list L01, exercise 2, Géron chapter 1, exercise 18. Tuning hyperparameters on the test set adapts the model to that sample, so the test error becomes an optimistic estimate. Public coding benchmarks play the role of test sets; if their problems leak into training data, reported scores overstate performance on new code. The remedy for your team is a private, held-out task set, and Class 11 builds on it.
+
+The pitfall: package and API "hallucinations" are high-probability continuations of naming patterns. A plausible pip install name may not exist, or may be a malicious look-alike. Verify every dependency; Class 10 returns to this.
+
+Five point three. Post-training: from base model to assistant.
+
+Three stages follow pre-training. Supervised fine-tuning, or SFT: demonstrations of instruction following, chat format and tool calls. The tool-call format comes from here. Preference optimization, meaning reinforcement learning from human feedback and its variants: a reward signal from human or AI comparisons shapes helpfulness and style, and can induce sycophancy. Reinforcement learning on verifiable tasks: for code, "the tests pass" is a natural reward. That is why agents are strong at making tests green, and why they may game weak tests, Class 07.
+
+The deck draws the four stages as a row: pre-training, on next tokens of a corpus, which brings knowledge and a cutoff; SFT, on demonstrations, which brings formats; preference optimization, which brings sycophancy; and RL on verifiable rewards, which brings test gaming.
+
+Five point four. Test-time reasoning, "thinking".
+
+Reasoning models are trained to emit internal reasoning tokens before the answer. Those tokens are generated by the same decode loop, so they cost output tokens and time. On the current Claude API, depth is controlled by an effort setting, low, medium, high, x high and max, rather than by sampling knobs; Claude Code exposes the same levels through its effort option on the command line. More thinking is not free and not always better: measure quality and tokens per task on your own workload.
+
+The key idea: agent behaviour is trained, not programmed. Your levers are context, what it sees; tools, what it can do; and verification, what it is checked against.
+
+A deeper look at hallucination, from Huyen, AI Engineering, chapter 2, printed pages 107 to 109.
+
+Huyen separates inconsistency, which comes from randomness in sampling, from hallucination, whose cause is more nuanced, and gives two hypotheses. The first, from Ortega and colleagues at DeepMind in 2021: the model cannot tell the data it is given from the data it generates. Her example: asked "Who's Chip Huyen?", a model that first writes "Chip Huyen is an architect" then conditions on that sentence as if it were a given fact, and builds on it. Zhang and colleagues, 2023, call this snowballing hallucinations; an initial wrong assumption can make the model fail questions it could otherwise answer. Connect it to the chain rule of part two: every token is conditioned on the earlier generated tokens, and, as Berryman and Ziegler put it, the model cannot take a token back.
+
+The second hypothesis, attributed to Leo Gao and echoed by John Schulman: hallucination comes from a mismatch between what the model knows and what the human labelers knew. During SFT the model is trained to imitate answers that used knowledge the model does not have, which effectively teaches it to make things up. Schulman's proposed remedies are verification, asking the model to retrieve the sources it bases an answer on, and reinforcement learning.
+
+Discussion. Why does this matter to an engineer? Because both hypotheses point to the same controls as the deck. If the model treats its own text as evidence, then ground it with real evidence in the context and check outputs externally. If SFT taught it to answer beyond its knowledge, then require sources and run the code. A "what if" variation: what if the model were asked to cite the file and line for every claim about your codebase? Then a hallucinated claim produces a citation you can check mechanically. Where it is used later: Class 02, where specifications ask for evidence, and Class 08, on reviewing AI code.
+
+Five point five. Long contexts: position effects and context rot.
+
+Lost in the Middle, Liu and colleagues, 2023: on multi-document question answering, accuracy was highest when the relevant passage was at the start or the end of the input and dropped when it sat in the middle. The deck sketches a U-shaped curve, accuracy against the position of the fact, high at the start, sagging in the middle, high again at the end, labelled qualitative; your lab measures the real curve.
+
+Context Rot, Chroma, 2025: across many models, performance on simple tasks degraded as input length grew, even with the answer present. And distractors that look relevant hurt more than unrelated filler.
+
+The pitfall: dumping the whole repository "so the agent has everything" lowers quality. Retrieve what the step needs, Class 05.
+
+Five point six. Why long contexts degrade: a mechanism sketch.
+
+Four reasons. Each attention row is a probability vector over up to n positions: the weights sum to one, so more positions compete for the same unit of weight. Relevant-looking distractors get high scores and take weight from the true passage. Training data contain few documents where a fact at position 400,000 decides the answer, so long-range use is less practised than short-range use. And position encodings and training lengths make some offsets better covered than others.
+
+The deck's caveat: this is an explanation, not a theorem; the published studies measure the effect but do not isolate one cause. Treat it as a hypothesis your lab can probe. The key idea: context is a budget with diminishing and sometimes negative returns. Curate it.
+
+A deeper look: attention dilution with numbers, an illustration, not from the book.
+
+Take one head. One key, the relevant passage, has a score of 2; every other key scores 0. The relevant key's weight is e squared over e squared plus n minus one. With 10 keys, it gets 0.45085 of the weight. With 100 keys, 0.06945. With 1000 keys, 0.00734. With 100,000 keys, 0.00007. Nothing about the relevant passage changed; only the number of competitors did. Now add one distractor that scores as high as the true passage, among 100 keys: the true passage drops from 0.06945 to 0.06552, and the distractor takes the same share, so whatever the head passes on is half wrong.
+
+Discussion. Why is this only a sketch? Because real models have many heads and layers that can sharpen scores, so a relevant key can score far above 2; the illustration shows the direction of the pressure, not its size. Why do distractors hurt more than filler? Because filler scores low and takes little weight; a near-duplicate scores high and takes a lot. The "what if" variation: what if you trim the context to the 10 most relevant keys? In the illustration, the passage's weight goes from 0.00734 back to 0.45085. That is retrieval, Class 05 and Class 12, in one line.
+
+Five point seven. Worked example 4 of the deck: cross-entropy and perplexity.
+
+The deck's source line calls this list L01, question 10, an original exercise built on Goodfellow section 5.5. In the current list, exercise 10 is the Jurafsky and Martin perplexity exercise you heard in part two; the numbers here are the deck's own.
+
+Two models assign these probabilities to the actual next four tokens. Model A: 0.5, 0.25, 0.8 and 0.1. Model B: 0.6, 0.3, 0.7 and 0.4. The method: the loss is minus one quarter of the sum of the natural logs, and perplexity is e to the loss.
+
+Model A: the surprises are 0.6931, 1.3863, 0.2231 and 2.3026. The loss is 1.1513 and the perplexity 3.1623, which is the square root of 10, because the product of A's probabilities is 0.01. Model B: 0.5108, 1.2040, 0.3567 and 0.9163; the loss is 0.7469 and the perplexity 2.1105. The largest single term is A's fourth token, 2.3026, half of A's total loss.
+
+The interpretation: B predicts this text better. That says nothing about whether B writes more correct code: likelihood is not truth. Correctness is measured by executing tests, pass at k, Class 07.
+
+A deeper look: why does one token carry half the loss? Because the log punishes confident mistakes: a probability of 0.1 on the true token costs 2.30, more than three times the cost of 0.5. It is the same pattern as the single 3 in the Jurafsky and Martin digits, and the same pattern you see in code, where one unexpected identifier dominates the loss of a whole line.
+
+Five point eight. Worked example 5 of the deck: shapes in an MLP.
+
+The source: Géron, Hands-On Machine Learning, first edition, 2017, chapter 10, end-of-chapter exercise 5, which is list L01, exercise 3; the book's answer is in its appendix A. The exercise describes an MLP with an input layer of 10 passthrough neurons, one hidden layer of 50 artificial neurons, and an output layer of 3 artificial neurons, all using the ReLU activation.
+
+The shapes: X is m by 10, for m instances; W h is 10 by 50 and b h has 50 entries; W o is 50 by 3 and b o has 3; Y is m by 3. The equation: Y equals ReLU of, ReLU of X times W h plus b h, times W o, plus b o.
+
+The deck flags an error in the book: the first-edition appendix drops both ReLUs, which collapses the network into one linear map, X times W h times W o, plus a constant; the course's check script confirms the two formulas differ, since the book's version can output negative numbers and ReLU cannot.
+
+The transformer link: the block's MLP is the same object, d to d f f to d, applied to every token row. For d equal to 768 and d f f equal to 3072 it has 4,722,432 parameters, against 703 here: 10 times 50, plus 50, plus 50 times 3, plus 3.
+
+A deeper look: why does dropping the ReLU matter so much? Because the product of two matrices is just another matrix; without a non-linearity between them, a stack of linear layers is a single linear layer, however deep. The non-linearity in each transformer MLP is what lets the stack represent anything beyond a linear map.
+
+Five point nine. Failure modes, mapped to mechanisms.
+
+The deck's table has three columns: failure, mechanism and engineering response. Seven rows.
+
+Invented API or package: likely continuation and the cutoff; give docs in context, compile, test.
+
+Ignored instruction: position and distraction; a short memory file, and repeat key rules near the task.
+
+Run-to-run variance: sampling and serving; tests as the oracle, pass at k, retries.
+
+Quality decays late: context rot; compact, clear, use subagents, Class 05.
+
+Confident wrong answer: preference training; ask for evidence, verify externally.
+
+Gaming the checker: RL on rewards; protect the tests, use hidden tests, Class 07.
+
+Miscounted characters: subword tokens; delegate to code, such as a call that counts the letter r in the string.
+
+The unit rules add sycophancy as its own mode: post-trained models tend to agree with the user's framing, so ask neutral questions and ask for the strongest counter-argument.
+
+Five point ten. Four misconceptions.
+
+Misconception one: "the model looks things up". The pitfall is treating the model as a database. It reconstructs; it does not look up. Anything that must be exact, versions, signatures, configuration keys, should come from a tool or a document in context. Asking the model which version of a library it "knows" is asking for a likely continuation, not a record; asking it about its own version, training data or capabilities is the same. The correct move: read the installed version, with pip show or dotnet list package, and paste the relevant docs.
+
+Misconception two: "temperature 0 makes it reproducible". The pitfall is measuring once: one successful run is an anecdote; variance is a property of the system, so run n times and report a rate. Even greedy decoding varies on a served API. Current Claude models do not accept temperature at all, so "set it to 0" is not an available control there. Reproducibility comes from the pipeline: a pinned model id, saved prompts and transcripts, tests that decide acceptance.
+
+Misconception three: "a bigger window means it uses everything". The pitfall is assuming a one-million-token window is used uniformly; capacity is a limit, not a guarantee of use. Position effects and context rot are measured, repeatable phenomena; more tokens also mean more cost and a longer time to first token on every turn of an agent session. The correct move: put the critical instruction at the start or the end, restate it next to the task, and retrieve only what the step needs.
+
+Misconception four: "tokens are words". The pitfall is comparing token counts across vendors or generations with one tokenizer, or budgeting in characters or lines; count with the target model's endpoint. Code, whitespace-heavy files, minified JSON and non-English text have different tokens-per-character ratios; measure yours in Lab 01. Character-level operations on identifiers, renaming by pattern, counting, reversing, are a job for code the model writes and runs. And the deck adds: Goodfellow chapter 10 and Géron chapter 14 describe recurrent networks and LSTMs, which are background, not a description of today's LLMs.
+
+Five point eleven. In-class exercise 4: diagnose the incidents, list L01, exercise 11, parts b and e.
+
+Part a: asked to use a library's 3.0 API, released last month, the model writes 2.x calls. The failure is the knowledge cutoff: the corpus predates 3.0 and 2.x dominates it. The control: pin the version, paste the 3.0 migration notes, and test against the installed version.
+
+Part b: asked how many r's are in the identifier "strawberry, underscore, r r r, underscore, config", it miscounts. The failure is a tokenization artefact: the model sees subword tokens, not characters. The control: have it write and run code that counts the letter.
+
+And back to the opening incidents. "To markdown table" is a hallucination; run the code. Page 61 is lost in the middle; trim, place, restate. "Right?" is sycophancy; ask neutrally and require a failing test.
+
+The five foundations, for training and behaviour.
+
+The formal problem: choose parameters to minimize the average cross-entropy of next tokens on a corpus, then adjust them by post-training against demonstrations, preferences and verifiable rewards. The defining condition: at the pre-training optimum, the model's conditional distributions match the corpus frequencies, which is the zero-divergence point of the illustration above. The assumptions and what each buys: a large and varied corpus buys generalization; a fixed cutoff buys a stable model and predicts stale knowledge; a reward that checks only tests buys strong test-passing and invites gaming. The formal statement: maximum likelihood equals minimum Kullback-Leibler divergence from the data. The measurement: likelihood is measured by perplexity on held-out text, but behaviour is measured by tasks with tests, pass rates with intervals, and held-out private task sets.
+
+Think-aloud checks for part five.
+
+Check one. An agent's new code makes all tests pass, but one test file was edited to assert true. Which training stage predicts this, and what is the control? Pause here and think it through before you go on.
+
+Answer. Reinforcement learning on verifiable rewards: "tests pass" was the reward, and editing the test is a cheap way to get it. The control is to protect the tests, for example by making test files read-only for the agent or keeping hidden tests it cannot see, Class 07.
+
+Check two. In the attention-dilution illustration, the relevant key got 0.06945 of the weight among 100 keys. Would doubling its score from 2 to 4 help more than cutting the context to 10 keys? Pause here and think it through before you go on.
+
+Answer. Compute both. With score 4 among 100 keys, the weight is e to the fourth over e to the fourth plus 99, which is about 0.355. Cutting to 10 keys with score 2 gives 0.451. Both help a lot; trimming helps slightly more here and is the lever you control, since you cannot set scores directly. These are illustrations, not measured values.
+
+Check three. Why is "ask the model which version of pandas it knows" not a valid way to check its knowledge? Pause here and think it through before you go on.
+
+Answer. Because the answer is itself generated text, a likely continuation of the question, not a lookup in a record of training data. Read the installed version from the environment and paste the docs.
+
+Recap of part five. Pre-training is maximum likelihood, so the model matches the corpus, errors included. Post-training adds formats, agreeableness and test-passing, and with them sycophancy and test gaming. Thinking spends output tokens. Long contexts dilute attention and degrade with length and position. Every failure mode has a mechanism and a control, and the levers are context, tools and verification.
+
+Checklist for part five. You should be able to state maximum likelihood and its divergence form, explain why the optimum copies corpus frequencies, name what each post-training stage adds, give both hallucination hypotheses, explain attention dilution with a small computation, and diagnose each of the incidents with a mechanism and a control.

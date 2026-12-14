@@ -1,0 +1,202 @@
+Class 14, Architecture, the AI-Native Team and Capstone, part 5 of 5: review: pitfalls, formula sheet, routines, readings, self-test, glossary. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. Hard Parts is Software Architecture: The Hard Parts, by Ford, Richards, Sadalage and Dehghani. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach. An ADR is an Architecture Decision Record. CI is continuous integration. An LLM is a large language model; an SDK is a software development kit, here a provider's client library; MCP is the Model Context Protocol. MECE means mutually exclusive and collectively exhaustive. DORA is the DevOps Research and Assessment programme and its delivery metrics. Lista L14 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part eleven. More pitfalls, from the unit rules file.
+
+The deck's pitfalls were in part seven. The unit rules file lists six; most repeat the deck, and two add a nuance.
+
+The error is letting the agent choose the architecture by default because its first draft runs. The correction is to name, before the agent writes code, the decisions you will make yourself.
+
+The error is ADRs written after the fact to justify what the agent produced. The correction is an ADR whose Context lists the rejected alternatives, written before the code.
+
+The error is quantifying trade-offs with invented scores that look precise. The correction is a qualitative comparison and a stated ranking of drivers.
+
+The error is adopting a gateway or routing without evals to tell which model passes which task. The correction is an eval per task kind, with error bars, before any routing rule.
+
+The error is a capstone scope too large to test, evaluate and secure within the time. The correction is to cut features, not checks.
+
+The error is counting a contribution that was closed, or never reviewed, as done. The correction is that only a merged pull request counts.
+
+Part twelve. The spoken key-rules and formula sheet.
+
+Use it for active recall: hear the name, pause, say the rule or formula yourself, then hear the answer.
+
+FSA's two laws. Pause. First Law: everything in software architecture is a trade-off. Second Law: why is more important than how.
+
+The definition of an architecture characteristic. Pause. A concern that specifies a nondomain design consideration, influences some structural aspect of the design, and is critical or important to application success.
+
+The architecture quantum. Pause. An independently deployable artifact with high functional cohesion and synchronous connascence. One set of characteristics suggests a monolith; different sets suggest distribution.
+
+Architecturally significant. Pause. A decision that affects structure, nonfunctional characteristics, dependencies, interfaces, or construction techniques.
+
+The ADR sections. Pause. Title, Status, Context, Decision, Consequences; FSA adds Compliance and Notes, and Alternatives when the analysis is long.
+
+The ADR status machine. Pause. Request for Comments, with a deadline, to Proposed; Proposed, modified as needed, to Accepted; Accepted to Superseded by N. Only an accepted ADR is superseded, and both ends link.
+
+The three criteria that force Proposed. Pause. Cost above an agreed limit; cross-team impact; security implications.
+
+A fitness function. Pause. Any mechanism that performs an objective integrity assessment of some architecture characteristic or combination of characteristics.
+
+Dominance. Pause. Option i dominates option j if it is at least as good on every dimension and strictly better on at least one.
+
+Proposition 1. Pause. If one option dominates all others, there is nothing to trade off; otherwise the non-dominated set has at least two members, every choice gives something up, and only the ranking of drivers decides.
+
+The toy weighted score. Pause. With A rated 4 and 2, B rated 2 and 4, and weights w and one minus w, the score of A minus the score of B is 4 w minus 2, so A wins only when w is greater than 0.5.
+
+FSA's three determinations for choosing a style. Pause. Monolith or distributed, by counting quanta; then where data lives; then synchronous or asynchronous, synchronous by default.
+
+The Hard Parts method. Pause. Find entangled dimensions; analyse coupling points; assess trade-offs; iterate.
+
+The coupling test. Pause. If someone changes X, will it possibly force Y to change?
+
+The routing rule. Pause. The feasible set is the configurations whose pass rate is at least the floor tau; route to the cheapest in it, or escalate to a human if it is empty.
+
+Proposition 2. Pause. Raising the floor never lowers the routed cost and can only make escalation more likely; using a lower confidence bound instead of the point estimate acts like raising the floor.
+
+Cost per solved task with a failure cost. Pause. The cost per task, plus one minus the pass rate times the failure cost r, all divided by the pass rate.
+
+The break-even failure cost for S-low against M-medium. Pause. About 1.79 price units.
+
+The standard error of a pass rate. Pause. The square root of p times one minus p, over n; for 0.94 on 50 tasks, 0.0336.
+
+The Wilson lower bound. Pause. Let d be one plus z squared over n. The centre is p plus z squared over 2 n, all over d. Subtract z times the square root of, p times one minus p over n plus z squared over 4 n squared, all over d. For 0.94 on 50 tasks the Wilson interval runs from 0.838 to 0.979.
+
+The sample size at which a Wilson lower bound for 0.94 reaches 0.90. Pause. 217 tasks.
+
+Elastic leadership. Pause. Five factors, team familiarity, team size, overall experience, project complexity and project duration, each plus 20 toward control freak or minus 20 toward armchair.
+
+Part thirteen. Implementation routines, described.
+
+Routine one, write an ADR. Create a numbered file in the docs adr folder. Give it a short numbered title. Set its status from the three criteria: Proposed if cost, cross-team impact or security apply, otherwise the architect may accept it. Write the Context as the situation forcing the decision plus the options. Write the Decision in the affirmative voice with the why. Write the Consequences, good and bad. Write the Compliance line naming the fitness function or the manual check. Fill the Notes. Link the ADR from the AGENTS dot md file. The trap: an ADR with no rejected alternative was written after the fact.
+
+Routine two, run a Hard Parts trade-off analysis with an agent. Give the agent the drivers first. Ask for the option list and check it for overlap and holes. Ask which dimensions are entangled, using the coupling test. Ask for a qualitative comparison per dimension, the downside of each option, and the scenario where each fails. Reduce the result to one bottom-line question for the stakeholder. Decide yourself, and record the ADR. The trap: asking "which is better?" without the drivers.
+
+Routine three, route by eval. For each task kind, run each configuration on the task kind's eval and record the pass rate, the number of tasks, the cost per task and the model identifier. Compute the Wilson lower bound of each pass rate. Keep the configurations whose lower bound clears the floor. Pick the cheapest; if none is left, escalate to a human. Re-measure whenever the model, the prompt or the eval changes. The trap: routing on point estimates from a small suite.
+
+Routine four, the gateway fitness function in Python. List the provider SDK names. Walk every Python file outside the gateway folder. Parse it into a syntax tree. Collect every imported module name from plain imports and from-imports. Flag names equal to a provider name or starting with a provider name and a dot. Print path, line and name for each flag. Exit with status 1 if any flag exists. Verify it passes on main, fails on a planted violation, ignores look-alikes, and fails CI through the exit status. The trap: dynamic imports are not caught; state that in the ADR's Notes.
+
+Routine five, the same rule in C sharp. Enumerate the project files outside the Gateway folder, read each package reference, flag provider packages and their sub-packages, print the list and exit with status 1 if it is not empty. The trap: it assumes SDK-style project files.
+
+Routine six, lint the ADRs. For each ADR file, check that lines starting with Status, Context, Decision, Consequences and Compliance exist, and that the status word belongs to the allowed vocabulary. Exit with status 1 on any problem. The trap: it checks form, not quality.
+
+Routine seven, test whether AI spend improved delivery. Fix the estimand per change type. Choose outcome measures, the DORA metrics plus rework and cost per merged pull request, not activity. Compare like with like, with a control or randomisation per issue. Check for perception bias, selection of easier tasks, Goodhart effects and hidden review costs. Report intervals, with the command and raw output beside each number.
+
+Part fourteen. Reading route and exercises.
+
+Addresses only, as the deck and the unit rules file give them.
+
+Richards and Ford, Fundamentals of Software Architecture: chapter 2, Architectural Thinking; chapter 18, Choosing the Appropriate Architecture Style; chapter 19, Architecture Decisions; chapter 22, Making Teams Effective. The laws are stated in the book's introduction, chapter 1, and characteristics in chapters 4 and 5.
+
+Ford, Richards, Sadalage and Dehghani, Software Architecture: The Hard Parts: chapter 1, What Happens When There Are No "Best Practices"?, and chapter 15, Build Your Own Trade-Off Analysis.
+
+Forsgren, Humble and Kim, Accelerate: chapters 7 to 11.
+
+Hunt and Thomas, The Pragmatic Programmer, first edition: chapter 8, section 41, Pragmatic Teams, and section 46, Pride and Prejudice.
+
+Russell and Norvig, Artificial Intelligence: A Modern Approach, third edition: chapters 26 and 27.
+
+Biswas and Talukdar, Building Agentic AI Systems: chapter 11, Conclusion and Future Outlook.
+
+The unit rules file also lists Ousterhout, A Philosophy of Software Design, second edition, 2021, chapter 3, Working Code Isn't Enough, chapter 4, Modules Should Be Deep, and chapter 11, Design it Twice; and Winters, Manshreck and Wright, Software Engineering at Google, 2020, chapter 1, What Is Software Engineering?
+
+Web sources, named rather than spelled out: the CS146S course site, for Fall 2026 week 10; the SlopCodeBench site; the Substack essay "Does AI Spending Translate to Faster Shipping?"; the DORA 2025 report on the DORA research site; and the Brown CSCI 2953A topic list on Brown's computer science course pages.
+
+Exercises: Lista L14, questions 1 to 10. Those drawn from the book appendix are FSA, Appendix "Self-Assessment Questions": chapter 2, question 3, for list question 1; chapter 18, question 4, printed page 379, for list question 2; chapter 19, question 1, printed page 380, for list question 4; and chapter 19, question 7, printed page 380, for list question 6. The book gives no answers to these. The lab is Lab 14, the architecture-capstone lab.
+
+Part fifteen. Self-test.
+
+Nine questions from the deck's self-check, which include the seven of the unit rules file. Pause after each and answer aloud before you go on.
+
+Question one. Which decisions in your capstone did you make, and which did the agent make without asking? Pause.
+
+Question two. What goes in each section of an ADR, and why does an ADR help an agent? Pause.
+
+Question three. Walk through the Hard Parts chapter 15 trade-off method for one decision in your project. Pause.
+
+Question four. Name FSA's architecture-decision anti-patterns and how each shows up with agents. Pause.
+
+Question five. Why does a weighted score table not settle a trade-off, according to proposition 1? Pause.
+
+Question six. What would an LLM gateway give your team, and what must still be measured to route models? Pause.
+
+Question seven. Why is routing on a lower confidence bound stricter than routing on the point estimate, according to proposition 2? Pause.
+
+Question eight. How would you show that AI spend improved delivery rather than activity? Pause.
+
+Question nine. What does "sign your work", from The Pragmatic Programmer section 46, require when most lines were generated? Pause.
+
+Three more from the deck's numbers. Question ten: at a floor of 0.95, where do small fixes and refactors go? Pause. Small fixes to L-high; refactors escalate to a human.
+
+Question eleven: what failure cost per attempt makes M-medium cheaper per solved small fix than S-low? Pause. More than about 1.79 price units.
+
+Question twelve: in FSA's scenario 1, what is the elastic-leadership score and what does it mean? Pause. Minus 60, armchair: act as a facilitator, largely hands-off.
+
+Part sixteen. Glossary.
+
+Architecture: the structural decisions of a system that are hard to change later.
+
+Architecture characteristic: a nondomain concern that shapes structure and is critical to success, such as availability or security.
+
+Architecture quantum: an independently deployable artifact with high functional cohesion and synchronous connascence.
+
+Architecturally significant decision: one that affects structure, nonfunctional characteristics, dependencies, interfaces or construction techniques.
+
+ADR, Architecture Decision Record: a one-to-two-page record of one decision, with title, status, context, decision, consequences, compliance and notes.
+
+Fitness function: an objective, automated or manual check of an architecture characteristic, usually run in CI.
+
+Dominance: one option is at least as good on every dimension and strictly better on at least one.
+
+Non-dominated set: the options no other option dominates; choosing among them needs the drivers.
+
+Drivers: the dimensions that dominate in this context, from business goals, incidents, regulation, team and budget.
+
+MECE: mutually exclusive and collectively exhaustive, an option list with no overlap and no hole.
+
+Entangled dimensions: dimensions coupled so that fixing one constrains the others.
+
+Least worst: the Hard Parts goal of the best available combination of trade-offs, not a best practice.
+
+Covering Your Assets: avoiding or deferring a decision for fear of being wrong.
+
+Groundhog Day: re-discussing a decision because nobody knows why it was made.
+
+Email-Driven Architecture: decisions lost, forgotten or never seen because they live in messages.
+
+Last responsible moment: deciding with enough information to justify the decision, before the delay blocks the teams.
+
+LLM gateway: a service that holds provider keys and enforces budgets, logging policy, routing and fallback for all LLM calls.
+
+Model routing: sending each task kind to the cheapest configuration that passes its eval.
+
+MCP portal: a vetted catalogue of Model Context Protocol tool servers for the organisation.
+
+Shared context: rule packs, agent instruction files and skills, versioned and reviewed like code.
+
+Cost per outcome: spend per merged pull request or per solved task, including the cost of failures.
+
+Wilson interval: a confidence interval for a proportion that stays between zero and one.
+
+Elastic leadership: scoring five team and project factors to decide how much control the architect exerts.
+
+Process loss: the productivity lost as a team grows, visible as frequent merge conflicts.
+
+Diffusion of responsibility: confusion about who owns what, now often voiced as "the agent did it".
+
+Software taste: judgment about simplicity, naming and what to leave out.
+
+Sign your work: owning every line you merge, whoever or whatever typed it.
+
+Part seventeen. The whole topic in five lines.
+
+One. Everything in architecture is a trade-off, and when no option dominates, only your ranking of the drivers decides; agents analyse, you decide.
+
+Two. Count the quanta, decide where data lives, default to synchronous, and run the Hard Parts method qualitatively with MECE options and one bottom-line question.
+
+Three. Record every significant decision as an ADR the agent can read, and turn its Compliance line into a fitness function that fails the build.
+
+Four. An AI-native team adds a gateway, routing, an MCP portal and shared context; route on evals with error bars and count cost per outcome, not per call.
+
+Five. Agents make code cheap; specification, verification and judgment stay scarce, and someone signs every merge.
+

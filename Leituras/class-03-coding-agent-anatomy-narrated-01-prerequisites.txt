@@ -1,0 +1,73 @@
+Class 03, part 1 of 7: what you need before the anatomy of a coding agent.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part one. What you need.
+
+This part rebuilds, in words, everything the deck assumes you already know. There are eight items: what a model call is, what a token costs, what sampling means for judging results, what a JSON object and a schema are, what a process returns, what a path really points to, what a test suite does for an agent, and one sum you will meet three times. Then the AIMA vocabulary of agents. Each item ends with a small example.
+
+Item one. A model call is stateless.
+
+From Class 01: a language model, at inference time, is a function of the text you send it. It keeps nothing between calls. If you want it to "remember" the first message of a conversation, you send that message again, together with everything that followed. The chat interface you know hides this, but every chat product re-sends the whole transcript on every turn.
+
+A small example, an illustration, not from the book. You send "My name is Ana." and get "Nice to meet you." Then you send only "What is my name?" in a fresh request. The model has no way to know. It answers correctly only if the second request contains all three messages: your first line, its reply, and the new question. The list of messages is the memory, and the program that keeps that list is the one that owns the memory.
+
+Why this matters today: the harness of a coding agent is exactly the program that keeps the list. Everything an agent "knows" during a run is in that list, and nothing else.
+
+Item two. Tokens and prices.
+
+Providers bill per token, separately for input and for output, quoted per million tokens. The deck, like list L01, uses a hypothetical input price of 3 dollars per million tokens. So one call that sends 12,000 tokens of input costs 12,000 times 3 over one million, which is 0.036 dollars, three point six cents. That looks small. The point of this class is that an agent makes many calls, and each call re-sends a growing context, so the small number is multiplied in a way that is not linear.
+
+Item three. Outputs are samples.
+
+From Class 01 again: the model draws each token from a probability distribution. Run the same request twice and you can get two different answers. So a single run of an agent is one sample. If it solved the task once, you know it can solve it, not how often it does. You judge an agent by a rate over many runs, with an interval around that rate. The interval used in this course is the Wilson interval from Class 01, and it will come back in part six.
+
+Item four. JSON objects and schemas.
+
+A JSON object is a set of named fields, such as a field called path whose value is the string "src slash cart dot py". A JSON schema is a description of which fields an object must have and what type each one is. A tool definition sends the model a schema: "this tool takes one required string field called path". The model then writes an object that, if it was trained well, matches the schema. The harness parses that object as JSON. It never digs the arguments out of free text by string matching, because free text has no guaranteed shape.
+
+Item five. What a process returns.
+
+When a program runs a shell command, it gets back three things: an exit code, which is zero for success and non-zero for failure by convention, the standard output stream, and the standard error stream. A test runner such as pytest prints its summary at the end of its output and exits with a non-zero code if any test failed. Two consequences follow, and the deck uses both. The exit code is the single most informative fact, so a good tool result puts it first. And when output must be cut, you keep the tail, because failures and summaries are usually at the end.
+
+Item six. What a path really points to.
+
+A path such as "sandbox slash dot dot slash secrets" starts with the word sandbox but, once the dot dot is resolved, points outside it. A symbolic link inside the sandbox can also point anywhere on the disk. So checking that a path string starts with the sandbox name proves nothing. The safe check is to resolve the path to its real absolute location first, following dot dots and links, and only then ask whether it lies under the allowed root. In Python that is the resolve method followed by the is-relative-to test. Hold this; it is the path rule of the sandboxing frame in part five.
+
+Item seven. A test suite is an oracle.
+
+An oracle is an external check that says whether an output is right. For a coding task, the test suite is the oracle: a test that failed before the change and passes after it, while the other tests stay green, is evidence the change works. The model's own final message, "I have fixed it", is not an oracle. It is more text from the same process that might have made the mistake. Every measurement in this class rests on this distinction.
+
+Item eight. One sum.
+
+The sum of the whole numbers from zero up to T minus one equals T times T minus one, over two. The trick is to pair the first with the last. For T equal to 10, the numbers zero to nine pair into zero plus nine, one plus eight, and so on: five pairs of nine, which is 45, and 10 times 9 over 2 is also 45. This sum is the reason the cost of an agent run grows quadratically in the number of turns. You will meet it in Propositions 3 and 5 and in the in-class exercise on cost.
+
+Now the agent vocabulary, from AIMA chapter 2, "Intelligent Agents".
+
+An agent is anything that perceives its environment through sensors and acts on that environment through actuators. AIMA section 2.1, printed page 34. A percept is what the agent perceives at one instant; the percept sequence is the complete history of everything it has perceived.
+
+The agent function is the abstract map from every possible percept sequence to an action. The agent program is the concrete code that implements that function on a machine. AIMA, section 2.4, printed page 46, stresses the difference: the agent program receives only the current percept, because that is all the environment hands it, so if the action must depend on the history, the program has to store the history itself.
+
+A deeper look at that difference, with numbers. AIMA, printed page 47, describes the simplest possible agent program, the table-driven agent: keep every percept seen so far, and look the whole sequence up in a table that lists the right action for every possible sequence. The book shows why this is doomed. If P is the set of possible percepts and T the agent's lifetime in percepts, the table needs the sum, for t from 1 to T, of the size of P to the power t entries. The book's own figures: more than ten to the power 150 entries even for chess.
+
+Here is a small version, an illustration, not from the book. Suppose a coding agent could only ever perceive three things after each command: pass, fail, or error. With a lifetime of five commands, the table needs 3 plus 9 plus 27 plus 81 plus 243 entries, which is 363. With a lifetime of 20 commands, it needs about 5.2 billion entries, computed by the scratch script. And a real coding agent perceives whole files and logs, not three symbols. So no one writes the agent function down. An LLM agent is a compact program, a loop plus a model, that produces an action for any history without a table. That is the sense in which, in this class, the agent program is "harness loop plus model call".
+
+The AIMA taxonomy of agent programs, five kinds. A simple reflex agent acts on the current percept only, with condition-action rules. A model-based reflex agent keeps internal state about the world, updated from percepts. A goal-based agent chooses actions that it predicts reach an explicit goal. A utility-based agent chooses actions that maximize expected utility, so it can trade off goals, risks and costs. A learning agent improves its performance from feedback over time. List L03, Question 1, which is AIMA Exercise 2.5, printed page 62, asks for exactly these definitions, and its solution maps them onto a coding agent: the message history is the internal state, so the agent is model-based; the task is an explicit goal, so it is goal-based; and the weights do not learn during a session, so at run time it is not a learning agent, although memory files can play that role across sessions.
+
+Last, the task environment. AIMA describes it by PEAS: the Performance measure, the Environment, the Actuators and the Sensors, section 2.3, printed pages 40 to 46. And it classifies environments on seven dimensions: fully or partially observable; single or multi-agent; deterministic or stochastic; episodic or sequential; static or dynamic; discrete or continuous; known or unknown. Part two applies all seven to a coding agent.
+
+Recap of part one. The model is stateless and the message list is its memory. Tokens cost money per million, and each call pays for its whole input. Runs are samples, so you judge rates. Tools speak JSON against a schema. Commands return an exit code and two streams, and the tail holds the news. Paths must be resolved before they are checked. The test suite is the oracle, never the model's claim. The sum from zero to T minus one is T times T minus one over two. And an agent maps percept histories to actions; the agent program is the code that does it.
+
+Think-aloud checks for part one.
+
+Question one. A chat app answers your follow-up question correctly. Does that prove the model remembers your earlier message? Pause here and think it through before you go on.
+
+Answer. No. It proves the app re-sent the earlier message inside the new request. The model is stateless; the memory is the message list the application keeps. If the app dropped the earlier message, the model would have no trace of it.
+
+Question two. A harness checks that every path the model asks for starts with the string "sandbox". Name one path that passes the check and still escapes. Pause here and think it through before you go on.
+
+Answer. "sandbox slash dot dot slash dot env". It begins with sandbox, but once resolved it points one level up, at a secrets file outside the sandbox. A symbolic link inside the sandbox is a second escape. The cure is to resolve first, then test containment.
+
+Question three. Why is the table-driven agent a useful idea even though no one can build it? Pause here and think it through before you go on.
+
+Answer. Because it separates what an agent does, the function, from how it is done, the program. The table is a complete, explicit agent function; its size, 363 entries for three percepts over five steps and billions over twenty, shows why every practical agent must be a compact program that generalizes. That separation is what lets us say, later, that only one part of a coding agent is learned and everything else is ordinary code.

@@ -18,7 +18,7 @@ Q: A tool definition (name, description, JSON Schema for the input) works as a c
 - The model emits a call that must fit the input schema; the host checks and runs it and returns a result or an actionable error
 <!-- YW5zOjM= -->
 > The model only *requests*; the host executes, which makes the host the security boundary. The schema fixes what a valid call is, the description says when to use the tool, and the output and error shapes say what comes back, including errors the model can act on. Definitions are part of the prompt prefix and are paid for on every turn.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool calling); Aula/class-04 deck, "Tool design for agents" and "The wire: lifecycle and a tool call"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions")
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool calling); Aula/class-04 deck, "Definition 1: a tool as a typed contract" and "The tool-call lifecycle inside the host"; Huyen, *AI Engineering* (2025), Ch. 6 RAG and Agents (tools); Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions")
 
 Q: When is a toolset for an agent "done" in the course's sense?
 - When each tool returns the right output when called by hand in the MCP Inspector with valid arguments
@@ -27,7 +27,7 @@ Q: When is a toolset for an agent "done" in the course's sense?
 - When every tool description is as short as possible, since fewer tokens per definition is the goal itself
 <!-- YW5zOjI= -->
 > The acceptance criterion is behavioural: task success on a task set, with the token cost of definitions and outputs measured. "Works when I call it" is a listed pitfall, since the model must also *select* and *use* the tool. A 1:1 API mirror and minimal descriptions both hurt selection.
-> Ref: rules/04_tool-use-mcp.md, Common pitfalls; Aula/class-04 deck, "Lab brief"
+> Ref: rules/04_tool-use-mcp.md, Common pitfalls; Aula/class-04 deck, "What to measure about a toolset" and "Lab brief"
 
 ## formal-setup
 
@@ -38,7 +38,7 @@ Q: MCP servers offer three primitives. Which pairing with who controls each one 
 - Tools, resources and prompts all by the model, which picks among them
 <!-- YW5zOjA= -->
 > Only tools are invoked by the model on its own. Resources (data addressed by URI, such as `issues://412`) are attached by the host application, and prompts are user-invoked templates such as a slash command. Client-side features run the other way: sampling lets the server ask the host's model, elicitation lets it ask the user.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (MCP architecture); Aula/class-04 deck, "MCP primitives and who controls them"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (MCP architecture); Aula/class-04 deck, "Definition 6: MCP primitives and who controls them"
 
 Q: Which message order matches the MCP lifecycle over JSON-RPC 2.0, up to the first tool call?
 - `tools/call` first (to test the link), then `initialize` (capabilities), then `tools/list`, then `notifications/initialized`
@@ -47,7 +47,7 @@ Q: Which message order matches the MCP lifecycle over JSON-RPC 2.0, up to the fi
 - `initialize` request and reply (capabilities), then `notifications/initialized`, then `tools/list`, then `tools/call`
 <!-- YW5zOjM= -->
 > The lifecycle is initialize (capability negotiation: the client and server each say what they support) → the client's `initialized` notification → operation (discovery via `tools/list`, then `tools/call`) → shutdown. Discovery is dynamic, and servers can announce `list_changed`. Calling before negotiation skips the contract both sides agreed to.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (MCP architecture); Aula/class-04 deck, "The wire: lifecycle and a tool call"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (MCP architecture); Aula/class-04 deck, "Definition 7: transports and the session lifecycle" and "An MCP session over stdio, message by message"
 
 ## conditions
 
@@ -58,7 +58,7 @@ Q: An MCP weather tool accepts `days` from 1 to 7, and the model calls it with `
 - A result with `isError: false` and an empty forecast, so the model sees the call succeed and moves on to the next step
 <!-- YW5zOjI= -->
 > Tool failures are *results* with `isError: true`, which the model sees and can act on; JSON-RPC `error` objects are for protocol failures and reach the client, not the model. An actionable error names the field, the rule and the value received. A bare 400 or a silent empty result leaves the model guessing.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: actionable errors); Aula/class-04 deck, "The wire: lifecycle and a tool call"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions": dealing with tool errors)
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: actionable errors); Aula/class-04 deck, "Tool errors vs protocol errors" and "Worked example 3: (b), (c), answer and interpretation"; Berryman & Ziegler, *Prompt Engineering for LLMs* (2024), Ch. 8 Conversational Agency ("Guidelines for Tool Definitions": dealing with tool errors)
 
 Q: A remote MCP server on Streamable HTTP calls an upstream API for its users. Which behaviour meets the MCP authorization conditions?
 - Accept only tokens issued for this server (its resource indicator) and call the upstream API with the server's own credentials
@@ -78,7 +78,7 @@ Q: A team chooses the stdio transport for a local MCP server. What does that cho
 - Read-only access to the user's files by default, at the cost of losing environment variables such as API tokens
 <!-- YW5zOjE= -->
 > stdio means the host launches the server as a subprocess and talks over stdin/stdout: no listening port, credentials from the environment. The flip side is that the server is code you run with your own privileges, so a third-party server needs review, pinned versions and least privilege. Stdout is the protocol channel; logs go to stderr.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (MCP architecture; Running MCP servers in practice); Aula/class-04 deck, "Transports and authorization" and "Pitfalls"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (MCP architecture; Running MCP servers in practice); Aula/class-04 deck, "Transports and authorization" and "Worked example 3: (b), (c), answer and interpretation"
 
 Q: A developer wraps each of an API's 40 REST endpoints as its own tool, assuming that what suits programs suits agents. What breaks?
 - Forty definitions are paid on every turn and the model must chain low-level calls, so selection worsens and cost rises
@@ -87,7 +87,7 @@ Q: A developer wraps each of an API's 40 REST endpoints as its own tool, assumin
 - Only auth breaks, since each endpoint needs its own token, while selection and context cost match those of task tools
 <!-- YW5zOjA= -->
 > An API is designed for programs that know what they want; an agent needs a few task-shaped tools (`schedule_meeting` rather than `list_users` + `list_events` + `create_event`), namespaced and with meaningful outputs. Definitions are standing context on every request, and more near-duplicate tools mean more selection errors.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles) and Common pitfalls; Aula/class-04 deck, "Tool design for agents"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles) and Common pitfalls; Aula/class-04 deck, "An API wrapper vs an agent tool" and "Worked example 1: steps (a) and (b)"
 
 ## formal-results
 
@@ -98,7 +98,7 @@ Q: Let $D$ be the token size of a toolset's definitions and $N$ the number of mo
 - Definitions are input on every call, so about $N\cdot D$ input tokens (less on a cached prefix); $D$ is `count_tokens` with vs without `tools`
 <!-- YW5zOjM= -->
 > Tool definitions sit in the prompt prefix before the first user message and are re-sent with every request, so the tax scales with $N$; prompt caching lowers the price of a stable prefix but not its presence (and changing the tool list invalidates the cache). The course measures $D$ by counting tokens with and without the `tools` array.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Token economics) and Code patterns; Aula/class-04 deck, "The context cost of tools"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Token economics) and Code patterns; Aula/class-04 deck, "Proposition 3: the standing cost of a toolset" and "Proposition 3: proof and corollaries"
 
 Q: Which statement of the claim behind *code execution with MCP* is correct and complete?
 - Presenting tools as code removes the need for a sandbox, since code the agent writes against a typed API cannot do harm
@@ -107,7 +107,7 @@ Q: Which statement of the claim behind *code execution with MCP* is correct and 
 - Presenting tools as code means the model never reads any description, since function names alone are enough to pick a tool
 <!-- YW5zOjE= -->
 > The claim has two mechanisms: definitions are discovered on demand (progressive disclosure) instead of standing in context, and intermediate data is filtered in code inside the execution environment instead of passing through the context. It presupposes a sandbox to run that code; it does not change prices or remove the need for descriptions.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Token economics); Aula/class-04 deck, "The context cost of tools"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Token economics); Aula/class-04 deck, "The context cost of tools: how to reduce it"; Anthropic, *Code execution with MCP*
 
 ## empirics
 
@@ -117,8 +117,8 @@ Q: Lab 04 redesigns a toolset to halve its tokens (definitions plus outputs) and
 - The redesign is a win only if success holds on the same 10 tasks; a token cut that loses tasks moved cost into failures
 - The redesign is a win if success rises on a new and easier task set, since fresh tasks avoid tuning tools to the old ones
 <!-- YW5zOjI= -->
-> The experiment holds the task set fixed and changes the toolset, so tokens and success before vs after are comparable. The target is a joint condition: fewer tokens *and* no loss of success. Changing the task set (easier, new) breaks the comparison; manual calls do not test selection.
-> Ref: rules/04_tool-use-mcp.md, Learning goal 4; Aula/class-04 deck, "Lab brief"
+> The experiment holds the task set fixed and changes the toolset, so tokens and success before vs after are comparable. The target is a joint condition: fewer tokens *and* no loss of success. Changing the task set (easier, new) breaks the comparison; manual calls do not test selection. Read the tasks that flipped, not only the totals: on 10 tasks a Wilson interval is wide, so the lab shows direction, not proof.
+> Ref: rules/04_tool-use-mcp.md, Learning goal 4; Aula/class-04 deck, "A tool evaluation, designed like an experiment" and "Lab brief"
 
 Q: You rewrite a tool's description. How should the course have you evaluate the change?
 - Call the tool by hand in the MCP Inspector before and after, and keep the change if both calls return the same output
@@ -127,4 +127,4 @@ Q: You rewrite a tool's description. How should the course have you evaluate the
 - Count the words in the description before and after, and keep the change whenever the new version has fewer words
 <!-- YW5zOjE= -->
 > Descriptions are onboarding docs for the model, and they are evaluated like code: on a task set, measuring whether the agent picks the right tool, uses it correctly and at what token cost (Unit 11 formalizes this). A manual call never exercises selection; a self-rating is not an outcome; fewer words can cost accuracy.
-> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: descriptions as onboarding docs) and Common pitfalls; Aula/class-04 deck, "Tool design for agents"
+> Ref: rules/04_tool-use-mcp.md, Key concepts (Tool design principles: descriptions as onboarding docs) and Common pitfalls; Aula/class-04 deck, "Tool design for agents" and "Threats to validity"; Huyen, *AI Engineering* (2025), Ch. 4 Evaluate AI Systems (evaluation pipeline)

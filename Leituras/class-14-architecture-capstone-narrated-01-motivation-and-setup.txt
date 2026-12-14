@@ -1,0 +1,131 @@
+Class 14, Architecture, the AI-Native Team and Capstone, part 1 of 5: motivation and formal setup. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 14, the last class of the self-study course AI-Assisted Software Development. It is built from the rebuilt class 14 slide deck, every frame of it, and from the unit rules file for unit 14. It is not a summary. Every definition, both propositions with their proofs, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has seventeen parts. Parts one to ten follow the deck in order: motivation; the formal setup; the mechanism, which is the longest part; the four worked examples; the code; the empirical side; the deck's pitfalls; the in-class exercises; the capstone; and the wrap-up. Parts eleven to seventeen are the support parts: more pitfalls from the unit rules file, a spoken key-rules and formula sheet, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Abbreviations, each expanded here once. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. Hard Parts is Software Architecture: The Hard Parts, by Ford, Richards, Sadalage and Dehghani. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach. An ADR is an Architecture Decision Record. CI is continuous integration. An LLM is a large language model; an SDK is a software development kit, here a provider's client library; MCP is the Model Context Protocol. MECE means mutually exclusive and collectively exhaustive. DORA is the DevOps Research and Assessment programme and its delivery metrics. Lista L14 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+A few letters appear in the two propositions. O is the set of options and D the set of dimensions. P is the non-dominated set. Tau is a floor on the pass rate. P hat sub c is the measured pass rate of configuration c, and kappa sub c its cost per task. F of tau is the set of configurations that clear the floor. L sub c is a lower confidence bound, and r is the extra cost of a failed attempt. Numbers such as 0.94 are said as written; "per cent" replaces the symbol.
+
+Code, command lines, ADR text records and file layouts are never read aloud. You will hear what each one does, in order, and the trap that breaks it. Tables become spoken lists. Where the deck shows a figure, you will hear what it shows and its takeaway.
+
+Scope notes. Prices per task in the routing examples are illustrative, and the deck says so. The toy ratings in proposition 1 are there to show the algebra, not data. The extra architecture characteristics for AI-heavy systems are this course's additions, not FSA's, and the deck marks them that way. The "agent reading" of FSA's elastic-leadership score is an analogy, not FSA's claim. On where ADRs should live, FSA and this course's rules file disagree, and the deck reconciles them by scope; you will hear both sides in part three. All the course's books are on disk; none is missing for this unit.
+
+Part one. Motivation: the first draft runs, so who decided?
+
+This part covers the opening frames of the deck: where the class sits, the learning goals, and four motivating frames.
+
+Where this sits. The deck draws three boxes in a row. Class 13, delivery, operations and measuring impact, points to Class 14, architecture, the AI-native team and capstone, which points to the capstone itself: the project, the open-source contribution, and the handbook chapter. Class 13 measured delivery with the DORA metrics and asked whether AI made it faster. Today the subject is the decisions that shape what gets delivered, and who owns them.
+
+The model course is Stanford CS146S. Fall 2026, week 10, "The AI-Native Team plus The Future": MCP portals, LLM gateways, model routing and cost, org-wide adoption, software taste and human judgment. And Fall 2025, week 10, "What's Next for AI Software Engineering". The capstone is modelled on CS146S grading, which has a final project and an open-source contribution, and on Brown's course-design language, which asks for a "handbook chapter". The defence is run as a code review, after Brown CSCI 1970KF. The self-check list at the end of the class uses the topics of Brown CSCI 2953A, "Engineering Complex Systems with Generative AI".
+
+The learning goals. By the end of this class you can do six things. One, explain why architecture is trade-off analysis that an agent cannot do without your context. Two, identify the few architecture characteristics that matter, and choose a style from them. Three, run the Hard Parts chapter 15 trade-off method and record the result as an ADR, an Architecture Decision Record. Four, use ADRs, fitness functions and repository context to keep agents inside the architecture. Five, describe what an AI-native team adds, namely gateways, routing, cost per outcome and shared context, and what it does not change, namely ownership, judgment and accountability. Six, plan, build and defend the capstone: project, open-source contribution and handbook chapter.
+
+The first motivating frame asks: the first draft runs, so who chose the architecture?
+
+You ask an agent for "a support-ticket service that summarises each ticket with an LLM". Twenty minutes later it runs. The LLM call sits inside the handler for the POST request on the tickets endpoint. The API key is read in three separate modules. Prompts are logged in full.
+
+Every one of those three facts is an architecture decision: where the call lives, who holds the keys, and what is logged. None was made by a person, and none has a written reason.
+
+Agents tend to propose the pattern most common in their training data. That point comes from the unit rules file, in its paragraph on choosing a style. Common is not the same as right for your drivers.
+
+Later, a second agent "cleans up" and moves the call somewhere else. Nobody can say whether that breaks anything, because the reason for the first placement was never recorded.
+
+The key idea of the frame: an agent drafts architecture for free. Deciding it, recording why, and enforcing it are still your job, and that is this class.
+
+The second motivating frame: three incidents, one missing decision. This is the context of question 10 in Lista L14, the class's exercise list. Three product teams call LLM providers directly from their Python services, each with its own API key. The deck draws three incident boxes. First, spend: visible only on the monthly invoice. Second, privacy: one team logged prompts containing customer data. Third, availability: a provider outage took down two features. Below them, one box with arrows pointing up to all three: no one decided how LLM calls are made, so there is no single place for keys, budgets, logging or fallback.
+
+Each incident looks like a separate bug. They share one cause: an architecture decision that was never made, so every team, and every agent, made it differently. The class works this case fully as worked example three: options, trade-offs, an ADR, and a fitness function that fails the build.
+
+The third motivating frame: what agents cannot decide for you.
+
+Fundamentals of Software Architecture, which the deck shortens to FSA, states two laws in chapter 1. The First Law: everything in software architecture is a trade-off. The Second Law: why is more important than how.
+
+FSA chapter 2 quotes Mark Richards: "Architecture is the stuff you can't Google." The answer depends on "the deployment environment, business drivers, company culture, budgets, timeframes, developer skill set, and dozens of other factors".
+
+Most of those factors are not in the repository, so they are not in the agent's context.
+
+Software Architecture: The Hard Parts, chapter 1, is titled "What Happens When There Are No 'Best Practices'?" Its advice: "strive for the least worst combination of trade-offs."
+
+So an agent is a useful analyst. It can list options, find precedents, argue the opposing side, and draft the ADR. The decision and the accountability stay with you.
+
+The fourth motivating frame: decide, record, enforce, own. The deck draws four boxes in a chain. Decide: trade-off analysis, from Hard Parts chapter 15. Record: an ADR in the repo, from FSA chapter 19. Enforce: a fitness function in continuous integration. Own: sign your work, from The Pragmatic Programmer, section 46. A grey arrow loops from Own back to Decide, labelled "new context, new driver: supersede the ADR". Above the chain sits a dashed box for the agent, "options, counter-arguments, drafts, the check's code", with dashed arrows into Decide, Record and Enforce.
+
+Two points. The agent can help in the first three boxes; the last one, Own, has no agent arrow. And each box is a section of this class; the capstone asks for all four, with evidence.
+
+Recap of part one. A running first draft contains architecture decisions nobody made. The two laws say every such decision is a trade-off and that the reason matters more than the mechanism. The job splits into decide, record, enforce and own, and only the first three can be delegated in part.
+
+Checklist for part one. You should be able to name the three hidden decisions in the support-ticket example, explain why the three incidents share one cause, state FSA's two laws, and say which of the four boxes has no agent arrow and why.
+
+Part two. Formal setup.
+
+This part gives the vocabulary the rest of the class uses: architecture versus design, architecture characteristics, the architecture quantum, architecturally significant decisions, ADRs and their status, fitness functions, the objects of a trade-off analysis, and the platform pieces of an AI-native team.
+
+Two point one, architecture versus design. The working definition: architecture is the structural decisions of a system that are hard to change later: style, partitioning, where data lives, how parts communicate, and the architecture characteristics they must support. Hard Parts chapter 1 quotes the tongue-in-cheek version: "software architecture is the stuff that's hard to change later".
+
+FSA chapter 2 says architecture and design are not separate phases. "So where does architecture end and design begin? It doesn't." The two must be kept in sync, with a two-way link between architect and developers.
+
+FSA chapter 2 names four aspects of architectural thinking: architecture versus design; technical breadth; analysing trade-offs; and understanding business drivers.
+
+With agents, the two-way link becomes this: decisions flow into the agent's context, as ADRs and rules, and what the agent changes flows back through review and fitness functions.
+
+Two point two, architecture characteristics. FSA chapter 4 defines an architecture characteristic as a concern that meets three criteria. One, it specifies a nondomain design consideration. Two, it influences some structural aspect of the design. Three, it is critical or important to application success.
+
+The deck groups examples in three columns. Operational: availability, performance, scalability, recoverability. Structural: maintainability, extensibility, testability, deployability. Cross-cutting: security, privacy, accessibility, legal.
+
+FSA prefers the term "architecture characteristics" to "nonfunctional requirements" or "quality attributes". Pick the few that drive the design; supporting all of them is impossible.
+
+The course adds three characteristics worth naming for AI-heavy systems. The deck marks these as the course's additions, not FSA's. Evaluability: can quality be measured? That is Class 11. Cost predictability: tokens per request. And agent-readiness of the codebase, from Class 05.
+
+Two point three, the architecture quantum: one set of characteristics or several? FSA chapter 7 defines an architecture quantum as "an independently deployable artifact with high functional cohesion and synchronous connascence." A system on a single database is, by definition, one quantum; microservices with their own databases form many.
+
+The deck's figure shows the support system twice. On the left, ticket intake, which needs availability and elasticity, and reporting, which needs neither, sit inside one dashed boundary: one quantum, so one set of characteristics must serve both. On the right, ticket intake with availability and elasticity, and reporting with simplicity and cost, each sit in their own dashed boundary: two quanta, two sets.
+
+FSA chapter 18, printed page 270: a single set of characteristics "implies that a monolith is suitable (although other factors may drive an architect toward a distributed architecture), whereas different architecture characteristics imply a distributed architecture."
+
+Two point four, architecturally significant decisions. The definition is Michael Nygard's, quoted in FSA chapter 19: a decision is architecturally significant if it affects the structure, the nonfunctional characteristics, the dependencies, the interfaces, or the construction techniques of the system.
+
+A technology choice is an architecture decision when it is made to support an architecture characteristic. That is also FSA chapter 19.
+
+In an AI-assisted project, four kinds of decision are architecturally significant and deserve an ADR. First, where LLM calls live and how they fail: structure and availability. Second, which provider SDKs may be imported, and from where: dependencies and security. Third, the tool or MCP contract an agent may call: interfaces. Fourth, rules such as "agents never merge their own pull requests" and the required CI gates: construction techniques.
+
+Not significant: the name of a helper, or a loop's shape. That is design; leave it to the team and its agents.
+
+Two point five, Architecture Decision Records. Following Nygard and FSA chapter 19, an ADR is a short text file, usually one to two pages, describing one architecture decision. The basic structure is Title, Status, Context, Decision, Consequences. FSA adds Compliance and Notes, and an Alternatives section when the analysis is long.
+
+The deck's table walks the sections, all from FSA chapter 19. Title: numbered, short and unambiguous, for example "42. Use of Asynchronous Messaging Between Order and Payment Services". Context: "what situation is forcing me to make this decision?", together with the alternatives. Decision: written in the affirmative voice, "we will use" and so on, with the full justification, the why. Consequences: the impact, good and bad; this is the place for the trade-off analysis. Compliance: how the decision is measured and governed, either manually or by a fitness function. Notes: author, approval date, approved by, superseded date, last modified.
+
+Two point six, ADR status as a state machine. The deck draws four states left to right. Request for Comments goes to Proposed when its deadline passes. Proposed goes to Accepted when approved. Accepted goes to "Superseded by N" when ADR number N replaces it. Proposed has a loop back to itself labelled "modified". And a dashed arrow runs from Request for Comments straight to Accepted, labelled "architect may self-approve".
+
+Three rules come with the diagram. FSA chapter 19: Superseded "always assumes the prior ADR status was accepted"; a proposed ADR is modified until accepted, never superseded. Both ends link: ADR 42 says "Status: Superseded by 68", and ADR 68 says "Status: Accepted, supersedes 42". That trail answers the question "what about using messaging?" before anyone asks it. And the Request for Comments status, which is FSA's suggestion, carries a deadline, to avoid Analysis Paralysis.
+
+Two point seven, fitness functions. The definition is from Ford, Parsons and Kua, quoted in Hard Parts chapter 1: an architectural fitness function is "any mechanism that performs an objective integrity assessment of some architecture characteristic or combination of architecture characteristics."
+
+Unpack the words. "Any mechanism": an architecture test library, a monitor, a chaos experiment, or a 20-line script. "Objective": it returns pass or fail, or a number with a threshold, not an opinion. Fitness functions can be atomic, testing one characteristic, for example no component cycles, or holistic, testing several at once.
+
+Hard Parts chapter 1: "Fitness functions validate architecture characteristics, not domain criteria; unit tests are the opposite."
+
+For agents, a fitness function is the ADR's Compliance section turned into a check the agent's pull request must pass. Prompts guide; builds enforce.
+
+Two point eight, trade-off analysis: the objects. The deck defines a decision problem with four ingredients. A set of options, called O, made of o one up to o m. A set of dimensions, called D, made of d one up to d k: characteristics, cost, effort. For each pair of options and each dimension, a qualitative rating, read "o i is at least as good as o j on dimension d". And the drivers: the dimensions that dominate in this context.
+
+The option list O should be MECE, mutually exclusive and collectively exhaustive: no overlapping capabilities, and no obvious option left out. That is Hard Parts chapter 15.
+
+Option o i dominates option o j if it is at least as good on every dimension and strictly better on at least one.
+
+Coupling, from Hard Parts chapter 15, is the question "if someone changes X, will it possibly force Y to change?" Entangled dimensions are coupled: fixing one constrains the others.
+
+The drivers come from outside the code: business goals, incidents, regulation, team, budget.
+
+Two point nine, the AI-native team: platform pieces. The deck draws four boxes. The LLM gateway: keys, logging, policy and cost limits in one place. Model routing: each task goes to the cheapest model that passes its eval. The MCP portal: a vetted catalogue of tool servers. Shared context: rule packs, the CLAUDE dot md and AGENTS dot md files, and skills.
+
+The sources are the CS146S Fall 2026 week 10 topics and the unit rules file for this class. This repository's own routing guidance is the model-routing rules file and the route skill.
+
+Shared context is versioned and reviewed like code, because a rule change changes every agent's behaviour. Cost is tracked per outcome, per merged pull request or per solved task, not per seat. And what does not change: ownership, judgment, accountability. Someone signs every merge.
+
+Recap of part two. Architecture is the hard-to-change structure; characteristics are the few nondomain concerns that drive it; the quantum count tells you whether one set of characteristics is enough; significant decisions get ADRs with a status trail; fitness functions turn an ADR's Compliance section into a build check; a trade-off analysis has options, dimensions, ratings and drivers; and the AI-native team adds a gateway, routing, a portal and shared context, while ownership stays human.
+
+Checklist for part two. You should be able to state FSA's three-part definition of an architecture characteristic, define an architecture quantum and say what one versus several quanta implies, list Nygard's five kinds of significant decision, name the ADR sections and the status transitions, define a fitness function and say what "objective" means in it, define dominance, and name the four platform pieces of an AI-native team.

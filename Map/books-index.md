@@ -149,7 +149,7 @@ Exercise answers: Instructor's Manual (in `Livros/`).
 | Ch. 4 Designing LLM Applications; Ch. 5 Prompt Content (Retrieval-Augmented Generation); Ch. 7 Taming the Model (logprobs, classification, choosing the model) | [[rules/12_llm-apps\|12]] |
 Exercises: "Now, You Try!" boxes on pp. 59, 63, 73, 178, 194, 220 (no answers printed); L02 Q8 uses p. 73, L03 Q9 uses p. 63.
 
-# Jurafsky & Martin, Speech and Language Processing (3rd ed. draft, 30 Dec 2020)
+# Jurafsky & Martin, Speech and Language Processing (3rd ed. draft, 30 Dec 2020; superseded by the 2025 build below)
 #book/slp
 | Chapter | Units |
 |---|---|
@@ -186,3 +186,27 @@ Epub, no fixed pages; no exercises.
 | Ch. 3 Bad Smells in Code | [[rules/08_ai-code-review\|08]] |
 | Ch. 1 Refactoring: A First Example; Ch. 2 Principles in Refactoring; Ch. 3 Bad Smells in Code; Ch. 6 A First Set of Refactorings; Ch. 10 Simplifying Conditional Logic | [[rules/09_legacy-refactoring\|09]] |
 Web-reader print without printed page numbers: cite chapter and refactoring name. No exercises.
+
+# Huyen, AI Engineering: Building Applications with Foundation Models (2025)
+#book/aie
+| Chapter | Units |
+|---|---|
+| Ch. 2 Understanding Foundation Models (training data, architecture, post-training, sampling); Ch. 9 Inference Optimization | [[rules/01_how-llms-work\|01]] |
+| Ch. 5 Prompt Engineering (in-context learning, system prompt, best practices, versioning prompts) | [[rules/02_prompting-specs\|02]] |
+| Ch. 6 RAG and Agents (Agents: overview, tools, planning, failure modes) | [[rules/03_coding-agent-anatomy\|03]], [[rules/06_agentic-workflows\|06]] |
+| Ch. 5 Prompt Engineering (Context Length and Context Efficiency); Ch. 6 RAG and Agents (RAG, Memory) | [[rules/05_context-engineering\|05]] |
+| Ch. 5 Prompt Engineering (Defensive Prompt Engineering); Ch. 10 AI Engineering Architecture and User Feedback (guardrails) | [[rules/10_security-agentic\|10]] |
+| Ch. 3 Evaluation Methodology; Ch. 4 Evaluate AI Systems | [[rules/11_evals\|11]] |
+| Ch. 2 (Structured Outputs); Ch. 4 (Model Selection); Ch. 6 RAG and Agents (RAG); Ch. 7 Finetuning; Ch. 10 AI Engineering Architecture and User Feedback | [[rules/12_llm-apps\|12]] |
+| Ch. 10 AI Engineering Architecture and User Feedback (Monitoring and Observability, AI Pipeline Orchestration, User Feedback) | [[rules/13_delivery-impact\|13]] |
+Printed page + 24 = PDF page. No exercises.
+
+# Jurafsky & Martin, Speech and Language Processing (3rd ed. draft, 12 Jan 2025)
+#book/slp25
+| Chapter | Units |
+|---|---|
+| Ch. 2 Regular Expressions, Tokenization, Edit Distance (§2.5 Word and Subword Tokenization, BPE); Ch. 3 N-gram Language Models (perplexity); Ch. 7 Neural Networks; Ch. 9 The Transformer; Ch. 10 Large Language Models; Ch. 12 Model Alignment, Prompting, and In-Context Learning (§12.2–12.3, §12.7) | [[rules/01_how-llms-work\|01]] |
+| Ch. 12 Model Alignment, Prompting, and In-Context Learning (§12.1 prompting, §12.4 chain-of-thought, §12.5 automatic prompt optimization) | [[rules/02_prompting-specs\|02]] |
+| Ch. 4 Naive Bayes, Text Classification, and Sentiment (§4.7–4.9); Ch. 10 §10.4 Evaluating Large Language Models; Ch. 12 §12.6 Evaluating Prompted Language Models | [[rules/11_evals\|11]] |
+| Ch. 6 Vector Semantics and Embeddings; Ch. 14 Question Answering, Information Retrieval, and RAG | [[rules/12_llm-apps\|12]] |
+Printed page + 8 = PDF page. Exercises in Ch. 2–4, 13 and 15–24 only; none in Ch. 5–12, Ch. 14's section is empty. Supersedes the 2020 build below for citations; the 2020 build stays on disk for L01 Q10 (Ex. 3.12).

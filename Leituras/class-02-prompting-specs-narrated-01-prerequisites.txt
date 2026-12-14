@@ -1,0 +1,85 @@
+Class 02, part 1 of 7: what you need before you start.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part one. What you need: the prerequisites, rebuilt in words.
+
+Where we are. Before the class proper, this part rebuilds every idea the deck takes for granted. Most come from Class 01, "How LLMs work"; a few are small pieces of probability and logic that the proofs later in this class use. If you know them already, treat this as a warm-up; if not, every later part depends on them.
+
+Prerequisite one. A language model is a conditional distribution over the next token.
+
+The deck writes the machine in one line: y is drawn from p sub theta of y given x. Here x is the sequence of tokens in the context window, theta is the fixed set of weights learned in training, and y is the output. The output is produced one token at a time: the model computes a probability for every possible next token given everything so far, one token is drawn, it is appended, and the step repeats.
+
+Jurafsky and Martin, Speech and Language Processing, the 2025 build of the third edition draft, chapter 12, "Model Alignment, Prompting, and In-Context Learning", printed page 242, say it the same way: prompting relies on contextual generation; given the prompt as context, the model generates the next token from its probability conditioned on the prompt, the probability of word i given all the words before it.
+
+A small illustration, not from the book. Suppose the context ends with "the cache entry expires after", and the model gives 0.5 to "60", 0.3 to "300" and 0.2 to "one". If you sample, you get "60" about half the time. Nothing in the model "decided" 60. The number is a draw from a distribution shaped by the context. That single picture is the whole of this class: every prompt technique works by changing that distribution, and only by changing it.
+
+Prerequisite two. The prompt is turned into the model's input by a fixed procedure.
+
+Jurafsky and Martin, printed page 245, give the four steps of prompting. One, design a task-specific template with a slot for the input. Two, fill the slot to make a filled prompt and pass it to a pretrained model. Three, decode token by token. Four, use the output directly, or extract the answer from it, for instance a class label.
+
+Chat models add one more layer. Huyen, AI Engineering, 2025, chapter 5, "Prompt Engineering", printed pages 215 and 216, explains that a system prompt and a user prompt are concatenated into one sequence by the model's chat template, with special marker tokens between them, before the model sees anything. From the model's side, she writes on printed page 217, system and user prompts are processed the same way. Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 4, printed page 65, put it bluntly: a chat model is still a document completion model; the documents it completes are conversation transcripts.
+
+Why this matters here: the deck's Definition 1 calls this procedure the render map, rho. Two prompts are the same prompt for the model exactly when they render to the same tokens.
+
+Prerequisite three. The model is stateless.
+
+Each call's output distribution depends on that call's input tokens and the fixed weights, and on nothing else. A chat application looks as if it remembers, but only because the application re-sends the conversation history inside the next request. When the session ends, that history is gone unless something writes it to a file that a later request reads.
+
+A small illustration, not from the book. On Monday you tell an agent in chat: "reject durations with spaces". On Tuesday you open a fresh session that reads only the spec file, which says nothing about spaces. Tuesday's request does not contain Monday's sentence, so Tuesday's model cannot be influenced by it. This is the deck's Proposition 1, which you will meet in part three.
+
+Prerequisite four. Outputs are samples, so judge by rates, not by single runs.
+
+The same input can give different outputs. So "the prompt worked" is a statement about one draw. The quantity that describes a prompt is a rate: out of many runs, how many passed. A tiny calculation, computed in the class's scratch script: if a prompt truly passes half the time, the chance it passes three runs in a row is one half times one half times one half, which is 0.125, one in eight. Three green runs in a row are therefore weak evidence, and they say nothing about other tasks.
+
+Prerequisite five. Decoding is causal: left to right, no look-ahead.
+
+Each token is drawn given the input and the tokens already emitted, and never given tokens that come later. Class 01 proved this from the causal mask in the transformer's attention. You need exactly one consequence today: whatever the model writes after an answer cannot have influenced that answer.
+
+Prerequisite six. The context window is a finite budget, and position matters.
+
+The input tokens plus the output tokens must fit within one maximum per request. A small illustration, not from the book: with a window of 200,000 tokens and 150,000 tokens of input, at most 50,000 tokens remain for the output. Every document, example and rule you add is paid for on every call.
+
+Position matters too. Huyen, printed page 218, summarizing Liu and colleagues' "Lost in the Middle": models are much better at using instructions placed at the beginning and the end of a prompt than in the middle. Berryman and Ziegler, chapter 6, printed page 125, call the weak zone the "Valley of Meh". And providers cache prompts by prefix: if the first part of a request is identical to an earlier one, that part is cheaper and faster. So stable material goes first.
+
+Prerequisite seven. Post-training turns a document completer into an instruction follower.
+
+A pretrained model only continues documents. Jurafsky and Martin, section 12.3, printed page 249, describe instruction tuning: continue training on a corpus of instructions paired with good responses, using the same next-token objective. The result follows instructions in general, not only the trained ones. Preference alignment, with methods such as reinforcement learning from human feedback, then shapes which responses the model prefers. Class 01 added a third stage that matters for coding agents: reinforcement learning on verifiable rewards, where the reward is often "the tests pass". Keep that last fact in mind; it is why acceptance criteria that can fail are central to this class.
+
+Prerequisite eight. Current Claude models fix the sampling settings.
+
+On current Claude models the API rejects temperature, top p, top k and assistant prefill, which means writing the first words of the model's reply for it. You steer with text, with structured outputs, and with the effort setting, which sets how deeply the model reasons, not what the task is. Older prompting recipes that rely on prefill simply fail with an error.
+
+Prerequisite nine. A little probability: independence and the binomial count.
+
+If each of n trials succeeds with probability p, independently, the number of successes follows a binomial distribution. The chance of exactly k successes is "n choose k" times p to the power k times one minus p to the power n minus k. "n choose k" counts the ways to pick which k trials succeed.
+
+A worked illustration, not from the book, used again in part four. Three independent samples, each right with probability 0.6. Exactly two right: there are 3 ways to choose which two, so 3 times 0.6 squared times 0.4, which is 0.432. All three right: 0.6 cubed, which is 0.216. "At least two right", the majority, is the sum, 0.648. Every number here is from the scratch script.
+
+Independence is the assumption that does the work: it lets you multiply. If the samples share a cause of error, you cannot multiply, and part four shows what that does to voting.
+
+Prerequisite ten. A little logic: predicates, implication, the converse, and sets.
+
+A predicate is a yes-or-no test on something, such as "this output passes test 3". An implication "if A then B" is false only when A holds and B does not. Its converse, "if B then A", is a different claim, and can be false when the original is true: "if it rained, the street is wet" is true, "if the street is wet, it rained" is not, because a street cleaner also wets it.
+
+Sets: the acceptable set of a spec is the set of outputs that pass every criterion. One set is a subset of another when every member of the first is in the second. A set difference, "A minus B", is everything in A that is not in B. Part five uses exactly this: the outputs that pass your tests minus the outputs that meet your spec are where a test-optimizing agent can hide.
+
+Prerequisite eleven. An estimate from k passes out of n runs is uncertain.
+
+The point estimate of a pass rate is k over n. With few runs it is noisy. A confidence interval gives a range of rates consistent with the data; Class 01 introduced the Wilson interval for exactly this, and part six uses it with numbers. All you need now: the interval shrinks roughly like one over the square root of n, so quadrupling the runs only halves its width.
+
+Recap of part one. The model draws each output token from a conditional distribution over the input tokens. Prompts are rendered into one token sequence. Calls are stateless. Outputs are samples, so prompts are judged by rates. Decoding is causal. The window is a finite, position-sensitive, prefix-cached budget. Post-training makes instruction following possible and rewards passing tests. Independence lets you multiply probabilities; implications have converses that are different claims; estimates from few runs are wide.
+
+Think-aloud checks.
+
+Question one. A colleague says: "I put the rule in the system prompt, so the model treats it as law, unlike text in the user message." What is right and what is wrong in that sentence? Pause here and think it through before you go on.
+
+Answer. Wrong as stated: the system and user prompts are concatenated into one token sequence by the chat template, and the model processes all tokens the same way, as Huyen notes on printed page 217. Partly right in effect: the system prompt comes first, which helps because of position, and models may have been post-trained to give system instructions priority. So the rule gets an advantage, not a guarantee.
+
+Question two. Three runs of a prompt all pass. What is the most you can conclude? Pause here and think it through before you go on.
+
+Answer. That this prompt can pass on this task. Even a prompt that passes only half the time would give three passes in a row with probability 0.125. And one task says nothing about others. To say more you need a rate over many runs and many tasks, with an interval.
+
+Question three. Why can text that the model writes after its answer not have produced the answer? Pause here and think it through before you go on.
+
+Answer. Decoding is causal: each token is drawn given the input and earlier output only. When the answer tokens were drawn, the later tokens did not exist. So later text can only be a justification written afterwards.

@@ -1,6 +1,8 @@
-"""L03 Question 9: a minimal coding-agent loop with a step budget, truncated tool output, a
-repeated-call guard and a permission gate. The model is any callable, so the loop is tested with a
-scripted fake model (no API key needed). Run: python agent_loop.py"""
+"""Deck class-03, worked example 1 (originally Question 9 of the previous list L03; today's L03 Q9
+is Berryman & Ziegler Ch. 3, a chat API on a completion model): a minimal coding-agent loop with a
+step budget, truncated tool output, a repeated-call guard and a permission gate. The model is any
+callable, so the loop is tested with a scripted fake model (no API key needed). Not run by
+L03-check.py. Run: python agent_loop.py"""
 import subprocess, sys
 
 MAX_OUT = 2000          # characters of tool output returned to the model

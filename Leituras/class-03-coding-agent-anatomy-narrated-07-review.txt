@@ -1,0 +1,171 @@
+Class 03, part 7 of 7: pitfalls, formula sheet, reading route, self-test, glossary, and five lines.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part seven. Review. This part covers the deck's pitfalls section, its misconceptions, its lab brief, readings, self-check questions and summary, and the rule file's common pitfalls, followed by a spoken formula sheet, the implementation routines, a glossary, and the whole topic in five lines.
+
+Where we are. This is the revision track. It assumes you have heard parts two to six, but each item here restates enough to stand alone.
+
+Failure modes, mapped to layers, from the deck's table. Loops on the same failing call: the stopping layer; the response is a step cap and a repeat guard. Floods the context with logs: the tool surface; truncate with a marker, and use windowed reads. A silent wrong edit: the tool surface; an exact-match edit, and read first. A destructive command: permissions; a deny list, a hook, a sandbox, a worktree. A hallucinated tool result: the protocol; answer every call, with is error on failure. Quality drops late in a run: the context; truncation, compaction, subagents. "I fixed it": verification; tests run by the harness. An agent for a fixed pipeline: architecture; write the workflow in code.
+
+Pitfalls, each said as the error and the correction.
+
+The error is running a loop with no step limit, so a confused agent repeats the same failing command and burns budget. The correction is a hard step cap and a repeat guard in the harness, with the reason for stopping returned as a status.
+
+The error is a bash tool with no confirmation and no deny list in a repository that holds secrets. The correction is allow, ask and deny lists, a PreToolUse hook for the rules that must not be argued with, and a sandbox with no credentials in it.
+
+The error is returning unbounded tool output, a 20,000-line log or a 5 megabyte file, into the context. The correction is a cap on every result, the tail for logs and the first N for searches, with a marker that says what was cut.
+
+The error is returning tool errors as raw stack traces with no hint of how to recover. The correction is an error result that names the cause and the next action, in the terms of the tool's own definition.
+
+The error is dropping a failed tool call instead of returning an error result. The model then "remembers" a call with no answer and may hallucinate one. The correction is to answer every call, with the is error flag set.
+
+The error is splitting the results of parallel calls across several user messages. The correction is one user message holding all the results of one assistant turn.
+
+The error is checking paths by string prefix. The correction is to resolve the path first and then test that it lies under the root, because dot dot slash and symbolic links escape a prefix check.
+
+The error is reaching for an agent when a two-step prompt chain with a validation step would do. The correction is the lowest tier that solves the task; write the control flow in code when you can.
+
+The error is letting the agent judge its own success, "I have fixed it", instead of a test result. The correction is an acceptance check run by the harness after the loop.
+
+Misconceptions, five of them. "The model ran the command." No: the harness ran it; the model emitted a request, and your permission rules let it through. "No Edit tool, so it is read-only." No: Bash still writes, Proposition 4. "It ended cleanly, so it worked." No: end turn within budget means the loop stopped, not that the fix is right, and a small diff can still break callers. "More autonomy is better." No: errors compound over steps; use the lowest tier that solves the task, list L03, Question 8. "It remembers what it read." No: it re-reads its context on every call; what was truncated, cleared or never read does not exist for it, Proposition 1 and Class 01.
+
+The spoken formula sheet. Pause after each item's name, say the formula, then hear the answer.
+
+The transition. C t plus one equals C t followed by a t followed by o t.
+
+Proposition 1, observation lag. Under statelessness and the append transition, a t cannot depend on o t; o t first influences a t plus one. Corollary: a chain of k dependent tool calls needs at least k plus one model calls.
+
+Proposition 2, the exact-match edit. With p non-empty, the tool writes s up to i, then q, then s from i plus the length of p, only when the count of p in s is one; otherwise it writes nothing. Exactly one span changes, or nothing does.
+
+Proposition 3, context growth. n t equals n zero plus t minus one times delta. I of T equals T times n zero plus delta times T times T minus one over two.
+
+Proposition 4, reachable effects. The effects of any run lie in E of A, the union of Eff of h over the executable tools A, and every effect in E of A is reachable.
+
+Proposition 5, the bounded run. With step cap K, output cap O, at most m calls per reply and result cap M: the run ends within K calls; n t is at most n zero plus t minus one times O plus m M; I is at most K n zero plus O plus m M times K times K minus one over two.
+
+Proposition 6, delegation. The parent saves R minus r, times T prime, input tokens, before paying for the subagent's own loop.
+
+The estimators. The success rate p hat equals k over n, with a Wilson interval. The cost per completed task equals total spend over all runs, divided by the number solved.
+
+The deck's numbers, as a recall drill. With n zero of 12,000 and T of 30: delta of 1,500 gives I of 1,012,500 tokens and 3.04 dollars; delta of 500 gives 577,500 tokens and 1.73 dollars. With the caps of Proposition 5, the worst case is 2,970,000 tokens, 8.91 dollars. Delegation with R of 40,000, r of 1,500 and T prime of 20 saves 770,000 tokens. With n zero of 8,000 and delta of 2,000, I of 10 is 170,000 and I of 20 is 540,000. Wilson: 5 of 5, from 0.566 to 1; 3 of 5, from 0.231 to 0.882; 40 of 50, from 0.670 to 0.888. All prices hypothetical, at 3 dollars per million input tokens.
+
+The implementation, as routines. Never read as code; each is its order of operations and its trap.
+
+Routine one, the tool definition: a name, a description that says what comes back, and a schema of required string fields. Trap: a vague description, which the model will fill in with guesses.
+
+Routine two, the safe path: join to the root, resolve, and refuse anything not under the root. Trap: a prefix check on the string.
+
+Routine three, the exact-match edit: missing file, no-op, not found, not unique, each an actionable error; write only when the count is one. Trap: replace-all, or writing before the count.
+
+Routine four, the gated bash: ask, or check the permission predicate, before running; timeout; exit code first; tail of output with a truncation marker. Trap: a gate after the run, or a head instead of a tail.
+
+Routine five, the loop: call, check the stop reason, gate and execute every call, append all results in one message, count steps and repeats, return a status. Trap: executing a reply cut at max tokens.
+
+Routine six, the log: one JSON line per call with stop reason, tokens and calls. Trap: logging only successes, which hides the cost of failures.
+
+Routine seven, the subagent: the same loop, fresh messages, read-only tools, a short report. Trap: letting it paste file contents back, which cancels Proposition 6.
+
+Routine eight, the evaluation: fixed tasks with tests written first, several runs each, the harness runs the tests, report Wilson intervals and cost per completed task. Trap: counting the model's claims.
+
+The reading route and the lab. Addresses only.
+
+Core: Russell and Norvig, Artificial Intelligence: A Modern Approach, third edition, 2010, chapter 2, Intelligent Agents, printed pages 34 to 62, with the table-driven agent on printed page 47; chapter 3, Solving Problems by Searching, starting with section 3.1.1 on printed page 66. Supporting: chapter 10, Classical Planning, with Figure 10.1 on printed page 369, Figures 10.3 and 10.4 on printed page 371, and Exercises 10.2 and 10.7 on printed pages 396 and 398; chapter 11, Planning and Acting in the Real World, section 11.3.3 on online replanning. Core: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 2, Principles of Agentic Systems; chapter 3, Essential Components of Intelligent Agents; chapter 5, Enabling Tool Use and Planning in Agents, with its Questions on printed page 135. Supporting from the new shelf: Berryman and Ziegler, Prompt Engineering for LLMs, 2024, Chapter 3, Moving to Chat, through printed page 63, and Chapter 8, Conversational Agency, printed pages 169 to 197, especially the tool guidelines on pages 179 to 181 and ReAct on page 183. Huyen, AI Engineering, 2025, Chapter 6, RAG and Agents, the agents section from printed page 276: tools on 278 to 281, ReAct and reflection on 293 and 294, tool selection on 295 and 296, failure modes and evaluation on 298 to 300. Essays, guides and papers: Anthropic's "Building effective agents"; OpenAI's "A practical guide to building agents"; the Google and Kaggle "Agents" whitepaper; the ReAct paper by Yao and colleagues; the SWE-agent paper by Yang and colleagues; "Dive into Claude Code"; and Anthropic's tool use overview and Claude Agent SDK overview.
+
+Exercises: list L03, Questions 1 to 11. Questions 1, 2 and 3 are AIMA Exercises 2.5, 2.3 and 2.6, printed pages 61 and 62. Question 5 is AIMA Exercise 10.2, printed page 396. Question 6 is AIMA Exercise 10.7, printed page 398. Question 7 is Biswas and Talukdar, chapter 5, Question 2, printed page 135. Question 9 is Berryman and Ziegler's "Now, You Try!" box in Chapter 3, printed page 63. Questions 4, 8, 10 and 11 are original exercises of the course.
+
+The lab, Lab 03, "Build a coding agent in about 200 lines", following CS146S Fall 2025 week 2 and Fall 2026 week 1. Step one: read this repository's settings file, its agents folder, and rules slash agents dot md, and note which ideas your agent will copy. Step two: write agent dot py with read file, list dir, an exact-match edit file, and bash; a step limit, paths confined to the sandbox folder, a confirm-before-bash gate; and log every turn to runs slash the task dot jsonl. Step three: run it on five small tasks: fix a failing test, add a command-line flag, rename a function across three files, write tests for a pure function, and explain a stack trace and fix the bug. The measurable output: tasks solved out of 5, with tests written before the run; the median number of tool calls per solved task; total input and output tokens; bash commands refused. All of them, measure it. Then change one tool description, rerun, and report the difference. Commit the transcripts and a 300-word reflection written without AI. Before Class 04: get the agent to solve one task end to end and keep its runs files.
+
+Self-test. Each question is followed by a pause; answer aloud before moving on. The answers are in parts two to six.
+
+Question one. Write the PEAS description of a coding agent fixing a failing test. Pause.
+
+Question two. Draw the agent loop as a state machine and mark every arrow the harness owns. Pause.
+
+Question three. Why must every tool use block get a tool result, even on failure, and why in one message? Pause.
+
+Question four. Why is an edit with an exact-match old text safer than a whole-file write? State the guarantee. Pause.
+
+Question five. Give two stop conditions besides "the model stopped calling tools", and the bound on total input tokens they imply. Pause.
+
+Question six. A reviewer has the tools Read, Grep, Glob and Bash. Is it read-only? Prove your answer. Pause.
+
+Question seven. When does a subagent save tokens, and when does it cost more than doing the work inline? Pause.
+
+Question eight. Which workflow pattern would you use to translate 200 files, and why not an agent? Pause.
+
+Question nine. How does AIMA chapter 11's execution monitoring map onto an agent reading test output? Pause.
+
+Question ten. What did SWE-agent change about file viewing and editing, and what problem did each change solve? Pause.
+
+Question eleven. A chain of four dependent tool calls: what is the minimum number of model calls, and why? Pause.
+
+Question twelve. Five runs, two failed, total spend 1,200,000 tokens. What is the cost per completed task, and why not divide by five? Pause.
+
+Glossary, one sentence per term.
+
+Agent: anything that perceives its environment through sensors and acts on it through actuators.
+
+Agent function: the abstract map from every percept sequence to an action.
+
+Agent program: the code that implements the agent function; for an LLM agent, the harness loop plus the model call.
+
+Harness: the program around the model that assembles the context, calls the API, gates and executes tools, truncates, appends, enforces budgets and runs the acceptance check.
+
+Policy: the model, which draws an action from a distribution given the context.
+
+Context: the ordered list of tools, system prompt and messages sent on one call.
+
+Standing prefix: the part of the context that is the same on every call, tools, system prompt, memory and task.
+
+Tool: a name, a description and an input schema that the model reads, plus an implementation only the harness runs.
+
+Tool surface: the set of tools sent with a request.
+
+Effect set: what a tool's implementation can change in the environment.
+
+Permission predicate: the harness's yes, no or ask decision for a call, made before it runs.
+
+Hook: harness code that runs at a fixed point, such as before a tool use, and can block a call by its exit code.
+
+Sandbox: an environment that limits what an allowed call can reach: paths, processes, network and secrets.
+
+Stop reason: the field of a response that says why the model stopped: tool use, end turn, max tokens or refusal.
+
+Terminal state: how a run ended: done, cut, or stopped.
+
+Budget: a counter the harness checks after every transition, such as steps, tokens, dollars or wall time.
+
+Repeat guard: a stop rule that fires when the same call is executed more than a set number of times.
+
+Subagent: the same loop started with a fresh message list and usually fewer tools, whose final report alone returns to the parent.
+
+Agent-computer interface: the commands and feedback an agent works through, designed for a model the way a user interface is designed for people.
+
+Workflow: LLM calls orchestrated by your code along predefined paths.
+
+ReAct: interleaving reasoning, actions and observations, so that observations update the plan.
+
+PEAS: the task environment described by performance measure, environment, actuators and sensors.
+
+Execution monitoring: checking after each action whether the world matches the plan, and replanning when it does not.
+
+Sussman anomaly: a blocks-world problem whose two subgoals cannot be achieved one after the other, only interleaved.
+
+Cost per completed task: all spend over all runs, divided by the number of tasks solved.
+
+Summary, as the deck gives it. Agent equals loop, model to tool calls to results to model, plus tools plus guardrails; formally a state machine whose only learned part is the policy. The harness owns every arrow but one: context assembly, permissions, execution, truncation, budgets, acceptance. Observations arrive one call late, Proposition 1; exact-match edits change one span or nothing, Proposition 2; context and cost grow quadratically in turns without truncation, Proposition 3. Permissions act on effects, Proposition 4; caps make a run terminate with a bounded bill, Proposition 5; subagents trade their own loop for a smaller parent context, Proposition 6. Measure on a task set, over runs, with tests, and prefer workflows when the path is known.
+
+Next class: Class 04, tool use and the Model Context Protocol. Today the tools were four Python functions in one file. Next: tools as a product, with names, schemas, error messages and token cost; serving them to any agent through MCP, with its tools, resources, prompts and transports; and when to choose MCP, a command-line tool or a skill.
+
+The whole topic in five lines.
+
+One. A coding agent is a while loop around a stateless model, plus tools, plus guardrails, and only the model is learned.
+
+Two. The model only requests; the harness assembles the context, gates and runs every call, answers each one in a single message, and decides when to stop.
+
+Three. Observations arrive one call late, exact-match edits change one span or nothing, and permissions act on effects, so a whitelist with Bash is never read-only.
+
+Four. Context grows by a constant per turn and cost by its square, so truncate results, cap the steps, and delegate bulky reads.
+
+Five. Success is a test result run by the harness, measured over many runs on a fixed task set, with intervals and cost per completed task.

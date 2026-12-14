@@ -18,7 +18,7 @@ Q: The course treats a prompt as a program run by a fuzzy interpreter: every dec
 - Close the decisions that matter (scope, interface, constraints, checks) so any output that meets them is acceptable; done when its acceptance criteria can be run
 <!-- YW5zOjM= -->
 > Unstated decisions are coins the model flips for you, and the result answers a different question without failing loudly. A spec closes the decisions that matter and states the checks that decide success. Prescribing every line is the Specification Trap; a model saying it has no questions or a polished-looking result is not a check; a role adds vocabulary, not knowledge.
-> Ref: rules/02_prompting-specs.md, Key concepts (A prompt is a program with a fuzzy interpreter; From prompt to spec); Aula/class-02 deck, "Motivation: the same request, two outcomes"
+> Ref: rules/02_prompting-specs.md, Key concepts (A prompt is a program with a fuzzy interpreter; From prompt to spec); Aula/class-02 deck, "Every unstated decision is a coin the model flips for you" and "Definition 4: acceptable outputs and ambiguity"
 
 Q: During an agent run on a spec, the agent guesses how to treat thousands separators, which the spec leaves open, and you correct it in the chat. Where should the correction live, and why?
 - In the chat only, since the agent keeps the answer in memory for every later session that works on the same spec and repository
@@ -27,7 +27,7 @@ Q: During an agent run on a spec, the agent guesses how to treat thousands separ
 - In the system prompt as a `CRITICAL` rule, since pressure language guarantees the model applies it on every later run it makes
 <!-- YW5zOjE= -->
 > A prompt lives for one call; the spec lives in the repo and is the durable artefact many calls and agents read. Answers to ambiguities go back into the spec (the deck's "Open questions" section exists for this), otherwise the next run repeats the guess. Tests without the spec text leave the intent unstated; pressure language makes current models over-apply rules.
-> Ref: rules/02_prompting-specs.md, Common pitfalls; Aula/class-02 deck, "Worked example: asking for a plan, not code"
+> Ref: rules/02_prompting-specs.md, Common pitfalls; Aula/class-02 deck, "Proposition 1: out of the window, out of play" and "Misconception 2: “the agent will remember”"
 
 ## formal-setup
 
@@ -38,7 +38,7 @@ Q: Which list matches the minimal spec skeleton an agent can execute without ask
 - Problem and users, goals and non-goals, interface, behaviour as examples, acceptance criteria, constraints, open questions
 <!-- YW5zOjM= -->
 > The skeleton names what to build and what not to build (non-goals stop agent over-building), the interface (flags, signatures, exit codes), behaviour as worked examples, criteria each convertible to a test, constraints, and open questions marked so the agent asks instead of guessing. Bodies, line-by-line plans and module layouts over-specify the inside and under-specify the checks.
-> Ref: rules/02_prompting-specs.md, Key concepts (From prompt to spec); Aula/class-02 deck, "From prompt to specification"
+> Ref: rules/02_prompting-specs.md, Key concepts (From prompt to spec); Aula/class-02 deck, "Definition 2: specification"
 
 Q: Which pairing of a prompt part with what it buys is correct?
 - Few-shot examples: they add knowledge the model lacks, and their surface features (names, length) do not leak into the output
@@ -47,7 +47,7 @@ Q: Which pairing of a prompt part with what it buys is correct?
 - Negative-only constraints ("don't use globals"): the most reliable form, since they leave the model free to pick the alternative
 <!-- YW5zOjE= -->
 > Each part of the prompt anatomy buys something specific. Delimiters mark boundaries and give names to refer to. Examples are the strongest format signal but also a content bias: the model copies their surface, so vary them. A role sets vocabulary and priorities but adds no knowledge. Negative-only instructions without the positive alternative are a listed pitfall.
-> Ref: rules/02_prompting-specs.md, Key concepts (Anatomy of a strong prompt); Aula/class-02 deck, "Anatomy of a prompt" and "Examples, reasoning and format"
+> Ref: rules/02_prompting-specs.md, Key concepts (Anatomy of a strong prompt); Aula/class-02 deck, "Component 1: role / system prompt" and "Component 2: context and delimiters"; Huyen, *AI Engineering* (2025), Ch. 5 Prompt Engineering (system prompt and user prompt; best practices)
 
 ## conditions
 
@@ -58,7 +58,7 @@ Q: An acceptance criterion is admissible only if it can fail: a run of the tool 
 - "csvstat follows clean-code principles, so the next developer can read it and extend it without any trouble"
 <!-- YW5zOjI= -->
 > A testable criterion names an input, an observable output and a value: exit code, stream contents, a fixture. That is what lets it become a test before the agent writes code. "Gracefully", "fast" and "clean" cannot fail as stated; the fix is a number, a fixture or a command.
-> Ref: rules/02_prompting-specs.md, Common pitfalls; Aula/class-02 deck, "Acceptance criteria become tests (C#, xUnit)" and "Pitfalls"
+> Ref: rules/02_prompting-specs.md, Common pitfalls; Aula/class-02 deck, "Definition 3: acceptance criterion" and "Code 4: acceptance criteria become tests (C#, xUnit)"
 
 Q: A program consumes the model's answer, so the prompt uses structured outputs with a JSON schema. Which further condition must still be checked before the answer is accepted?
 - That the JSON parses at all, since structured outputs only lower the rate of syntax errors without ever removing them
@@ -67,7 +67,7 @@ Q: A program consumes the model's answer, so the prompt uses structured outputs 
 - That the keys come back in the order the schema lists them, since consumers reject any reordered object as invalid
 <!-- YW5zOjI= -->
 > Structured outputs replace "please answer in JSON" pleading with an enforced shape, so parsing is no longer the risk. What the schema cannot check is whether the values are correct: "schema-valid is not correct; still validate values". Visible reasoning and key order are not acceptance conditions.
-> Ref: rules/02_prompting-specs.md, Key concepts (Anatomy of a strong prompt: output format); Aula/class-02 deck, "Examples, reasoning and format: when each helps"
+> Ref: rules/02_prompting-specs.md, Key concepts (Anatomy of a strong prompt: output format); Aula/class-02 deck, "Proposition 2: a schema guarantees shape, not correctness" and "Component 6: the output contract"; Huyen, *AI Engineering* (2025), Ch. 2 Understanding Foundation Models (structured outputs)
 
 ## assumptions
 
@@ -78,7 +78,7 @@ Q: Hunt and Thomas's Specification Trap warns against an assumption common in ag
 - That users know their needs; they do, so record the mechanism they ask for (a dropdown) as the requirement itself
 <!-- YW5zOjA= -->
 > No spec captures everything, and beyond a point more detail is slower and more brittle than code. The course's answer: specify behaviour and checks, and leave internal structure to review and rule files. The other options invert the course: example tables usually beat prose, non-goals are where agents over-build, and the Requirements Pit says users state solutions, not needs.
-> Ref: rules/02_prompting-specs.md, Key concepts (The Specification Trap; The Requirements Pit); Aula/class-02 deck, "The Pragmatic Programmer on requirements"
+> Ref: rules/02_prompting-specs.md, Key concepts (The Specification Trap; The Requirements Pit); Aula/class-02 deck, "The Specification Trap (Hunt & Thomas §39, p. 217)" and "Misconception 1: “more detail is always safer”"
 
 Q: A team adds "think step by step" to every prompt. What does explicit reasoning buy, and in which case does it only add cost?
 - Accuracy on lookup tasks such as recalling an API name; on multi-step logic it only adds latency and tokens for no gain
@@ -87,7 +87,7 @@ Q: A team adds "think step by step" to every prompt. What does explicit reasonin
 - Knowledge the model was missing; on tasks with examples it only adds cost, since the examples already hold the facts
 <!-- YW5zOjE= -->
 > Reasoning pays on tasks with several dependent steps and does nothing for recall. It also has an order condition: reasoning asked for after the answer is a rationalization. Current models reason natively, so raising `effort` replaces the phrase. It never makes output deterministic and never adds knowledge.
-> Ref: rules/02_prompting-specs.md, Key concepts (Reasoning); Aula/class-02 deck, "Examples, reasoning and format: when each helps"
+> Ref: rules/02_prompting-specs.md, Key concepts (Reasoning); Aula/class-02 deck, "Explicit reasoning: when it pays"; Jurafsky & Martin, *Speech and Language Processing* (3rd ed. draft, 2025), Ch. 12 Model Alignment, Prompting, and In-Context Learning (§12.4 chain-of-thought)
 
 ## formal-results
 
@@ -98,16 +98,16 @@ Q: A spec says "`--cols x` where x is absent: exit 2". Which Given/When/Then sta
 - "Given `--cols x` on any CSV file, when csvstat runs, then it handles the missing column gracefully"
 <!-- YW5zOjI= -->
 > A criterion is a conditional: the Given and When fix the hypothesis (state and action), the Then fixes an observable conclusion. Dropping `--cols x` widens the hypothesis and makes the claim false for normal runs; swapping Given and Then reverses the implication; "gracefully" removes the testable conclusion.
-> Ref: rules/02_prompting-specs.md, Key concepts (From prompt to spec, item 4); Aula/class-02 deck, "Worked example: a one-page spec (excerpt)"
+> Ref: rules/02_prompting-specs.md, Key concepts (From prompt to spec, item 4); Aula/class-02 deck, "Given/When/Then as a contract" and "Definition 3: acceptance criterion"
 
-Q: How does the course restate Hunt and Thomas's Specification Trap for work with coding agents?
-- With agents, any spec is compiled into correct code, so the point where doing beats describing no longer exists for any task
-- With agents, code is cheap and specs are costly, so the point where doing beats describing moves earlier for every task
-- With agents, the trap applies only to specs in formal notation, so prose specs can carry unlimited detail safely
-- With agents, a spec detailed enough to test is cheap to turn into code, so that point moves but still exists
+Q: A model answers a question correctly with probability $p$ per sample. Three independent samples are drawn and the majority answer is returned (binary right/wrong outcome). Which statement of the result is correct and complete?
+- The majority is right with probability $M_3(p)=3p^2-2p^3$, and $M_3(p)>p$ for every $p\in(0,1)$, so voting always helps
+- The majority is right with probability $M_3(p)=p^3$, and $M_3(p)<p$ for every $p\in(0,1)$, so voting never helps at all
+- The majority is right with probability $M_3(p)=3p^2-2p^3$, and $M_3(p)>p$ iff $p<\tfrac12$, so voting rescues weak models
+- The majority is right with probability $M_3(p)=3p^2-2p^3$, and $M_3(p)-p=p(2p-1)(1-p)$, so voting helps iff $p>\tfrac12$
 <!-- YW5zOjM= -->
-> The statement has a hypothesis (a spec detailed enough to *test*), a direction (the threshold where doing beats describing moves) and a limit (it still exists). Dropping the limit claims specs never become brittle; reversing the direction ignores that cheap code generation makes testable specs more valuable; formal notation is a separate point (Circles and Arrows).
-> Ref: rules/02_prompting-specs.md, Key concepts (The Specification Trap); Aula/class-02 deck, "The Pragmatic Programmer on requirements"
+> With $X\sim\mathrm{Binomial}(3,p)$ correct samples, the majority is right iff $X\ge2$: $M_3(p)=3p^2(1-p)+p^3=3p^2-2p^3$ (not $p^3$, which needs all three right). Then $M_3(p)-p=p(2p-1)(1-p)$; on $(0,1)$ the factors $p$ and $1-p$ are positive, so the sign is that of $2p-1$: voting amplifies whichever answer is more likely and hurts below one half. The hypotheses matter: samples share the prompt and the model, so errors are correlated, and answers with several wrong values are not binary. For code, run the tests on each sample instead of voting.
+> Ref: rules/02_prompting-specs.md, Key concepts (Prompt techniques catalogue); Aula/class-02 deck, "Proposition 4: majority voting helps only above one half", "Proposition 4: proof, step 2, and the general case" and "Worked example 5: steps, answer and interpretation"
 
 ## empirics
 
@@ -118,7 +118,7 @@ Q: Lab 02 builds a tool from a spec alone, logs the agent's questions and guesse
 - So that the test suite can be rewritten for the second build, since the first build showed which criteria the agent could pass
 <!-- YW5zOjA= -->
 > The comparison is an experiment on the spec: everything else (model, tests, tool) is held fixed and only the spec changes, so the difference in acceptance tests passed measures the spec revision. Patching would mix in chat corrections. Agents do not remember across sessions, and changing the tests between builds would destroy the comparison.
-> Ref: rules/02_prompting-specs.md, Learning goal 5; Aula/class-02 deck, "Lab brief"
+> Ref: rules/02_prompting-specs.md, Learning goal 5; Aula/class-02 deck, "Measuring a spec (Lab 02)" and "The spec loop: ambiguities flow back into the spec"
 
 Q: An engineer tunes a prompt on one example until it passes. Which measurement practice guards against over-fitting the prompt?
 - Keep 5 to 10 cases and re-run all of them on every change, judging each change by its effect on the whole set
@@ -127,4 +127,4 @@ Q: An engineer tunes a prompt on one example until it passes. Which measurement 
 - Keep only the cases that pass and drop those that fail, since failing cases measure the model rather than the prompt
 <!-- YW5zOjA= -->
 > A prompt tuned to one case can break others, and one case says nothing about the rest. The guard is a small fixed set re-run on every change, the seed of the eval sets of Class 11. Three passes on one case still tests one case; dropping failures is selection that inflates the measured rate.
-> Ref: rules/02_prompting-specs.md, Common pitfalls; Aula/class-02 deck, "Pitfalls"
+> Ref: rules/02_prompting-specs.md, Common pitfalls; Aula/class-02 deck, "Misconception 3: “it passed, so the prompt works”" and "Threats to an A/B prompt comparison"

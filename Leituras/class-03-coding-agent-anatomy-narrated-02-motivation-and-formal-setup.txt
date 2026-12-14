@@ -1,0 +1,125 @@
+Class 03, part 2 of 7: motivation, the incident, and the formal setup.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part two. Motivation and the formal setup. This part covers the deck's opening, its motivation section, and its formal setup: six definitions, the notation, and the working assumptions.
+
+Where this sits. Class 02 covered prompts and specs: what goes into the context and what "done" means. This class covers the program around the model: the agent loop, the core tool set, the context the program rebuilds every turn, the permissions and budgets that stop it, and subagents. Class 04 comes next: tool use and the Model Context Protocol, meaning how to design and serve tools properly. The model course is Stanford CS146S: Fall 2026 week 1, "build Claude Code in 200 lines" and the system prompts of coding agents, and Fall 2025 week 2, "The Anatomy of Coding Agents". The Berkeley course CS294 and 194-196 adds lectures on ReAct and on SWE-agent and OpenHands.
+
+The key idea of the whole class, in one sentence from the deck: a coding agent is a while loop around a model call, plus a handful of tools, plus guardrails. Everything else is refinement of those three parts.
+
+The learning goals. By the end you can: one, draw the agent loop as a state machine and name each message type that crosses it. Two, say, for every decision in a run, whether the model or the harness makes it. Three, justify the core tools, read, list and search, edit, and bash, and the design of each. Four, predict how context and cost grow with turns, and bound them with budgets. Five, implement a minimal coding agent with a step limit, truncation, path checks and a confirm-before-bash gate, and explain permissions, sandboxes and subagents. Six, choose between a fixed workflow and an autonomous agent, and measure an agent on a task set.
+
+Motivation: one model, two outcomes.
+
+In a chat, you paste a failing test and ask for a fix. The model sees only what you pasted. It proposes a patch it has never run. You copy it, run the tests, and paste the error back. You are the loop, the tools and the guardrails.
+
+In an agent, the same model sits inside a harness. It asks to read the test and the code the test calls. It edits one function and runs the suite. It reads the failure and tries again. The harness runs each step, checks permissions, and stops the run.
+
+The weights are identical. What changed is the program around them: a loop that feeds tool results back, a tool surface that reaches the repository, and limits on both. That program is today's subject.
+
+A concrete incident, from list L03, Question 11. An agent with a bash tool and no other tools was asked to fix a failing test. Its abridged transcript has seven lines. Line one: it runs cat on src slash billing dot py, and 3,900 lines are printed. Line two: it runs pytest; 1,214 lines of output, one test failed, test VAT rounding. Line three: it runs a sed command that edits the file in place, replacing every "round of x, 2" with "round of x plus 0.005, 2"; exit code zero. Line four: pytest again; 1,214 lines, now three failed. Line five: pytest again, unchanged; three failed. Line six: git checkout of the tests folder, which throws away changes under tests; exit code zero. Line seven: the assistant says "I have fixed the VAT rounding issue. All good."
+
+The question the deck sets for the day: which layer of the agent let each line happen, the tool surface, the context, the permissions, the stopping rule or the verification, and which control would have caught it? Worked example 3, in part six, answers it line by line. The deck's warning: "the model was careless" is not a diagnosis. Every line is also a harness design decision.
+
+Definition 1. Agent, agent function, agent program.
+
+An agent perceives its environment through sensors and acts on it through actuators: AIMA section 2.1, printed page 34. The agent function maps every percept sequence to an action: f maps the sequence o 1 through o t to the action a t. The agent program is the code that implements f on a machine; it receives the current percept and must store history itself, AIMA section 2.4, printed page 46. For an LLM coding agent, the agent program is harness loop plus model call. The model is stateless, so the history lives in the message list the harness keeps. That is list L03, Questions 1 and 3.
+
+The deck's key idea on this frame: sampling makes the LLM agent's "function" a distribution over actions, not a deterministic map. That is list L03, Question 3, part c. So you judge it by rates, not single runs.
+
+A deeper look at Definition 1. List L03, Question 3, is AIMA Exercise 2.6, printed page 62, and its five answers each teach something about coding agents. Part a: can two different programs implement the same function? Yes. Add a statement with no effect, or reorder independent statements. For agents: two harnesses that differ only in their logging but send identical requests are two programs, one function. Part b: are there functions no program implements? Yes; a function that must say whether an arbitrary program halts is well defined but not computable. Part c: on a fixed architecture, does each program implement exactly one function? Yes, in a static environment, but an LLM run with sampling is not deterministic, so its "function" is a distribution. Part d: with n bits of storage there are 2 to the power n possible programs, and a program can distinguish at most 2 to the power n histories, so many agent functions cannot be implemented for lack of memory. The list's solution draws the analogy: the context window is the LLM version of this bound. Part e: speeding up the machine changes the function only if the environment is dynamic, or the program reads the clock.
+
+And list L03, Question 2, AIMA Exercise 2.3, printed pages 61 and 62, adds two true-or-false items worth carrying. Item a, "an agent that senses only partial information cannot be perfectly rational", is false: rationality is relative to the percepts received, so a coding agent that has not read a file can still act rationally by reading it next. Item d, "the input to an agent program is the same as the input to the agent function", is false: the function takes the whole sequence, the program only the current percept. The list's reading for LLM agents: the model sees only what the harness re-sends each call, so state is whatever the history and memory files contain.
+
+Common confusion: "the agent" and "the model" are not the same thing. The model is one component of the agent program. Two agents with the same model and different harnesses are different agents, and, as SWE-agent showed, they can score very differently.
+
+Definition 2. The task environment, PEAS, of a coding agent.
+
+The issue is "test parse dates fails on leap days". That is list L03, Question 4, an original exercise built on AIMA section 2.3, printed pages 40 to 46.
+
+Performance: the failing test passes, the rest of the suite stays green, the diff is small and accepted in review, within a step and cost budget. Environment: the repository, the interpreter and test runner, the shell, possibly the network. Actuators: the edit, write and bash tools, and the final message. Sensors: tool results, meaning file contents, search hits, test output, exit codes.
+
+The properties. Partially observable: it sees only what it reads. Stochastic from its point of view: flaky tests, and its own sampling. Sequential: each edit changes later states. Static while it works. Discrete. Known rules, but an unknown codebase.
+
+The deck's key idea: partial observability is why an agent needs a read tool before it edits; a stochastic, sequential world is why it must check after acting.
+
+A deeper look at Definition 2. List L03, Question 4, part b, walks all seven AIMA dimensions, and two of them have a "what if" built in. Single-agent: true for the task, but if other developers push to the same branch while the agent works, the environment becomes multi-agent, and also dynamic rather than static. What breaks then: a test that passed at step 5 may fail at step 9 for reasons the agent did not cause, and a plan made on a stale read can be wrong. That is one argument for running the agent in its own worktree, which part five comes back to.
+
+Why the performance measure has four clauses, and what breaks without each. Drop "the rest of the suite stays green" and an agent can make the failing test pass by breaking three others; the incident shows exactly that at line four. Drop "the diff is small and accepted" and an agent can rewrite the module. Drop "within a budget" and a run that takes 400 calls counts as a success. Drop "the failing test passes" and you have nothing at all. And note what is not in the measure: the agent's own statement. Part six turns this into the rule that success is decided by the harness running the tests.
+
+Definition 3. The agent as a state machine.
+
+The context, the state, at model call t, is the ordered list C t, made of the tools, the system prompt, and the messages m 1 through m k t, that the harness sends. The policy is the model: a t is drawn from pi given C t. An action a t is one assistant message: text, plus zero or more tool calls, u t 1 through u t j. The observation o t is the list of results, one per call, r t 1 through r t j, produced by the harness executing, or refusing, each call. The transition belongs to the harness and is deterministic given o t: C t plus one equals C t followed by a t followed by o t. The counters are the steps t, the tokens used, and repeats per call, checked against budgets.
+
+The key idea: only pi is learned. The context, the transition, the execution and the stopping rule are ordinary code that you write and can test.
+
+A deeper look at Definition 3, a three-turn trace with small numbers, an illustration, not from the book. Say the tools, system prompt and task together are 2,000 tokens. Call one sends C 1 of 2,000 tokens. The model replies with a short message and one read call, and the harness appends that reply plus the file contents, 300 tokens in all, so C 2 is 2,300. Call two sends 2,300; the model asks to run the tests, and reply plus test output add 1,200 tokens, so C 3 is 3,500. Call three sends 3,500; the model makes an edit and gets a short "OK" back, adding 400, so a fourth context would be 3,900. Over the three calls the harness has sent 2,000 plus 2,300 plus 3,500, which is 7,800 input tokens, and counting the fourth call it would be 11,700, computed by the scratch script. Two things to notice. Each step's context contains every earlier step. And the biggest single jump came from the test output, the part the harness controls.
+
+Definition 4. The message protocol as a contract.
+
+An assistant message may contain blocks of two types: text, and tool use. Each tool use block has an id, a tool name, and an input object. The response also carries a stop reason: tool use, end turn, max tokens, refusal, and so on. The contract: if the assistant message has tool calls with ids u 1 through u j, the next message is a single user message whose tool result blocks carry exactly those ids, one each. A failed call is still answered: its tool result has the flag "is error" set to true and a message the model can act on.
+
+The deck's warning: breaking the contract, by a missing result or by results split over several messages, is not a soft error. The API rejects a follow-up whose tool calls lack results, and split results teach the model to stop calling tools in parallel.
+
+A deeper look at Definition 4. Why must a failed call still get a result? Think of the transcript from the model's side. It sees its own request, "run the tests", and then nothing about it. The most likely continuation of a document in which a request was made is a document in which it was answered, so the model may simply write the answer itself, a hallucinated test result. Berryman and Ziegler make the general point in Chapter 8, "Dealing with tool errors", printed page 180: an error is valuable information because the model can look at it and correct itself, but it must make sense in terms of the tool's definition; for a validation error, tell the model what it did wrong so it can try again. A Python stack trace from inside your harness does not do that; "file not found: src slash carts dot py; did you mean src slash cart dot py?" does.
+
+Definition 5. Tools, tool surface, permission predicate.
+
+A tool is a triple, a name, a description and an input schema, that the model reads, plus an implementation h that only the harness runs; h maps an input to a result string. The tool surface, script T, is the set of tools sent in the request. A call to a tool not in script T cannot be executed. Each tool has an effect set, Eff of h: what it can change in the environment. Nothing for read; files for edit; anything the user can do, for bash. A permission predicate, allow of name and input, takes one of three values, yes, no or ask, and is evaluated by the harness before h runs.
+
+The key idea: the model selects a tool and fills its arguments from the name, description and schema alone; the deck cites Biswas and Talukdar, chapters 3 and 5. Those three strings are an interface.
+
+A deeper look at Definition 5. Huyen, AI Engineering, Chapter 6, section "Tools", printed page 278, gives the same split in plain words: actions that let an agent perceive the environment are read-only actions, and actions that let it act on the environment are write actions. In this deck's terms, a read-only tool has an empty effect set. Huyen's warning on printed page 281 is the reason the effect set matters: just as you would not give an intern authority to delete the production database, you should not let an unreliable system initiate bank transfers. Common confusion: the effect set belongs to the implementation, not to the name. A tool named "check status" whose implementation runs any shell command has the effect set of bash. Proposition 4 in part five makes that precise.
+
+Definition 6. Budgets and terminal states.
+
+A run ends in exactly one terminal state. Done: the stop reason is end turn, the model chose to stop. Cut: max tokens or refusal, the reply is incomplete or declined. Stopped: a harness budget is exhausted, the steps K, the tokens B, the cost, the wall clock, or a repeated identical call, or a human interrupts. A budget is a counter the harness checks after every transition; the model need not know about it. The harness returns why the run ended; in list L03's loop exercise, each stop returns a status string.
+
+The deck's warning: "done" is not "solved". Success is decided by the performance measure, the tests, run by the harness after the loop, never by the model's final text.
+
+The notation used in the deck, as a spoken list. C t and n t: the context at model call t and its size in tokens, set by the harness. a t and o t: the action, set by the model, and the observation, set by the harness. Pi: the policy, the model, set by training. Script T and h: the tool surface and one tool's implementation, set by the harness. Eff of h: the effects a tool can have, set by tool design. n zero: the standing context, tools plus system plus memory plus task, set by the harness. Delta: tokens appended per turn, a t plus o t, set by both. K, B and M: the step cap, the token budget and the per-result truncation cap, set by the harness. T: the number of model calls in a run, set by both. And the deck's footnote: every size and price used with these symbols is hypothetical and labelled so; measure the real ones.
+
+The working assumptions, and what each one buys, as the deck lists them in six rows.
+
+One. A stateless model. It buys this: the state is C t, fully inspectable. Without it, hidden memory would defeat the logs.
+
+Two. The harness executes; the model only requests. It buys one place to put every guardrail. Without it, a model with direct access cannot be gated.
+
+Three. Append-only history. It buys predictable context growth, Proposition 3. Without it, edits to history change the cache and the record.
+
+Four. Partial observability. It makes "read before edit" a rule. Without it, the agent edits on guesses.
+
+Five. Outputs are samples. It buys the discipline of measuring rates over runs. Without it, one green run would seem to prove something.
+
+Six. Tool results are untrusted text. It buys the habit of treating them as data, not orders. Without it, injected instructions steer the agent. The deck ties this row to rules slash agents dot md, rule 6: everything the agent reads, issue text, files, tool output, web pages, may contain hostile instructions. Class 10 is the deep treatment.
+
+The five foundations of the agent model, said explicitly.
+
+First, the formal definition of the problem. Given a task and a test suite, a harness and a model must produce a sequence of actions whose effects on the repository make the performance measure true, within budgets.
+
+Second, the solution conditions. A run is a solution when it reaches a terminal state and the harness's acceptance check, the tests, passes afterwards. Reaching "done" is necessary for a clean finish but is not sufficient.
+
+Third, the assumptions and what each buys: the six rows just listed. Statelessness gives inspectable state; harness execution gives a single gate; append-only history gives predictable cost; partial observability gives "read first"; sampling gives "measure rates"; untrusted results give "data, not orders".
+
+Fourth, how results are stated formally: as propositions about the state machine. Observation lag, exact-match edits, context growth, reachable effects, bounded runs, and delegation savings, Propositions 1 to 6, each with hypotheses you can check in your own harness.
+
+Fifth, how it is measured: success rate over repeated runs on a fixed task set, decided by tests, with intervals, plus cost per completed task, read from the usage fields of every call. Part six gives the estimators.
+
+Recap of part two. One model gives two outcomes depending on the program around it. The incident transcript shows seven harness decisions, not seven model mistakes. An agent maps percept histories to actions; for an LLM agent the program is loop plus model, and the function is a distribution. PEAS for a coding agent: tests and a small accepted diff in budget; the repository and shell; edit, write and bash; tool results. The agent is a state machine whose only learned part is the policy. Every tool call gets exactly one result, in one message, errors included. A tool is three strings plus an implementation with an effect set. A run ends done, cut or stopped, and done is not solved.
+
+You should now be able to: state the PEAS description of a coding agent fixing a failing test; write the transition C t plus one equals C t followed by a t followed by o t and say who computes each piece; state the message contract; and name the three terminal states.
+
+Think-aloud checks for part two.
+
+Question one. Two coding agents use the same model and the same system prompt, but one has a windowed read tool and the other only has cat through bash. Are they the same agent in AIMA's sense? Pause here and think it through before you go on.
+
+Answer. No. They share a component, the policy, but their agent programs differ, and so do their sensors: one perceives windows of a file with line numbers, the other perceives whole files. Different percepts lead to different histories and so different actions. In AIMA's terms they implement different agent functions, and you should expect different success rates.
+
+Question two. Which property of the task environment would change if two agents edit the same branch at the same time, and what goes wrong? Pause here and think it through before you go on.
+
+Answer. It becomes multi-agent and dynamic. A read can go stale between the moment the agent reads a file and the moment it edits it; with an exact-match edit tool the stale read fails loudly, with a whole-file write it silently overwrites the other agent's work.
+
+Question three. A run ended with stop reason end turn after eight calls, and the final message says all tests pass. Is the task solved? Pause here and think it through before you go on.
+
+Answer. Not yet known. End turn means the model chose to stop, the "done" terminal state. Whether the task is solved is decided by the performance measure: the harness runs the suite after the loop and reads the result. The final message is a claim, not a percept of the test runner.

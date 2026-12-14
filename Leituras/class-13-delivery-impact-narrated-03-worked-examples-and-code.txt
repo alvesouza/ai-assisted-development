@@ -1,0 +1,185 @@
+Class 13, Delivery, Operations and Measuring the Impact of AI, part 3 of 5: worked examples and code. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. CD is the book Continuous Delivery, by Humble and Farley, and CI is continuous integration. DDIA is Kleppmann's Designing Data-Intensive Applications. DORA is the DevOps Research and Assessment programme and its delivery metrics. SRE is site reliability engineering. An SLI is a service level indicator and an SLO a service level objective. SAST is static application security testing, SCA is software composition analysis, the dependency check, and Semgrep is a static analysis tool. An LLM is a large language model. METR is the research group whose randomised controlled trial measured developer speed with AI tools. Lista L13 is the course's exercise list for this class; "question 2" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part four. Worked examples.
+
+The deck works six examples, all from Lista L13.
+
+Worked example one: the commit stage. This is Lista L13, question 1, built on CD chapter 3, printed page 61, PDF page 95, and chapter 7.
+
+The problem. A team that merges many agent pull requests lists candidate checks with their run times on one runner, in minutes. Compile with warnings as errors: 1.5. Unit tests: 3.0. Format, lint and type check: 0.5. Static analysis on the diff: 1.0. Secret scan: 0.3. Software composition analysis, the dependency advisories: 0.7. Integration tests with a database container: 9. The full LLM eval suite, 40 tasks times 3 trials: 25. UI acceptance tests: 35. Capacity test: 60.
+
+Part a: which checks go into the commit stage, and which later? Use CD's guidance on build time. Part b: what is the commit-stage time when run sequentially, and when the checks that do not need the binary run in parallel? Unit tests do need the binary. Part c: why does this stage matter more when most pull requests come from agents?
+
+Pause here and work it out before you go on.
+
+Part a. The method is the time budget: "ten minutes is about the limit, five minutes is better", page 61. The commit stage holds compile, unit tests, lint and type check, static analysis, the secret scan and the composition analysis: all fast, and each able to reject a change on its own. Acceptance holds the integration tests and the full eval suite; later still come the UI and capacity tests. LLM-facing changes may run a small smoke eval at commit time.
+
+Part b. Sequential: 1.5 plus 3.0 plus 0.5 plus 1.0 plus 0.3 plus 0.7 equals 7.0 minutes. Parallel: the critical path is compile then unit tests, 1.5 plus 3.0, which is 4.5 minutes. The deck's timeline shows compile and unit tests in sequence ending at 4.5, the four short checks running alongside from time zero, and a dashed line at 5 marking the book's "better" target.
+
+Part c. Agents iterate against the commit stage: fast, strict feedback is something they act on within the same run.
+
+The answer: 7.0 minutes sequential, 4.5 minutes parallel; the slow checks move to later stages.
+
+Worked example two: ordering the gates. This is Lista L13, question 2.
+
+The problem. Five gates; the pipeline stops at the first rejection; costs are in minutes; rejection probabilities were measured on past agent pull requests and are assumed independent. G1, format, lint and type check: cost 1, rejection 0.20, ratio 5. G2, unit and integration tests: cost 8, rejection 0.25, ratio 32. G3, static analysis, composition analysis and secret scan: cost 3, rejection 0.05, ratio 60. G4, the eval suite: cost 20, rejection 0.10, ratio 200. G5, human review: cost 30, rejection 0.15, no ratio, because its place is set by policy.
+
+Part a: the expected cost of "review first, CI later", in the order G5, G4, G2, G3, G1. Part b: keeping review last, the best order of G1 to G4 and its cost. Part c: the share of pull requests reaching the human, and reviewer minutes per pull request.
+
+Pause here and work it out before you go on.
+
+Part a. The expected cost is 30, plus 0.85 times 20, plus 0.85 times 0.9 times 8, plus 0.85 times 0.9 times 0.75 times 3, plus 0.85 times 0.9 times 0.75 times 0.95 times 1. That is 30 plus 17 plus 6.12 plus 1.72125 plus 0.5450625, which is 55.39 minutes.
+
+Part b. By proposition 1, sort the machine gates by cost over rejection: G1 at 5, G2 at 32, G3 at 60, G4 at 200, then G5. The expected cost is 1, plus 0.8 times 8, plus 0.8 times 0.75 times 3, plus 0.8 times 0.75 times 0.95 times 20, plus 0.8 times 0.75 times 0.95 times 0.9 times 30. That is 1 plus 6.4 plus 1.8 plus 11.4 plus 15.39, which is 35.99 minutes. A brute force over the 24 orders of G1 to G4 gives the same order, according to the list's checker script.
+
+Part c. The share reaching review is 0.8 times 0.75 times 0.95 times 0.9, which is 0.513. Reviewer time is 0.513 times 30, which is 15.39 minutes per pull request, against 30 in order a.
+
+The answer: part a, 55.39 minutes; part b, G1, G2, G3, G4, G5 at 35.99 minutes; part c, 51.3 per cent reach review, at 15.39 reviewer minutes per pull request.
+
+The interpretation: 35 per cent less expected cost and half the human attention. The rejection rates are measured, not assumed: re-estimate them as the agent or the codebase changes, and re-sort.
+
+Worked example three: DORA metrics from a log. This is Lista L13, question 3, built on Accelerate chapter 2, PDF pages 47 to 50.
+
+The problem. Production deployments from 2 November to 15 November 2026, two weeks, one change each. Ten deployments, given as origin, first commit, deployed time, whether it failed, and when it was restored.
+
+D1, human: first commit 2 November at 09:00, deployed 2 November at 15:00, no failure.
+
+D2, agent: first commit 2 November at 10:00, deployed 3 November at 10:00, failed, restored 3 November at 11:30.
+
+D3, human: 3 November at 08:00, deployed 3 November at 12:00, no failure.
+
+D4, agent: 4 November at 09:00, deployed 4 November at 13:00, no failure.
+
+D5, agent: 5 November at 14:00, deployed 6 November at 10:00, no failure.
+
+D6, human: 6 November at 09:00, deployed 9 November at 09:00, failed, restored 9 November at 13:00.
+
+D7, agent: 9 November at 10:00, deployed 9 November at 12:00, failed, restored 9 November at 12:30.
+
+D8, human: 10 November at 09:00, deployed 10 November at 17:00, no failure.
+
+D9, agent: 11 November at 09:00, deployed 12 November at 09:00, no failure.
+
+D10, agent: 12 November at 13:00, deployed 13 November at 09:00, no failure.
+
+Part a: compute deployment frequency, median lead time, change fail rate and median time to restore, for all deployments, for agent ones and for human ones. Which are throughput and which stability? Part b: a manager concludes "human changes are safer and faster". Reply.
+
+Pause here and work it out before you go on.
+
+The method. Lead time is the deployed time minus the first commit, "from code committed to code successfully running in production". Restore time is the restored time minus the deployed time, for failed deployments only.
+
+The lead times in hours: D1 6, D2 24, D3 4, D4 4, D5 20, D6 72, D7 2, D8 8, D9 24, D10 20. The deck draws them as horizontal bars, agent and human in two colours.
+
+All ten, sorted: 2, 4, 4, 6, 8, 20, 20, 24, 24, 72. The median is the average of the fifth and sixth, 8 plus 20 over 2, which is 14 hours.
+
+Agent: 2, 4, 20, 20, 24, 24; the median is 20 hours. Human: 4, 6, 8, 72; the median is 6 plus 8 over 2, which is 7 hours.
+
+The human mean would be 22.5 hours. The 72-hour outlier, D6, which spans a weekend, is why lead time is reported as a median.
+
+The other metrics. Frequency: 10 deployments over 2 weeks is 5 per week, 3 agent and 2 human. Change fail rate: 3 out of 10, 0.30 overall; agent 2 out of 6, 0.333; human 1 out of 4, 0.25. Restore times: D2 1.5 hours, D6 4 hours, D7 0.5 hours; the median is 1.5 hours overall, 1.0 hour for agents, being the average of 1.5 and 0.5, and 4 hours for humans. Throughput is frequency and lead time; stability is change fail rate and time to restore.
+
+The summary table. All: 10 deployments, 5.0 per week, lead time 14.0 hours, change fail rate 0.300, restore 1.5 hours. Agent: 6, 3.0 per week, 20.0 hours, 0.333, 1.0 hour. Human: 4, 2.0 per week, 7.0 hours, 0.250, 4.0 hours.
+
+Part b, the reply. Six and four deployments cannot support that conclusion. One more failure moves a rate by 17 to 25 points. The 95 per cent Wilson intervals for the change fail rate run from 0.097 to 0.700 for agents, and from 0.046 to 0.699 for humans. A bootstrap 95 per cent interval for the difference runs from minus 0.50 to 0.67, from the deck's calculation script. The agent group also restores faster. And the groups are not matched on task type or size, which is example four.
+
+The interpretation: report counts next to every rate, and collect more weeks before deciding anything.
+
+Worked example four: a fair comparison. This is Lista L13, question 7.
+
+The problem. Two weeks of deployments by origin and diff size, where small means at most 50 changed lines. Agent, small: 40 deployments, 4 failed. Agent, large: 10 deployments, 4 failed. Human, small: 20 deployments, 1 failed. Human, large: 40 deployments, 12 failed.
+
+Part a: the change fail rate of each origin, overall and within each size. Part b: standardise to the combined mix, 60 small and 50 large. Part c: design a comparison that supports a causal claim.
+
+Pause here and work it out before you go on.
+
+Part a. Overall: agent 8 out of 50, 0.16; human 13 out of 60, 0.2167. Agents look safer. Small: agent 4 out of 40, 0.10, versus human 1 out of 20, 0.05. Large: agent 4 out of 10, 0.40, versus human 12 out of 40, 0.30. Agents are worse in both strata.
+
+This is Simpson's paradox. 80 per cent of agent deployments are small, low risk, against 33 per cent of human ones, so the overall rates compare different mixes of work.
+
+Part b. The method is direct standardisation: apply each origin's stratum rates to one common mix, with weights 60 over 110 and 50 over 110. Agent: 60 times 0.10 plus 50 times 0.40, all over 110, is 26 over 110, which is 0.2364. Human: 60 times 0.05 plus 50 times 0.30, all over 110, is 18 over 110, which is 0.1636. On the same mix, the agent change fail rate is about 7 points higher.
+
+Part c, the design. Take a backlog of eligible issues, stratify by type and expected size, and randomise each issue to agent or human: the METR design, from Class 11. The lab's "decide per issue before you start it" is the weak version of this. Use the same pipeline and gates for both, and fix the outcome metrics in advance: lead time, change fail rate, rework, review time, and money per merged pull request. Report counts per stratum and intervals; never compare all agent pull requests with all human pull requests unstratified.
+
+The answer: part a, 0.16 versus 0.2167 overall, but agents worse in each stratum; part b, 0.2364 versus 0.1636.
+
+Worked example five: an error budget for a release. This is Lista L13, question 4.
+
+The problem has three parts. Part a: an availability SLO of 99.9 per cent over 30 days. How many minutes of unavailability are allowed? Two incidents lasted 12 and 25 minutes: what is left, in minutes and as a share? Part b: a request-based SLO, 99.95 per cent of requests succeed over 30 days, with 50 million requests per window, spread evenly. An agent-written version raises the error rate to 2 per cent until it is noticed after 2 hours. How many requests fail if it is released to everyone, and how many as a 5 per cent canary? What share of the budget is that? Part c: given part a, what should happen to the large agent-written refactoring queued for release?
+
+The method: B equals one minus s, times W, or one minus s, times N. Failed requests equal x times N over W, times T, times e, from the error-budget frame. Ignore the baseline error rate.
+
+Pause here and work it out before you go on.
+
+Part a. W is 30 times 24 times 60, which is 43,200 minutes. B is 0.001 times 43,200, which is 43.2 minutes. Used: 12 plus 25, which is 37. Left: 6.2 minutes, which is 6.2 over 43.2, or 14.35 per cent.
+
+Part b. Allowed failures: 0.0005 times 50,000,000, which is 25,000. Requests per hour: 50,000,000 over 720 hours, which is 69,444.4. Released to everyone, x equal to 1: 69,444.4 times 2 hours times 0.02, which is 2,777.8 failed requests, 11.1 per cent of the budget. As a 5 per cent canary, x equal to 0.05: 0.05 times 2,777.8, which is 138.9 failed requests, 0.56 per cent of the budget.
+
+Part c. With 14 per cent of the budget left, risky changes wait, or ship behind a flag and a canary with automatic rollback. SRE practice is to slow or freeze feature releases when the budget is exhausted and to spend the effort on reliability.
+
+The answer: part a, a 43.2-minute budget, with 6.2 minutes, 14.35 per cent, left; part b, 2,777.8 failed requests, 11.1 per cent, versus 138.9, 0.56 per cent; part c, canary or wait.
+
+The interpretation: the budget, not the author, agent or human, decides how much risk a release may take. Halving the detection time T halves both numbers. The numbers come from the list's L13 checker; canary releasing is CD chapter 10, printed page 263, PDF page 297.
+
+Worked example six: build once. This is Lista L13, question 10.
+
+The problem. The pipeline runs the dotnet publish command from the head of main in every stage: test, staging, and production two hours later. The LLM feature reads its prompt from a text file in the prompts folder at build time, and reads the model identifier from an environment variable set by hand in each environment. An agent pull request merged between the staging and production builds.
+
+The figure draws main as a line with three commits, c1, c2 and c3, where c3 is the agent pull request. Build 1, for the test environment, comes from c1. Build 2, for staging, comes from c2. Build 3, for production, marked in red, comes after c3.
+
+Part a: what reached production, and what had been tested? Part b: redesign so that what is tested is what is deployed. Part c: how would you try a new prompt on 5 per cent of users, switchable off in seconds? This is built on CD chapter 5, "Only Build Your Binaries Once", printed page 113, PDF page 147, and chapter 10, printed pages 261 to 263, PDF pages 295 to 297.
+
+Pause here and work it out before you go on.
+
+Part a. Production got build 3: a later commit, including the agent pull request, that no stage tested, compiled in a different context, with a prompt and a model identifier that may differ from staging. CD page 113: "Every time you compile the code, you run the risk of introducing some difference."
+
+Part b, the redesign. Build once in the commit stage; version the artifact by commit hash; store it in an artifact repository; and promote the same artifact, checking its hash, through test, staging and production. That is proposition 4. Inject only environment-specific configuration at deploy time, from version control, never by hand. Treat the prompt version and the model identifier as released configuration, recorded with every deploy and every logged response, as in Class 12.
+
+Part c. Deploy both prompt versions dark. Release with a flag or canary sending 5 per cent of traffic to the new one. Compare eval scores, error rates and latency. Then widen, or flip the flag off, with no redeploy.
+
+The interpretation: with agents merging all day, "rebuild from head" is no longer an edge case; it is the normal case.
+
+Recap of part four. The commit stage holds the fast, independently rejecting checks and runs in 4.5 minutes in parallel. Sorting gates by cost over rejection rate cut expected cost from 55.39 to 35.99 minutes and halved reviewer minutes. DORA metrics from ten deployments cannot separate agents from humans. Stratifying by size reverses the naive comparison, which is Simpson's paradox. Error budgets set release risk, and a canary cuts exposure twentyfold. And building once is the only way to ship what you tested.
+
+Checklist for part four. You should be able to reproduce the 7.0 and 4.5 minute commit-stage times; the 55.39 and 35.99 minute gate costs and the 0.513 review share; the medians 14, 20 and 7 hours, the fail rates 0.30, 0.333 and 0.25, and why the manager's conclusion fails; the standardised rates 0.2364 and 0.1636; the 43.2-minute budget and the 2,777.8 and 138.9 failed requests; and the build-once redesign.
+
+Part five. Code.
+
+The deck has four code items: three in Python and YAML, and one in C sharp. None is read aloud.
+
+Code one, in Python: a protected-path checker that does not leak. This is Lista L13, question 5, and the list's protected-paths script.
+
+It reads the output of git diff in name-status mode, tab-separated, which shows deletions and both sides of a rename. It holds two sets: the protected top-level folders, the GitHub folder and the migrations folder; and the test folder names, tests and test.
+
+A helper, is test, returns true if any folder in the path, apart from the file name itself, is a test folder, or if the file name starts with "test" followed by an underscore.
+
+The main routine, reasons, takes the name-status text and returns a list of reasons. For each line, a blank line yielding nothing, split it on tabs into a status letter and one or more paths; a rename has two paths, and both are checked. For each path: if its first folder is a protected top-level folder, report "protected path"; otherwise, if it is a test, report "deleted test" when the status is D for delete, and "test changed" otherwise.
+
+The entry point reads the diff from standard input, prints "Needs human review" followed by the reasons if there are any, or "No protected changes" otherwise, and exits with status 1 if anything was found, and 0 if not.
+
+The sample input has seven lines: a modified orders service source file; a modified orders test; a deleted refunds test; an added agent workflow file in the GitHub workflows folder; a modified tax test nested inside the orders source folder's own tests folder; a migration renamed out of the migrations folder into a db folder; and a modified docs readme.
+
+The observed output, with exit code 1, lists five reasons: test changed for the orders test; deleted test for the refunds test; protected path for the agent workflow; test changed for the nested tax test; and protected path for the migration under its old name.
+
+How to verify it: the naive version, a starts-with check on the GitHub, tests and migrations prefixes over name-only output, flags 3 and misses the nested test and the renamed migration. This version flags all 5. That naive version is the code pattern given in the unit rules file; the deck's version supersedes it. In CI, pipe the name-status diff of main against the pull request head into the script, with the script taken from the base branch, because of proposition 3.
+
+Code two, in Python: DORA metrics from a deploy log. It uses pandas. A constant sets the window to 2 weeks. The routine, dora, takes a table of deployments and returns one row. Step one: lead time in hours is the deployed time minus the first commit, in seconds, divided by 3,600. Step two: restore time in hours is the restored time minus the deployed time, likewise. Step three: return the count; deployments per week, the count over the weeks; the median lead time; the change fail rate, the mean of the failed column; and the median restore time over failed deployments only.
+
+The script reads the deploy log CSV, parsing the three time columns as dates, computes the row for all deployments and one row per origin, and prints the table rounded to four places.
+
+This is the same computation as the list's dora script. Verify against the hand calculation: on the worked example three log it must print, for all, 10, 5.0, 14.0, 0.3 and 1.5; for agent, 6, 3.0, 20.0, 0.3333 and 1.0; for human, 4, 2.0, 7.0, 0.25 and 4.0. The check script asserts exactly these. The lab's metrics script does the same from its pull-request CSV, with lead time measured from first commit to merge.
+
+Code three, in YAML: the gates every pull request must pass. The workflow, named gates, triggers on every pull request. Its one job runs on an Ubuntu runner with a 20-minute timeout and a read-only token on contents. The steps: check out the repository; set up Python 3.12; install the requirements; run ruff, then pytest in quiet mode, then a Semgrep scan that fails on findings, each only if the previous passed; and finally run the smoke subset of your Lab 11 eval runner, marked as a placeholder.
+
+This is Lab 13, task 2, with tools as in Labs 10 and 11. The token is read-only because the gate job needs no write access. To verify: open a pull request that breaks each gate on purpose, a lint error, a failing test, a Semgrep finding; each must turn the check red, and branch protection must block the merge.
+
+Code four, in C sharp: sticky canary assignment for a prompt version. A function, Bucket, takes a flag name and a user identifier. It hashes the string made of the flag name, a colon and the user identifier with SHA-256, reads the first four bytes of the hash as an unsigned integer, and returns its remainder modulo 100: a bucket from 0 to 99, stable per flag and user. A second function, Is On, returns true when the bucket is below the rollout percentage. The demo counts how many of 10,000 synthetic users are on for the flag "prompt v2" at 5 per cent, and prints the count.
+
+Hashing the flag and the user together gives each user a stable bucket: the same user always sees the same prompt. Widening from 5 per cent to 20 per cent only adds users, because a bucket below 5 is also below 20.
+
+Verified, as observed on dot NET 8: 457 of 10,000 users on, about 5 per cent; the same user gives the same answer twice; and 0 users are in the 5 per cent group but not in the 20 per cent group. Rollback means setting the percentage to 0.
+
+Recap of part five. The protected-path checker reads name-status output so it sees deletions, renames and nested tests, and it must run from the base branch. The DORA routine reproduces the hand-computed table. The gates workflow runs lint, tests, Semgrep and a smoke eval with a read-only token. The canary bucket is a hash of flag and user, stable and monotone in the percentage.
+
+Checklist for part five. You should be able to describe each routine's inputs, steps and outputs; say which two cases the naive checker misses; state the expected printout of the DORA routine; describe how to verify the gates; and explain why the hash-based bucket is sticky and why widening only adds users.

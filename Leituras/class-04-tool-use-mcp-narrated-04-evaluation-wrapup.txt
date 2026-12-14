@@ -1,0 +1,223 @@
+Class 04, Tool Use and the Model Context Protocol, part 4 of 5: measuring a toolset, pitfalls, exercises and wrap-up. A narrated script for listening, one track of the full class narration.
+
+The abbreviations you need. MCP is the Model Context Protocol. LLM is a large language model. API is an application programming interface; REST is the common web style of API built on HTTP verbs such as GET, POST and PATCH. JSON is JavaScript Object Notation, the text format for structured data. JSON-RPC 2.0 is the JSON remote procedure call protocol, version 2.0, the message format MCP uses. HTTP is the hypertext transfer protocol. stdio means standard input and standard output, the two pipes of a process; standard error, or stderr, is the third. OAuth 2.1 is the open authorization standard, version 2.1. SSE means server-sent events. TLS is transport layer security. CLI is a command-line interface. SDK is a software development kit. GoF, the Gang of Four, refers to the four authors of the book Design Patterns. CI means continuous integration. UUID is a universally unique identifier. MTok means a million tokens. IDE is an integrated development environment.
+
+Part nine. The empirical side: measuring a toolset.
+
+Nine point one. What to measure about a toolset. The deck gives six quantities, each with a definition per task set and an instrument.
+
+Selection accuracy: the number of tasks whose calls name the expected tool, divided by the number of tasks. Instrument: the transcript, plus the expected tool for each task.
+
+Argument validity: the number of calls whose input is in V of S, divided by the number of calls; and likewise the share in A sub T. Instruments: a schema validator, and the tool errors.
+
+Task success, p hat: the number of tasks whose pass check holds, divided by the number of tasks. Instrument: a check without judgment, such as a value, a file, or a count.
+
+Error and recovery rate: the number of results with is error set, divided by the number of calls; and whether the next call fixes it. Instrument: the transcript.
+
+Definition tokens, D: the token count with the tools minus the count without them. Instrument: count tokens, as in code 7.
+
+Output tokens: the tokens of every tool result. Instrument: count tokens, logged per call.
+
+The note. "Works when I call it" measures none of these. The model must also select the tool and use it; the rules file lists this among its common pitfalls.
+
+Nine point two. A tool evaluation, designed like an experiment. Six elements.
+
+The task set: fixed, realistic and multi-step; Lab 04 uses 10 tasks in a tasks dot md file; each task has a pass check you can apply without judgment.
+
+The treatment: the toolset, baseline versus redesign. Hold everything else fixed: the tasks, the model id, the host version, the prompt, and the other servers, using the strict mcp config flag.
+
+The units: a fresh session per task, so that one task's context does not help the next.
+
+The outcome: the joint target, tokens down and success not lower. A token cut that loses tasks has only moved cost into failures.
+
+The paired reading: on the same tasks, look at the tasks that flipped, from pass to fail and from fail to pass, not only at the two totals.
+
+The record: transcripts, the model id, the date and the server versions, kept with every number.
+
+Nine point three. How sure is a success rate? Intervals on small task sets.
+
+The deck uses the Wilson 95 per cent interval for k successes in n tasks, the formula from class 01, computed by the scratch script slide numbers dot py on hypothetical counts. Four rows.
+
+Baseline, 14 out of 20: the interval runs from 0.481 to 0.855.
+
+Redesign, 18 out of 20: from 0.699 to 0.972.
+
+Baseline, 42 out of 60: from 0.575 to 0.801.
+
+Redesign, 54 out of 60: from 0.799 to 0.953.
+
+The reading. At n equal to 20 the intervals overlap widely; even at n equal to 60 they still touch, since the baseline's upper end, 0.801, sits just above the redesign's lower end, 0.799. So a 10-task lab shows direction, not proof; say so in the results file. And definition tokens D are fixed for a given toolset and model, while output tokens and success vary from run to run, so those two need repeats and intervals.
+
+Nine point four. Threats to validity. Six of them.
+
+Tuning to the task set: rewriting descriptions until these 10 tasks pass. The remedy: keep a few held-out tasks and run them once, at the end.
+
+Changing two things: a new toolset and a new model id, or a new host version, in the same comparison.
+
+Other servers connected: their definitions change D and add distractors. Isolate with the strict mcp config flag.
+
+Run-to-run variance: one run per task per arm is one sample, as class 01 warned.
+
+Easy pass checks: a check that the agent can satisfy without the tool measures nothing about the tool.
+
+Counting tokens with the wrong tokenizer, for example tiktoken for Claude: you get the wrong D.
+
+The key idea. Measure tools like code: a fixed test set, one change at a time, and the numbers recorded with the versions that produced them.
+
+Recap of part nine. Six quantities: selection accuracy, argument validity, task success, error and recovery rate, definition tokens and output tokens. An evaluation is an experiment: fixed tasks with judgment-free checks, one treatment, fresh sessions, a joint target of fewer tokens and no lower success, a paired reading of flipped tasks, and versions recorded. Wilson intervals on 20 or even 60 tasks overlap, so a 10-task lab shows direction only. Six threats: tuning to the tasks, changing two things, stray servers, run-to-run variance, easy checks, and the wrong tokenizer.
+
+Checklist for part nine. You should be able to define the six quantities and their instruments; design a baseline-versus-redesign comparison, naming what is held fixed; read the four Wilson intervals and say why a 10-task result is directional; and list the six threats with their remedies.
+
+Part ten. The deck's pitfalls.
+
+Ten point one. Failure modes, mapped to layers. Eight rows, each with the failure, its layer, and the engineering response.
+
+The wrong tool is chosen. Layers: contract and design. Response: fewer task-shaped, namespaced tools, and "when to use" in the description.
+
+An invented argument. Layer: contract. Response: enums and strict mode, and validation against the world state inside h.
+
+The agent loops on the same error. Layer: design. Response: actionable error text, and ToolError rather than bare exceptions.
+
+The context fills with output. Layer: design. Response: pages, a concise default, and a truncation notice.
+
+Duplicate side effects. Layer: design. Response: idempotency keys and set-style operations.
+
+The server "fails" in the host. Layer: transport. Response: keep standard output clean, use absolute paths, and pass dash e variables.
+
+Injected instructions. Layer: trust. Response: least privilege, approvals, and class 10.
+
+Cost creeps up. Layer: configuration. Response: fewer servers, the strict mcp config flag, and no mid-session changes.
+
+Ten point two. Pitfalls, first frame. Three warnings.
+
+Printing to standard output in a stdio server: the client reads it as a protocol message and the connection breaks. Log to standard error, in Python and in C sharp.
+
+Trusting servers you did not write. Tool descriptions and tool outputs are model input, and a malicious server can inject instructions; this is tool poisoning. Pin versions, review, and apply least privilege; class 10 continues this.
+
+Raising a plain exception in an mcp 2 tool: the model sees only "Error executing tool" and cannot recover. Raise ToolError with the fix.
+
+Ten point three. Pitfalls, second frame, and three misconceptions.
+
+The warning: returning raw API JSON; exposing destructive tools, such as delete tools or deploy, without an approval step in the host; and changing the tool list mid-conversation, which invalidates the cache, by proposition 3.
+
+Misconception one: "The schema makes the call correct." It makes it well-formed, by proposition 1.
+
+Misconception two: "A read-only annotation makes the server safe." It is the author's hint, by definition 4; the host's permissions decide.
+
+Misconception three: "More tools, a more capable agent." More tools mean more definitions on every turn, and more near-duplicates to confuse the model, by proposition 3 and list L04, Question 2.
+
+Recap of part ten. Eight failures map onto the layers: selection and invented arguments onto the contract; loops, floods and duplicates onto design; hanging servers onto transport; injection onto trust; and creeping cost onto configuration. The top warnings: no printing to standard output, no blind trust in servers, no plain exceptions, no raw JSON, no unapproved destructive tools, and no mid-session tool changes. A schema gives well-formed calls, an annotation is a hint, and more tools are not more capability.
+
+Checklist for part ten. You should be able to name the layer and the response for each of the eight failures, and correct each of the three misconceptions with the result that refutes it.
+
+Part eleven. In-class exercises.
+
+In-class exercise 1, from list L04, Question 4: errors an agent can recover from.
+
+The question. A tool, create issue, taking a title and labels, answers every bad call with "invalid input". Rewrite the error for five cases. Case a: the title is empty. Case b: labels is a list holding "bugg", where the valid labels are bug, perf and docs. Case c: labels is the single string "bug" rather than a list. Case d: the rate limit is hit. Case e: an issue with the same title already exists.
+
+Pause here and work it out before you go on.
+
+The answer, from the list's checked solution. The rule: name the field, what was received, what is valid, and the next action.
+
+Case a: "Error: title is empty. Pass a one-line summary, for example title equal to 'Login fails on Safari 18'."
+
+Case b: "Error: unknown label 'bugg'. Valid labels: bug, perf, docs. Did you mean 'bug'?"
+
+Case c: "Error: labels must be a list of strings, for example a list holding 'bug'; got the string 'bug'."
+
+Case d: "Error: rate limit reached, 60 requests per minute. Retry after 20 seconds; do not loop on this call."
+
+Case e: "Not created: issue 214, 'Login fails on Safari 18', open, has the same title. Add a comment to issue 214 with tracker update issue, or pass a more specific title."
+
+Two notes. Case e is a redirection to the right tool, not an error. And case c could also be caught by the schema, by proposition 1.
+
+In-class exercise 2, from list L04, Question 7: name the GoF pattern.
+
+The question. Which Gang of Four pattern does each component illustrate? Part a: an MCP server that puts OAuth, per-user rate limits and audit logging in front of an existing internal API, exposing the same operations. Part b: a tool, deploy preview, taking a branch, that runs the build, the container push, the DNS update and the health check. Part c: a tool that wraps a SOAP service so the agent can call it with JSON arguments. Part d: the tool call itself, when the host logs it, asks the user to approve it, and can replay it in a test.
+
+Pause here and work it out before you go on.
+
+The answer. Part a is a Proxy: the same interface, with controlled access. Part b is a Facade: one higher-level entry point over a subsystem. Part c is an Adapter: it converts an incompatible interface. Part d is a Command: the request reified as data, so it can be logged, queued, approved, replayed and, if reversible, undone.
+
+The list quotes the intents from Design Patterns; for example, Proxy: "Provide a surrogate or placeholder for another object to control access to it."
+
+In-class exercise 3, from list L04, Question 10: MCP server, CLI or skill?
+
+The question. Choose, with a reason, for four situations. Part a: create pull requests from a laptop where the gh CLI is installed and authenticated. Part b: query the production read replica, whose credentials the agent must never see. Part c: the team's 12-step release procedure, with scripts. Part d: a company-wide documentation search used from three AI tools. And part e: for part b, team-wide in this repository, which scope, where is the config, and where is the token?
+
+Pause here and work it out before you go on.
+
+The answer. Part a: a CLI. The model knows it, it is composable, and it costs zero standing context. Part b: an MCP server. It holds the credentials server-side and exposes read-only, task-shaped queries. Part c: a skill. It is procedural know-how, and its body and scripts load only when needed. Part d: a remote MCP server over Streamable HTTP: one implementation for every host, with authorization in one place. Part e: the claude mcp add command with the dash s option set to project. The config is the dot mcp json file at the repository root, committed, and each user approves it on first use. The token goes in an environment variable, never in the file.
+
+In-class exercise 4, from Biswas chapter 5, Question 1, reproduced as list L04, Question 1: docstrings.
+
+The source: Biswas and Talukdar, chapter 5, the Questions section, Question 1, printed page 135, PDF page 160; the book gives the answer. The question, quoted: "What is the purpose of tools in AI agents, and how do docstrings help in tool definition?"
+
+Pause here and work it out before you go on.
+
+The answer, in four points. First, tools let a model that can only produce text act and observe; the host runs them and is the security boundary. Second, in most SDKs the docstring becomes the description d and the signature becomes the schema S; code 3 observed this with mcp 2.3.0. They are all the model knows: it decides whether to call from d, and how from S. Third, the book's answer: docstrings provide "the tool's purpose, expected parameters, and return values, helping the LLM understand when and how to use each tool effectively." Fourth, what the book omits: d and S are paid on every turn, by proposition 3, so they should be complete, not padded.
+
+Recap of part eleven. Teaching errors name the field, the received value, the valid set and the next action, and a duplicate is a redirection, not an error. Proxy controls access, Facade simplifies a subsystem, Adapter converts an interface, Command reifies a request. A CLI for what the model already knows, an MCP server for credentials and shared remote access, a skill for know-how; team servers go in project scope with tokens in the environment. Docstrings become descriptions and signatures become schemas, and both are paid on every turn.
+
+Checklist for part eleven. You should be able to rewrite all five errors from memory; name the four patterns with their reasons; choose among CLI, MCP server and skill for the four situations and answer the scope question; and explain how docstrings and signatures become d and S.
+
+Part twelve. The wrap-up: the lab, the readings, the self-check questions, the summary, and the next class.
+
+Twelve point one. The lab brief. Lab 04 lives in the lab-04-tool-use-mcp folder under Labs, and follows CS146S's assignment "Build a Custom MCP Server", the week3 assignment file. Five tasks.
+
+Task one: wrap a real API, for example weather, GitHub issues, or a package registry, as an MCP server with at least 3 tools, with authentication; debug it in the Inspector or with a client test.
+
+Task two: write 10 realistic tasks with pass checks, and run them in fresh sessions with your server attached. This is the baseline.
+
+Task three: measure the tokens of your tool definitions and of every tool output.
+
+Task four: redesign, with fewer task-shaped tools, pages, a concise mode and actionable errors; then rerun.
+
+Task five: register the server at local and at project scope, and run one task headless with the mcp config and strict mcp config flags.
+
+The measurable output. First, the definition tokens plus output tokens after the redesign, divided by the same before, with a target of at most 0.5. Second, the tasks passed out of 10, before versus after, which must be no lower. Commit the transcripts, and a 300-word reflection written without AI.
+
+Twelve point two. The readings, with their role as the deck labels them.
+
+The core reading: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 5, "Enabling Tool Use and Planning in Agents", the sections on understanding tool use and on integrating tool use and planning.
+
+Supporting: Gamma, Helm, Johnson and Vlissides, Design Patterns, chapter 4, Structural Patterns, for Adapter, Facade and Proxy; and chapter 5, Behavioral Patterns, for Command.
+
+The spec: the MCP specification, latest version, on the modelcontextprotocol site.
+
+Docs: the MCP introduction, the "getting started" page on the same site.
+
+Code: the MCP reference servers, in the modelcontextprotocol servers repository on GitHub.
+
+Essays: Anthropic's engineering blog, "Writing effective tools for agents"; Anthropic's engineering blog, "Code execution with MCP"; and Reilly Wood's blog post, "APIs don't make good MCP tools".
+
+Auth: Cloudflare's developer guide to remote MCP servers, the section on adding authentication.
+
+Docs: the Claude Code documentation page on MCP.
+
+Twelve point three. The self-check questions. They are read here as questions; the answers are in the self-test, part seventeen.
+
+One: state proposition 1, and give an input that validates but cannot be carried out. Two: what do strict tools guarantee, and what remains the tool's job? Three: why do one consolidated tool and three fine-grained tools differ in reliability and cost? Four: who controls tools, resources and prompts in MCP, and why does that matter for safety? Five: write the first four messages of an MCP session; which one gets no reply? Six: what happens if a stdio server writes a debug line to standard output, and in C sharp, where does that line come from by default? Seven: explain "no token passthrough", and why tool output is untrusted input. Eight: why is create issue unsafe to retry, and how do you make it safe? Nine: which scope do you use for a server the whole team needs, where does its config live, and where does its token go?
+
+Twelve point four. The summary, six points.
+
+One. A tool is a contract: the tuple of name, description, schema, effects and result shape. The model reads the name, description and schema; the host runs h and returns R.
+
+Two. Schemas guarantee shape, not semantics, by proposition 1; strict tools make every input valid, not acceptable, by proposition 2.
+
+Three. Design for the reader: few task-shaped tools, pages with a footer, and errors that say what to do next. Definitions cost N times D, by proposition 3. Idempotent calls make retries safe, by proposition 4.
+
+Four. MCP: the host runs clients, which talk to servers, over JSON-RPC 2.0; with tools, resources and prompts; over stdio or Streamable HTTP; and with the sequence initialize, initialized, list, call.
+
+Five. Every text a tool returns is untrusted input, by proposition 5; remote servers use OAuth 2.1 and never pass tokens through.
+
+Six. Measure toolsets on a fixed task set: selection, success and tokens.
+
+Twelve point five. The next class: class 05, context engineering and agent-ready repositories. Today's standing cost, N times D, is one line item of a bigger budget. Class 05 covers memory files, CLAUDE dot md and AGENTS dot md, and what belongs in them; skills, which are progressive disclosure for know-how, as code execution is for tools; and hooks, compaction and subagents, to keep long sessions within budget. Before then, finish the Lab 04 baseline, task 4 in the deck's wording, so that you have your own D and output-token numbers.
+
+The closing key idea. Next class: the context window as an engineering resource, with memory files, skills, hooks, compaction and subagents.
+
+Recap of part twelve. The lab builds a real server with at least 3 tools, measures a 10-task baseline, redesigns, and targets half the tokens with no fewer passes. The core reading is Biswas chapter 5, with the Gang of Four chapters 4 and 5 in support, plus the MCP spec and four essays. The summary in one breath: contract, shape not semantics, design for the reader, MCP's roles and lifecycle, untrusted text, and measurement.
+
+Checklist for part twelve. You should be able to list the five lab tasks and the two measurable targets, name the core and supporting readings, and say how today's standing cost leads into class 05.

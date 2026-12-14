@@ -1,325 +1,537 @@
-Class 02. Prompting and Writing Specifications. A narrated script for listening.
+Class 02. Prompting and Writing Specifications. The deep narration, for listening.
 
 How to listen.
 
-This is the listening version of Class 02 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class two, "Prompting and Writing Specifications", and the unit rules file for unit two. Prompts, specs and code examples on the slides are never read aloud symbol by symbol; you will hear what each one contains and why it is built that way. Tables are turned into spoken lists.
+This is the deep listening version of Class 02 of the self-study course AI-Assisted Software Development. Class 02 is one of the course's three foundational classes, so this script is deliberately more detailed than the slide deck. It voices every frame of the deck, "Prompting and Writing Specifications", and the unit rules file for unit two, and it adds what a listener needs to own the material: the prerequisites rebuilt in words, extra worked examples with small concrete numbers, a discussion after each result, the five foundations said explicitly, and think-aloud checks after every part.
 
-There are six main parts. One, where this class sits, the goals and the motivation. Two, the anatomy of a prompt, with a worked code-review prompt. Three, examples, reasoning and output format, with structured output in Python. Four, from prompt to specification, including the Pragmatic Programmer's chapter on requirements and a one-page spec. Five, acceptance criteria as tests. Six, the RePPIT cadence and asking for a plan instead of code. Then the support parts: pitfalls, a key-rules sheet for recall, implementation routines, the reading route and lab, a self-test, a glossary, and the topic in five lines.
+There are seven parts. Part one, what you need before you start: the prerequisites. Part two, the motivation and the formal setup: the prompt, the spec, the acceptance criterion, the acceptable set and the pass rate. Part three, the mechanism: how each component of a prompt moves the output distribution, and the first two propositions. Part four, reasoning, ordering and voting: the third and fourth propositions, with the proofs said step by step. Part five, the spec as a contract: Given, When, Then; the Pragmatic Programmer's requirements pit and specification trap; estimating; and the RePPIT cadence. Part six, worked examples, code and the empirical side: the five worked examples, the six code patterns described as order of operations, how to measure a prompt change, and the in-class exercises. Part seven, the review: pitfalls, a spoken formula sheet, implementation routines, the reading route, a self-test, a glossary, and the whole topic in five lines.
 
-Part one. Where this class sits, the goals, and the motivation.
+If your app shows separate tracks, each part is also a separate file, and each file opens with a short "where we are" so it can be heard on its own.
 
-The previous class established that the model is a stateless next-token predictor over a finite, position-sensitive context. This class is about how to fill that context with instructions, examples, output formats and specifications that an agent can execute and that you can check. The next class, Class 03, opens the box: the anatomy of a coding agent, the loop that consumes your prompts and specs.
+How the mathematics is spoken. The deck uses a few symbols throughout, and you will hear them in words. "p sub theta of y given x" is the model's probability of an output y given the input tokens x; theta is the model's weights. "rho of P" is the rendering of a prompt P into tokens. "Acc of S" is the acceptable set of a spec S: every output that passes all of the spec's acceptance criteria. "pi of P" is the pass rate of a prompt: the chance that a sampled output, on a randomly drawn task, is acceptable. "M sub n of p" is the chance that the majority of n independent samples is right, when each is right with probability p.
 
-The model course is Stanford CS146S. Fall 2025, week one, had the session "Power prompting for LLMs" and the assignment "LLM Prompting Playground". Fall 2026, week two, covered advanced prompting and agentic development frameworks, under the title "Advanced Context Engineering": advanced prompting, RePPIT, and spec-driven development.
+Pause cues. After every question in this script you will hear "Pause here and think it through before you go on." Stop the player, answer aloud, then listen to the answer and its reasoning.
 
-The key idea: a prompt is a program for a stochastic interpreter. A spec is the part of that program you want to survive the session: versioned, reviewable, testable.
+Scope. This course is about using coding agents and language models well, not about training them. When a technique belongs to a later class, the script says so: tools and the agent loop are Class 03 and Class 04, context engineering is Class 05, testing that the agent cannot game is Class 07, and evaluation with held-out sets is Class 11. Code is never read aloud; you will hear what each program does, in order, and the one trap that breaks it.
 
-The unit rules put the same idea another way: a prompt is a program with a fuzzy interpreter. The model fills every gap you leave with the most likely continuation, which is the average of its training data, not your intent. Each unstated decision, such as language version, error handling, file layout, or style, is a coin the model flips for you.
+One correction to carry in mind. The deck labels its log-parser critique as list L02, question 8. In the current list, question 8 is a different exercise, from Berryman and Ziegler's Prompt Engineering for LLMs. This narration treats the log-parser critique as the deck's own worked example, and adds the Berryman and Ziegler exercise as an extra example in part six.
 
-The learning goals, merged from the deck and the rules. One, structure a prompt into role, context, task, constraints, examples and output format, and explain what each part buys. Two, write instructions that state intent, the "why", not only rules. Three, decide when few-shot examples, explicit step-by-step reasoning, extended thinking, or structured outputs help, and when they only cost tokens. Four, turn a vague request into a spec, or product requirements document, that an agent can execute without asking questions: goals, scope and non-goals, interfaces, acceptance criteria an agent can be tested against, and examples. Five, apply Hunt and Thomas's warnings, the requirements pit and the specification trap, to agent specs: specify behaviour and checks, not every line. Six, use a research, propose, plan, implement, test cadence, called RePPIT, instead of a one-shot "build me X". Seven, log and classify the spec ambiguities found during an agent run, and fold them back into the spec.
+Part one. What you need: the prerequisites, rebuilt in words.
 
-The motivation: the same request, two outcomes.
+Where we are. Before the class proper, this part rebuilds every idea the deck takes for granted. Most come from Class 01, "How LLMs work"; a few are small pieces of probability and logic that the proofs later in this class use. If you know them already, treat this as a warm-up; if not, every later part depends on them.
 
-Prompt A says only: "Add caching to the API client." Listen to the questions it leaves open. Which calls? What key? What time-to-live? In memory or on disk? Thread-safe? What happens on a stale entry? And how will you know it worked? The model fills every gap with the most likely answer from its training data, not with your answer.
+Prerequisite one. A language model is a conditional distribution over the next token.
 
-Prompt B says: cache the GET request on the users-by-id route in memory for 60 seconds, keyed by id, thread-safe. Invalidate on a PUT or DELETE of the same id. Add tests for hit, miss, expiry and invalidation. Do not change the public interface. That prompt carries scope, mechanism, invariants, tests and a constraint. Each sentence removes a branch of the search.
+The deck writes the machine in one line: y is drawn from p sub theta of y given x. Here x is the sequence of tokens in the context window, theta is the fixed set of weights learned in training, and y is the output. The output is produced one token at a time: the model computes a probability for every possible next token given everything so far, one token is drawn, it is appended, and the step repeats.
 
-The pitfall: underspecification does not fail loudly. You get working-looking code that answers a different question.
+Jurafsky and Martin, Speech and Language Processing, the 2025 build of the third edition draft, chapter 12, "Model Alignment, Prompting, and In-Context Learning", printed page 242, say it the same way: prompting relies on contextual generation; given the prompt as context, the model generates the next token from its probability conditioned on the prompt, the probability of word i given all the words before it.
 
-Recap of part one. Every gap in a prompt is a decision the model makes for you, by averaging. A good prompt removes branches; a spec is the durable part of the prompt.
+A small illustration, not from the book. Suppose the context ends with "the cache entry expires after", and the model gives 0.5 to "60", 0.3 to "300" and 0.2 to "one". If you sample, you get "60" about half the time. Nothing in the model "decided" 60. The number is a draw from a distribution shaped by the context. That single picture is the whole of this class: every prompt technique works by changing that distribution, and only by changing it.
 
-Checklist for part one. You should be able to list at least six questions Prompt A leaves open, and say which sentence of Prompt B closes each.
+Prerequisite two. The prompt is turned into the model's input by a fixed procedure.
 
-Part two. The anatomy of a prompt.
+Jurafsky and Martin, printed page 245, give the four steps of prompting. One, design a task-specific template with a slot for the input. Two, fill the slot to make a filled prompt and pass it to a pretrained model. Three, decode token by token. Four, use the output directly, or extract the answer from it, for instance a class label.
 
-The deck draws a prompt as six stacked layers. From top to bottom.
+Chat models add one more layer. Huyen, AI Engineering, 2025, chapter 5, "Prompt Engineering", printed pages 215 and 216, explains that a system prompt and a user prompt are concatenated into one sequence by the model's chat template, with special marker tokens between them, before the model sees anything. From the model's side, she writes on printed page 217, system and user prompts are processed the same way. Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 4, printed page 65, put it bluntly: a chat model is still a document completion model; the documents it completes are conversation transcripts.
 
-Layer one, role or system prompt: who the model is acting as, and the standing rules. Biswas and Talukdar, chapter seven, advise keeping it focused: one job, the constraints that always hold, nothing speculative.
+Why this matters here: the deck's Definition 1 calls this procedure the render map, rho. Two prompts are the same prompt for the model exactly when they render to the same tokens.
 
-Layer two, context: repository facts, files, docs, data, delimited. XML-style tags, such as a spec tag, a code tag or an error tag, make the boundaries unambiguous and let you refer to the parts by name.
+Prerequisite three. The model is stateless.
 
-Layer three, task: one clear objective and the reason for it. One imperative sentence, then details. Say what to do, not only what to avoid.
+Each call's output distribution depends on that call's input tokens and the fixed weights, and on nothing else. A chat application looks as if it remembers, but only because the application re-sends the conversation history inside the next request. When the session ends, that history is gone unless something writes it to a file that a later request reads.
 
-Layer four, constraints: must and must not, scope, style, budget. Versions, allowed libraries, performance or security limits, files not to touch.
+A small illustration, not from the book. On Monday you tell an agent in chat: "reject durations with spaces". On Tuesday you open a fresh session that reads only the spec file, which says nothing about spaces. Tuesday's request does not contain Monday's sentence, so Tuesday's model cannot be influenced by it. This is the deck's Proposition 1, which you will meet in part three.
 
-Layer five, examples: one to three input-to-output pairs, varied. Few-shot examples are the strongest format signal, and also a strong content bias: vary them, or the model copies their surface.
+Prerequisite four. Outputs are samples, so judge by rates, not by single runs.
 
-Layer six, output format: a schema, a file layout, a "done" criterion. Better still, a JSON schema enforced by structured outputs, which Unit 12 covers, rather than prose pleading.
+The same input can give different outputs. So "the prompt worked" is a statement about one draw. The quantity that describes a prompt is a rate: out of many runs, how many passed. A tiny calculation, computed in the class's scratch script: if a prompt truly passes half the time, the chance it passes three runs in a row is one half times one half times one half, which is 0.125, one in eight. Three green runs in a row are therefore weak evidence, and they say nothing about other tasks.
 
-The deck brackets the layers into two groups. Role, context, task and constraints are stable: put them first, because they are cacheable. Examples and output format vary per call. That links back to Class 01: order your context like a cache key.
+Prerequisite five. Decoding is causal: left to right, no look-ahead.
 
-A seventh element from the unit rules: explain why. A constraint stated with its reason generalizes to cases you did not list. Anthropic's prompting guide recommends the same things: clear, direct instructions; explaining motivation; using examples; and delimiting the parts of the prompt, for example with XML tags.
+Each token is drawn given the input and the tokens already emitted, and never given tokens that come later. Class 01 proved this from the causal mask in the transformer's attention. You need exactly one consequence today: whatever the model writes after an answer cannot have influenced that answer.
 
-Worked example: a structured code-review prompt. It is written in XML-style tags. Here is what each tag holds.
+Prerequisite six. The context window is a finite budget, and position matters.
 
-The role tag says: you review Python pull requests for a payments service.
+The input tokens plus the output tokens must fit within one maximum per request. A small illustration, not from the book: with a window of 200,000 tokens and 150,000 tokens of input, at most 50,000 tokens remain for the output. Every document, example and rule you add is paid for on every call.
 
-The context tag holds two things: a conventions tag stating that money is Decimal, never float, and that all input and output goes through the repo dot py module; and a diff tag with a placeholder where the diff is inserted.
+Position matters too. Huyen, printed page 218, summarizing Liu and colleagues' "Lost in the Middle": models are much better at using instructions placed at the beginning and the end of a prompt than in the middle. Berryman and Ziegler, chapter 6, printed page 125, call the weak zone the "Valley of Meh". And providers cache prompts by prefix: if the first part of a request is identical to an earlier one, that part is cheaper and faster. So stable material goes first.
 
-The task tag says: find defects that would cause wrong amounts or lost writes. And it gives the reason: we care about these because a wrong charge costs a refund and a support ticket.
+Prerequisite seven. Post-training turns a document completer into an instruction follower.
 
-The constraints tag says: report at most five findings, most severe first; ignore style; quote the exact line for each finding; if unsure, say "uncertain" and why.
+A pretrained model only continues documents. Jurafsky and Martin, section 12.3, printed page 249, describe instruction tuning: continue training on a corpus of instructions paired with good responses, using the same next-token objective. The result follows instructions in general, not only the trained ones. Preference alignment, with methods such as reinforcement learning from human feedback, then shapes which responses the model prefers. Class 01 added a third stage that matters for coding agents: reinforcement learning on verifiable rewards, where the reward is often "the tests pass". Keep that last fact in mind; it is why acceptance criteria that can fail are central to this class.
 
-The output tag asks for a JSON list of objects, each with a line string, a severity of high, medium or low, and a "why" string.
+Prerequisite eight. Current Claude models fix the sampling settings.
 
-Two lessons. Note the "why" in the task: models generalize from stated intent to cases the rules did not list. And the "say uncertain" clause gives the model a legal alternative to inventing a finding.
+On current Claude models the API rejects temperature, top p, top k and assistant prefill, which means writing the first words of the model's reply for it. You steer with text, with structured outputs, and with the effort setting, which sets how deeply the model reasons, not what the task is. Older prompting recipes that rely on prefill simply fail with an error.
 
-Recap of part two. Six layers: role, context, task, constraints, examples, output format, plus the reason behind each constraint. Stable layers first. Delimit with tags. Give the model a legal way to say "I am not sure".
+Prerequisite nine. A little probability: independence and the binomial count.
 
-Checklist for part two. You should be able to name the six layers in order, say which are cacheable, and explain why stating the motivation improves compliance on unlisted cases.
+If each of n trials succeeds with probability p, independently, the number of successes follows a binomial distribution. The chance of exactly k successes is "n choose k" times p to the power k times one minus p to the power n minus k. "n choose k" counts the ways to pick which k trials succeed.
 
-Part three. Examples, reasoning and format: when each helps.
+A worked illustration, not from the book, used again in part four. Three independent samples, each right with probability 0.6. Exactly two right: there are 3 ways to choose which two, so 3 times 0.6 squared times 0.4, which is 0.432. All three right: 0.6 cubed, which is 0.216. "At least two right", the majority, is the sum, 0.648. Every number here is from the scratch script.
 
-The deck has a table with three columns: the technique, when it helps, and what to watch out for. Five rows.
+Independence is the assumption that does the work: it lets you multiply. If the samples share a cause of error, you cannot multiply, and part four shows what that does to voting.
 
-Few-shot examples. Help when the format or style is hard to describe, or when edge cases matter. Watch out: the model copies surface features, so vary the examples.
+Prerequisite ten. A little logic: predicates, implication, the converse, and sets.
 
-Explicit reasoning. Helps for multi-step logic, planning and debugging. Watch out: current models think natively, so raise the effort setting instead of writing "think step by step".
+A predicate is a yes-or-no test on something, such as "this output passes test 3". An implication "if A then B" is false only when A holds and B does not. Its converse, "if B then A", is a different claim, and can be false when the original is true: "if it rained, the street is wet" is true, "if the street is wet, it rained" is not, because a street cleaner also wets it.
 
-Structured output. Helps when a program consumes the answer. Watch out: schema-valid is not the same as correct; still validate the values.
+Sets: the acceptable set of a spec is the set of outputs that pass every criterion. One set is a subset of another when every member of the first is in the second. A set difference, "A minus B", is everything in A that is not in B. Part five uses exactly this: the outputs that pass your tests minus the outputs that meet your spec are where a test-optimizing agent can hide.
 
-Decomposition. Helps when the task has separable stages. Watch out: errors propagate, so check between stages.
+Prerequisite eleven. An estimate from k passes out of n runs is uncertain.
 
-Role prompt. Helps with domain vocabulary and priorities. Watch out: a role does not add knowledge.
+The point estimate of a pass rate is k over n. With few runs it is noisy. A confidence interval gives a range of rates consistent with the data; Class 01 introduced the Wilson interval for exactly this, and part six uses it with numbers. All you need now: the interval shrinks roughly like one over the square root of n, so quadrupling the runs only halves its width.
 
-The unit rules add detail on reasoning. Chain-of-thought, meaning "think step by step" or a scratchpad tag, helps multi-step reasoning and arithmetic; reasoning models do it internally with a token budget. It does not help lookup-style tasks, and it adds latency and cost. Ask for the reasoning before the answer, never after: reasons written after the answer are rationalizations.
+Recap of part one. The model draws each output token from a conditional distribution over the input tokens. Prompts are rendered into one token sequence. Calls are stateless. Outputs are samples, so prompts are judged by rates. Decoding is causal. The window is a finite, position-sensitive, prefix-cached budget. Post-training makes instruction following possible and rewards passing tests. Independence lets you multiply probabilities; implications have converses that are different claims; estimates from few runs are wide.
 
-The rules also list the catalogue of techniques from the Prompting Guide. Zero-shot. Few-shot. Chain-of-thought. Self-consistency, which samples several answers and votes. Prompt chaining, which splits work into stages with checked intermediate outputs. ReAct, reasoning plus acting with tools, which is Unit 03. And reflection, which is Unit 06.
+Think-aloud checks.
 
-The pitfall on this frame: recipes written for older models, such as all-caps warnings, "you MUST", or assistant prefill, can over-steer current ones. Prefill is rejected by current Claude models. The rules add that pressure language, words like CRITICAL or YOU MUST, makes current models over-apply a rule, as the agents rules file says in its rule twenty-one. Re-test old prompts when you change model.
+Question one. A colleague says: "I put the rule in the system prompt, so the model treats it as law, unlike text in the user message." What is right and what is wrong in that sentence? Pause here and think it through before you go on.
 
-Worked example: structured output in Python. The order of operations. Define a Finding model with pydantic, holding three string fields: line, severity, and why, where severity is meant to be high, medium or low. Define a Review model holding a list of findings. Create the anthropic client. Call the messages parse method with the model id, a maximum of 16000 output tokens, the review system prompt, and one user message that wraps the diff in a diff tag, and pass the Review class as the output format. The response carries a parsed output, which is a validated Review instance; loop over its findings and print severity and line.
+Answer. Wrong as stated: the system and user prompts are concatenated into one token sequence by the chat template, and the model processes all tokens the same way, as Huyen notes on printed page 217. Partly right in effect: the system prompt comes first, which helps because of position, and models may have been post-trained to give system instructions priority. So the rule gets an advantage, not a guarantee.
 
-The lesson: the schema guarantees shape. Whether that line actually exists in the diff is your check, not the model's.
+Question two. Three runs of a prompt all pass. What is the most you can conclude? Pause here and think it through before you go on.
 
-Recap of part three. Examples set format but bias content. Reasoning helps multi-step work but not lookups, and on current models you raise effort instead of begging. Structured output fixes shape, not meaning.
+Answer. That this prompt can pass on this task. Even a prompt that passes only half the time would give three passes in a row with probability 0.125. And one task says nothing about others. To say more you need a rate over many runs and many tasks, with an interval.
 
-Checklist for part three. You should be able to give one task where chain-of-thought helps and one where it only adds cost. You should be able to give a task where few-shot examples hurt and explain the mechanism. You should be able to say what a schema guarantees and what it does not.
+Question three. Why can text that the model writes after its answer not have produced the answer? Pause here and think it through before you go on.
 
-Part four. From prompt to specification.
+Answer. Decoding is causal: each token is drawn given the input and earlier output only. When the answer tokens were drawn, the later tokens did not exist. So later text can only be a justification written afterwards.
 
-A prompt lives for one call. A spec lives in the repository and drives many calls, many agents, and your review. For anything larger than one function, the unit of instruction is a spec.
+Part two. Motivation and the formal setup.
 
-Mehta's essay, "Specs Are the New Source Code", makes the argument: when code is cheap to generate, the spec is the durable artefact you review, version and regenerate from. The key idea on the slide: the durable artefact is the intent; the code is one compilation of it.
+Where we are. Class 01 gave the machine: a stateless next-token predictor whose outputs are samples. This class is about the only input you control, the tokens in the window: how to fill it with instructions, examples, output formats and specifications that an agent can execute and you can check. Class 03 then opens the loop that consumes them. The model course is Stanford CS146S: Fall 2025 week 1, "Power prompting for LLMs", with the assignment "LLM Prompting Playground"; and Fall 2026 week 2, "Advanced Context Engineering", covering advanced prompting, RePPIT and spec-driven development.
 
-The minimal spec skeleton has seven sections. Listen for the number.
+The key idea of the class: a prompt is a program for a stochastic interpreter. A spec is the part of that program you want to survive the session: versioned, reviewable, testable.
 
-One, problem and users: why this exists, in one paragraph.
+The six learning goals. One, structure a prompt into role, context, task, constraints, examples and output contract, and explain what each part changes in the output distribution. Two, decide when few-shot examples, explicit reasoning, self-consistency or structured outputs help, and when they only cost tokens. Three, turn a vague request into a spec with goals, non-goals, interface, worked examples and acceptance criteria that can fail. Four, apply Hunt and Thomas's requirements pit and specification trap to agent specs. Five, use a Research, Propose, Plan, Implement, Test cadence and fold every ambiguity back into the spec. Six, measure whether a prompt change helped: a fixed task set, n runs per arm, a pass rate with an interval, and the threats to that comparison.
 
-Two, goals and non-goals. Non-goals stop scope creep by the agent; what not to build is exactly where agents over-build.
+The motivation: the same request, two outcomes. Prompt A says only: "Add caching to the API client." It leaves open which calls, what key, what time to live, memory or disk, thread safety, what happens on a stale entry, and how you will know it worked. The model fills every gap with the most likely answer from its training data, not with yours. Prompt B says: cache GET requests on the users-by-id route in memory for 60 seconds, keyed by id, thread-safe; invalidate on a PUT or DELETE of the same id; add tests for hit, miss, expiry and invalidation; do not change the public interface. Scope, mechanism, invariants, tests and a constraint: each sentence removes a branch of the search. The pitfall: underspecification does not fail loudly. You get working-looking code that answers a different question.
 
-Three, interface: command-line flags, function signatures, HTTP routes, file formats, data shapes, error messages, exit codes.
+Every unstated decision is a coin the model flips for you. The deck draws a tree. From "add caching", decision one branches to in memory or on disk; decision two to a 60-second time to live, no expiry, a one-hour time to live, or least-recently-used eviction with no expiry; decision three to "not thread-safe", "invalidate on PUT", "a new config file" or "a new dependency". With d open binary decisions there are 2 to the power d possible programs, and you wanted one of them. The rule file's phrasing: each unstated decision, such as language version, error handling, file layout or style, is a coin the model flips for you. A spec closes the decisions that matter and states the checks that decide success.
 
-Four, behaviour: rules and edge cases, given as examples, meaning input and exact output, including errors.
+A deeper look, with numbers from the scratch script. Three open yes-or-no decisions give 8 programs; seven give 128; ten give 1,024. Ten is not many for a real feature: language version, error channel, exit codes, file layout, dependency policy, logging, naming, test framework, configuration, thread safety. The discussion point is that these decisions are not equally likely to go your way. The model picks the typical choice for each, so a request rarely produces a random program; it produces the most common program, which is wrong exactly where your situation is not common.
 
-Five, acceptance criteria: each one convertible to a test, ideally written as Given, When, Then.
+A concrete incident, from list L02, questions 6 and 8 as the deck labels them. A colleague writes: "Add a duration parser to our CLI, something like Go's, it should handle bad input gracefully." An agent ships a parser that accepts "1h 30m" with a space, rejects "90m", prints a stack trace on "abc", and exits with code zero. Is that graceful? Nothing in the request can say no. Another engineer prompts: "CRITICAL: YOU MUST NOT use global variables!!! ... Return JSON please. Explain your reasoning after the code." The questions for today: what did each request leave open, which mechanism turned the gap into that behaviour, and what text closes it? The pitfall: "the agent misunderstood" is not a diagnosis. The request admitted the behaviour.
 
-Six, constraints: language and runtime version, allowed dependencies, performance bounds, security.
+The problem this class solves. Class 01 gave y drawn from p sub theta of y given x. The only input you control is x, so prompting is the engineering of x. Specs are the part of x you write once, version and reuse across calls and agents. Without a method, prompt changes are superstition; with one, a change is a hypothesis tested on a fixed task set. The deck draws a vertical chain: the spec, in the repository and versioned, feeds the prompt for this step, which feeds the model, whose output goes to the acceptance tests; a red arrow labelled "fail or ambiguity" runs from the tests back to the spec.
 
-Seven, open questions: what you have not decided, explicitly marked, so the agent asks instead of guessing.
+Definition 1. A prompt as a structured object. A prompt P is a tuple of six parts: r, the role or system prompt; c, the context; t, the task; k, the constraints; E, the examples, a set of m input-output pairs, u j and v j; and f, the output contract. A render map rho turns P into the token sequence the model reads, x equals rho of P: it fixes the order, the delimiters, and which parts go in the system field and which in the messages. The output is a sample from p sub theta of y given rho of P. Any part may be empty: zero-shot means no examples, few-shot means at least one. The key idea: two prompts are the same prompt for the model if and only if they render to the same tokens. Your intentions, your earlier chat and your mental model are not in x.
 
-The Pragmatic Programmer on requirements. Hunt and Thomas, first edition, 2000, chapter seven, "Before the Project", plus one section of chapter two.
+The deck pictures the rendered context as one long bar: role first, then context such as the spec, code and docs, then examples, constraints, the task, the output contract, and finally the output. A brace over role and context says "stable across calls: put first, cacheable"; a brace over examples through contract says "varies per call: put last, near the output"; a brace under everything says one token budget per request. This is one common layout, not a law. Two facts from Class 01 fix the main rules: caching is a prefix match, so stable parts first; and position matters, so the critical instruction goes at the start or end and is restated next to the task. Delimiters such as a spec tag, a code tag or an error tag mark boundaries and give names the task can refer to.
 
-Section thirty-six, The Requirements Pit. Requirements are rarely lying on the surface; dig for them. They are dug out, not gathered: users state solutions, such as "a dropdown", not needs. Ask "why" until you reach the policy behind the request. Separate the policy, for example "only supervisors see salaries", from the mechanism, and record the policy as metadata the code reads.
+Definition 2. Specification. A spec S is a document in the repository that many prompts render from. The course's seven sections, from the rule file's "From prompt to spec": one, problem and users; two, scope and non-goals; three, interface, meaning flags, signatures, file formats, messages and exit codes; four, behaviour as acceptance criteria, a 1 through a q, in Given, When, Then form; five, worked examples, exact input to exact output, including errors; six, constraints such as runtime version, dependencies and performance bounds; seven, open questions, marked, so the agent asks instead of guessing. A prompt lives for one call; a spec lives across calls, sessions and agents. Mehta's essay, "Specs Are the New Source Code": when code is cheap to generate, the spec is the durable artefact you review, version and regenerate from.
 
-Section thirty-nine, The Specification Trap. Some things are better done than described. No spec captures everything, and past a point more detail gives diminishing returns: the spec becomes brittle and slower than writing the code. For agents: specify observable behaviour and the checks that verify it, and leave internal structure to review and to your rule files. The deck adds that agents shift the balance in section thirty-nine. A spec detailed enough to test is now cheap to turn into code, so the threshold where doing beats describing moves. But it still exists.
+Definition 3. Acceptance criterion. A criterion is a predicate on a situation and an observed behaviour, returning pass or fail. Given, When, Then: given state s, when action u, then an observable property phi of the result. As logic, s and u together imply phi. The admissibility condition: a criterion is admissible only if some observable behaviour makes it fail. "Handles errors gracefully" has no failing behaviour, so it is not a criterion. An admissible criterion names an input class, an observable output such as standard output, standard error, an exit code or a file, and a value. The pitfall: a criterion that cannot fail cannot become a test, so it cannot steer an agent whose reward is "tests pass", which links to Class 01's post-training and to Class 07.
 
-Section forty, Circles and Arrows. Do not become a slave to formal methods; use them as one tool among many. Use a diagram or a table only when it removes ambiguity. For agents, a table of example inputs and outputs usually beats prose.
+Definition 4. Acceptable outputs and ambiguity. The acceptable set, Acc of S, is the set of outputs y for which every criterion a i returns pass, for i from 1 to q. A spec is done when every output in Acc of S is a result you would accept: the decisions that matter are closed, the rest are left to the implementer. An ambiguity is a pair of outputs, both in Acc of S, that differ on something you care about. It is a defect of S, not of the model. Fixing it means adding a criterion, an example or a non-goal that removes one of them from the set. The key idea: the goal is not that the model "understands"; the goal is that every output that passes the checks is acceptable.
 
-Section thirteen, Estimating, from chapter two, "A Pragmatic Approach". State estimates in units that convey accuracy, days versus weeks; break the problem into pieces with known rates; iterate the schedule with the code, and track estimates against actuals. With agents, estimate in iterations to green and in review time, and record the actuals per lab.
+A deeper look at Definitions 3 and 4, with list L02, question 6. Take the durcalc spec: AC1, a valid duration prints the total seconds and exits zero; AC2, an invalid input prints a fixed error line on standard error and exits 2. Now imagine two implementations. One accepts "1h 30m" with a space and prints 5400; the other rejects it with the AC2 message. If the spec says nothing about whitespace, both are in Acc of S. That pair is an ambiguity, and it is exactly what list L02, question 10 later finds in a real run. The fix is one sentence: a non-goal "whitespace inside a duration is rejected", plus an example row. After it, the first implementation fails AC2 and leaves the set.
 
-Worked example: a one-page spec, an excerpt. The tool is csvstat, which prints summary statistics for CSV columns. Here are its sections.
+Discussion. Why insist on admissibility? Without it, the acceptable set is everything, and "done" means nothing. What if we make a criterion too strong, say "every error message is under 40 characters"? Then the set may become empty, and an agent will either fail forever or quietly weaken a test. A common confusion: an ambiguity is not a bug in the implementation; both implementations satisfy the spec as written. The repair always happens in the spec.
 
-Goal: print count, mean, minimum, maximum and null count per numeric column.
+Definition 5. The spec as a contract. Hunt and Thomas, The Pragmatic Programmer, section 39, printed page 217: the specification is "an agreement with the user, a codification of their needs and an implicit contract that the final system will be in line with that requirement". Applied to a unit of work: a precondition, what the caller guarantees; a postcondition, what the result guarantees when the precondition holds; and failure behaviour, what happens when it does not. The same three slots appear in Cockburn's use-case template that section 36 reproduces, figure 7.1, printed page 206: "Preconditions", "Success end condition", "Failed end condition", plus "Open issues".
 
-Non-goals: no plotting; no type inference beyond integer, float, and empty.
+Definition 6. Pass rate of a prompt. Fix a task distribution, each task carrying its spec and tests. The pass rate pi of P is the probability, over a random task and a random sample from the model, that the output is in that task's acceptable set. Two sources of randomness, which task and which sample; both matter when you measure. Pi depends on theta too: a model update changes pi of P with no change to P. "Prompt B is better than prompt A" means pi of B is greater than pi of A on this task distribution and this model.
 
-Interface: csvstat takes a file argument, an optional cols flag with a comma-separated list of column names, and an optional json flag. Exit code 0 means OK, 2 means bad arguments, 3 means an unreadable file.
+A deeper look, an illustration, not from the book. Three equally likely tasks; a prompt passes them with probabilities 0.9, 0.5 and 0.2. The pass rate is the average, 1.6 over 3, about 0.533. Notice what a demo on the first task would show: a prompt that "works" nine times in ten. Notice too that improving the third task from 0.2 to 0.5 moves pi by 0.1, the same as any other task. Pass rate averages over tasks, so the choice of task set is part of the claim.
 
-Behaviour, three rules. An empty cell is a null: it is excluded from mean, minimum and maximum, and counted in nulls. A non-numeric cell in a numeric column causes that column to be reported as "text" and skipped. The json flag prints an object keyed by column name, each holding count, mean and so on, with floats to six significant digits.
+The notation frame, said as a list. P, the prompt with its six parts. Rho of P equals x, the rendered tokens. y, one sampled output. S, a i and Q: the spec, its acceptance criteria and its open questions. Acc of S, the outputs that pass every criterion. Script S sub f, the outputs that satisfy the output contract, meaning schema-valid. Pi of P, the pass rate. k over n and pi hat: observed passes out of n runs, and the point estimate.
 
-Acceptance, three criteria. A1: the fixture file basic dot csv produces output matching basic dot out byte for byte. A2: a missing file gives exit code 3, a message on standard error, and nothing on standard output. A3: asking for a column x that is absent gives exit code 2.
+Working assumptions, and what each buys, from the deck's table. Stateless calls: the spec file is the only memory you can rely on; ignore it and chat fixes are lost next session. Outputs are samples: judge prompts by pass rates; ignore it and one green run "proves" a prompt. Position matters: placement rules for critical text; ignore it and a rule buried mid-context is missed. Finite token budget: every component has a price; ignore it and "include everything" dilutes attention. The model can change: re-test prompts on upgrade; ignore it and old recipes over-steer new models. Fixed sampling settings on current Claude models: steer with text and effort; ignore it and code that sends temperature or prefill gets an error 400.
 
-Open questions: Q1, thousands separators? Decide before implementing.
+The five foundations, for the class's central model: the prompt and spec as a design problem. First, the formal problem: choose a prompt P, rendered from a spec S, so that the pass rate pi of P on your task distribution is high, where passing means landing in Acc of S. Second, the defining conditions: every criterion is admissible, so it can fail; the spec is done when every member of Acc of S is acceptable; and an ambiguity is any pair of accepted outputs that differ on something you care about. Third, the assumptions and what each buys: statelessness says fixes must live in the rendered text; sampling says success is a rate; causality says reasoning must precede answers; position and budget say where and how much. Fourth, how results are stated formally: as the four propositions of parts three and four, each with a proof. Fifth, how it is measured: a fixed task set, several runs per task per arm, a pass rate with a Wilson interval, a paired comparison by task, and, for specs, Lab 02's before-and-after build.
 
-Recap of part four. A spec is the durable prompt: problem, goals and non-goals, interface, behaviour by example, testable acceptance criteria, constraints, and open questions. Dig for the policy behind a request, and stop specifying where checks end and internals begin.
+Think-aloud checks.
 
-Checklist for part four. You should be able to recite the seven sections. You should be able to explain why non-goals matter more when the implementer is an agent. You should be able to say how the specification trap changes what you put in an agent spec.
+Question one. Your spec has five binary decisions still open, and you care about two of them. How many programs are in the acceptable set, at most, along those open decisions, and what should you do? Pause here and think it through before you go on.
 
-Part five. Acceptance criteria become tests.
+Answer. Five open binary decisions allow 2 to the power 5, which is 32 combinations. Only the two you care about create ambiguities; close them with criteria, examples or non-goals, which leaves 2 to the power 3, which is 8 combinations that differ only in ways you do not care about. Leaving those open is correct: that is room for the implementer, not a defect.
 
-The deck shows the csvstat criteria written as C sharp xUnit tests, in a class called CsvStatAcceptance. Two tests, described.
+Question two. Is "the parser is robust" an acceptance criterion? Pause here and think it through before you go on.
 
-The first is a Fact for criterion A2. It runs csvstat through a small helper on a file that does not exist, then asserts three things: the exit code is 3; standard output is empty; and standard error contains the phrase "cannot read".
+Answer. No. It names no input class, no observable output and no value, so no behaviour makes it fail. An admissible version: given the input "abc", when durcalc runs, then standard output is empty, standard error is the AC2 line, and the exit code is 2.
 
-The second is a Theory for criterion A1, the golden-file test. Given the input fixture basic dot csv and the expected file basic dot out, it asserts that the expected file's full text equals the standard output of running csvstat on the input.
+Question three. You upgrade the model and change nothing else. Can the pass rate of your prompt change? Pause here and think it through before you go on.
 
-Write these before the agent writes csvstat. The Cli dot Run helper is a small test helper you own. Class 07 shows how to stop the agent from editing these tests.
+Answer. Yes. Pi is defined over samples from p sub theta, and theta changed. That is why the deck says to pin the model id, record the date, and re-run both arms of any comparison together.
 
-The unit rules show the same idea in Python with pytest. A list of cases is copied straight from section five of the spec: each case is the argument list, the expected standard output, and the expected exit code. For example, wc2 with the lines flag on a three-line file should print 3 and a newline and exit 0; on a missing file it should print nothing and exit 2. One parametrized test runs each case as a subprocess, capturing output as text, and asserts that the pair of standard output and return code equals the expected pair. The spec's table becomes the test.
+Part three. The mechanism: how each component of a prompt moves the output distribution.
 
-The rules also give a prompt for checking code against a spec. It wraps the spec in a spec tag and the code in a code tag carrying the file path. The task: list every acceptance criterion in the spec that the code does not satisfy. The output: a table with criterion id, status as met, unmet or unclear, and evidence as a line reference. And the escape hatch: if a criterion is ambiguous, mark it unclear and say what is missing; do not guess.
+Where we are. Part two defined a prompt as six parts rendered into tokens, a spec as the durable source of those parts, and the pass rate as the quantity to improve. This part explains how each part acts, proves that what is not in the window cannot act at all, and proves that a schema fixes shape but not correctness.
 
-Recap of part five. Each acceptance criterion should be executable: a command, a fixture, an exit code, a golden file. Write the tests first, and own the helper.
+The only lever: conditioning. The deck draws a pipeline: the prompt, with the spec, goes to the render step, x equals rho of P; then to the model, p sub theta of y given x, labelled "fixed weights, no memory between calls"; then to a sample y; then to the tests, asking whether y is in Acc of S. Only the first box is labelled "what you control". Every component acts the same way: it changes x, so it changes the conditional distribution of every later token. There is no other channel: no hidden memory, and no sampling knob on current Claude models. Effort sets reasoning depth, not what the task is.
 
-Checklist for part five. You should be able to rewrite "the tool should handle bad input gracefully", or "the tool should be fast and robust", as two executable acceptance criteria.
+Proposition 1. Out of the window, out of play. Statement: let the model be stateless, so each call's output distribution is a function of its input tokens only. If two prompts render to the same tokens, their outputs have the same distribution. In particular, a decision absent from rho of P cannot influence y. Proof: statelessness says y is drawn from p sub theta given x, with theta fixed and x the only input. Equal x gives the same conditional distribution. A decision d made earlier, in a chat or in your head, that is not encoded in x is not an argument of p sub theta. End of proof. Corollary, where fixes live: a correction given in one session's chat is in that session's x only. The next session renders from the spec; if the spec is unchanged, the old guess returns, which is run 3 of list L02, question 10. The harness can re-send history, but that is still "in the window", and still lost when the session ends.
 
-Part six. RePPIT: Research, Propose, Plan, Implement, Test.
+A deeper look at Proposition 1. The assumption that does the work is statelessness. What breaks without it? If a model really learned from your chat between sessions, a chat fix could persist. Products that appear to remember, such as a memory feature or Claude Code's CLAUDE dot md file, do not break the proposition: they work by writing text to a file and loading it into the next window. They move the fix into x, which is exactly what the proposition says you must do. The "what if" variation: suppose two prompts differ only in your private intent, for example you "meant" 60 seconds but wrote "a short time to live". They render to the same tokens as a prompt written by someone who meant one hour, so they have the same output distribution. Where it is used later: Class 05, context engineering, is built on this proposition, and Class 03 shows the agent loop re-sending history on every turn.
 
-The deck draws five boxes in a row, with arrows. Research: read the code. Propose: options. Plan: steps and files. Implement: small diffs. Test: run and verify. Above Propose and above Plan sits the label "human review". And a return arrow runs from Test back to Research, labelled: on a failure or a new fact, return to the earliest stage it invalidates.
+The fuzzy interpreter: how a gap gets filled. Suppose decision d, say the cache time to live, is open in x. The model still has to emit tokens for it; their probabilities come from p sub theta of d given x. With nothing in x about d, that conditional is shaped by training: the common choices in similar code. The rule file calls it "the average of its training data, not your intent". Three consequences: gaps are filled with typical answers, confidently; different runs can fill the same gap differently; and the result looks finished, so the gap is invisible in review unless a check targets it. The key idea: an underspecified prompt does not produce an error. It produces a sample from the population of programs that fit the words you wrote.
 
-CS146S Fall 2026 week two names this cadence. Spec-driven tools such as OpenSpec keep the proposal and spec changes in the repository, reviewed before code. The unit rules describe the shape: the agent researches the codebase, proposes a change as a written spec or a diff of the spec, you approve, then it plans and implements, and tests close the loop. It separates deciding from doing, and it is the same research, plan, implement shape as Unit 06.
+A deeper look, from Jurafsky and Martin, printed page 244. Their example prompt is "Translate English to French:" followed by an English sentence. They note that, instead of a French translation, a model may simply continue the English review with another English sentence, and they state the design rule: prompts need to be designed unambiguously, so that any reasonable continuation would accomplish the desired task. That rule is Definition 4 in other words: make every continuation in the acceptable set acceptable.
 
-The point of the slide: the cheapest place to catch a misunderstanding is the plan, not the diff.
+Component 1, the role or system prompt. What it shifts: vocabulary, priorities and tone. "You review Python pull requests for a payments service" makes money-handling defects salient. What it cannot do: add knowledge. A "senior database administrator" role does not fill gaps in what the model learned; documents in context do. Placement: first, and stable across calls, so it is part of the cacheable prefix. Keep it focused: Biswas and Talukdar, Building Agentic AI Systems, chapter 7, "Focused system prompts and instructions for agents", pages 162 to 166, give a template with exactly these headings: an objective, core functions, constraints and expected behaviour. The pitfall: "You are a world-class senior engineer" adds no decision the task does not already carry. It costs tokens and buys nothing testable.
 
-Worked example: asking for a plan, not code. The prompt, paraphrased only in layout. Read the csvstat spec file and the source folder. Do not write code yet. Step one: list every ambiguity in the spec as a numbered question, with the interpretation you would choose and why. Step two: propose a plan, the files to create or change, in order, each with the acceptance criteria, A1 through An, that it satisfies. Step three: say which criteria you cannot test automatically. Stop after the plan and wait for my answers.
+A deeper look at roles. Huyen, printed page 221, gives a clean example of what a persona does change. The essay "I like chickens. Chickens are fluffy and they give tasty eggs." might get 2 out of 5 from a model out of the box, and 4 if the model is asked to adopt the persona of a first-grade teacher. The persona changed the scoring standard, a decision, not the model's knowledge of chickens. That is the test for any role line: which decision does it close? "First-grade teacher" closes the grading standard. "World-class engineer" closes nothing.
 
-Three consequences. The agent becomes your spec reviewer: its ambiguity list is a free check of your spec. Answers go back into the spec file, not only into the chat; otherwise the next session loses them. And the lab asks you to log every ambiguity found this way and where it came from. The rules give the columns of that ambiguity log: number, spec section, what the agent did, what I meant, and the fix to the spec.
+Component 2, context and delimiters. What it shifts: the facts the model can attend to, such as the spec, the code, the error, and the docs for the installed library version. Everything the model "knows" about your repository arrives through attention over the context. Delimiters, XML-style tags such as a spec tag, or a code tag carrying a path, make boundaries unambiguous; the task can then say "every criterion in the spec block", and pasted text is less likely to be read as an instruction. Budget: each document competes for attention weight; include what this step needs and retrieve the rest when needed, which is Class 05. The key idea: context supplies facts, the task says what to do with them; keep them in separate, named blocks.
 
-Recap of part six. Separate deciding from doing. Review the proposal and the plan, where mistakes are cheap. Every answered ambiguity becomes an edit to the spec.
+A deeper look. Berryman and Ziegler, chapter 4, printed page 69, give two sides of the same criterion: the prompt must include all the information relevant to the user's problem, but if you saturate it with loosely relevant content, the model gets distracted and generates irrelevant completions. Huyen, printed page 223, adds that context also reduces hallucination: without the necessary information, the model must rely on internal knowledge, which may be unreliable.
 
-Checklist for part six. You should be able to name the five RePPIT stages, say where human review happens, and say what is reviewed before any code exists and why that is cheaper.
+Component 3, the task, with its reason. Form: one imperative sentence, then details; say what to do, not only what to avoid. State the why: "Find defects that would cause wrong amounts or lost writes; a wrong charge costs a refund and a support ticket." The mechanism sketch: the reason is text the model conditions on. For a case the rules did not list, the continuation that fits "wrong amounts are costly" is to report it; a bare rule list gives no basis for the unlisted case. The deck is careful: this is an explanation, not a theorem; the rule file states the effect, that a constraint with its reason generalizes to cases you did not list, and you should test it on your tasks. The pitfall: a task that is only a topic, such as "caching" or "the parser", leaves the objective itself as an open decision.
 
-Support part one. Pitfalls.
+A deeper look. Huyen, printed page 220, on scoring essays: say whether the scale is 1 to 5 or 1 to 10, and say what to do with an essay the model is unsure about, pick a score or output "I don't know". Both are open decisions until written. Berryman and Ziegler, chapter 5, printed page 90, add the engineering reason: clarification creates consistency, so every input is handled with the same criteria, which is what makes an application testable at all.
 
-The error is negative-only instructions, such as "don't use globals", with no alternative. The correction: say what to do instead, and why.
+Component 4, constraints: positive form, no pressure language. Negative only: "Don't use print statements": where does output go instead? "Don't write long functions": how long is long? The forbidden action is named; the allowed one is still a coin flip. Positive, with the reason: "Return the value; callers decide what to print." "One function, no input or output, no module state, so it is easy to test." Each names the allowed region and why. Pressure language, such as CRITICAL, YOU MUST, or three exclamation marks: current models over-trigger on it; "when every instruction is critical, none is", rule 21 of the agents rules file. Constraints worth stating: versions, allowed libraries, files not to touch, performance or security limits.
 
-The error is contradictions between the system prompt, the CLAUDE dot md file and the spec. The model resolves them silently, and differently each run. The correction: one source of truth per rule.
+Component 5, examples are conditioning, on every feature. Few-shot pairs are the strongest format signal: after a new input, the continuation that best matches the context is an output shaped like the others. But the model cannot tell which shared features are intended. If every example has level ERROR and a two-word message, "level is always ERROR" fits the examples as well as "level is a field". The deck draws a large ellipse, "rules consistent with the examples", holding two smaller ones, "level is always ERROR" and "level is a field": homogeneous examples leave both open; a varied example removes one. The rule: vary every feature you do not want copied, such as length, names and level, and include a failure case that maps to None.
 
-The error is acceptance criteria that are not executable, such as "fast", "clean", or "handles errors gracefully", which cannot fail. The correction: give a number, a fixture or a command.
+A deeper look at examples, from three books. Jurafsky and Martin, section 12.1.1, printed pages 246 and 247: the largest gain usually comes from the first demonstration, with diminishing returns after; demonstrations with incorrect answers can still improve a system; and too many examples can make the model overfit to their details. The middle finding is the striking one: if wrong labels still help, examples mainly teach the task and the format, not the answers. That is exactly why they also transmit unintended format features.
 
-The error is prompt over-fitting: tuning a prompt on one example until it passes. The correction: keep five to ten cases and re-run all of them on every change. Class 11 formalizes this.
+Berryman and Ziegler, chapter 5, printed pages 94 to 100, list three drawbacks: few-shot scales poorly with long context; it anchors the model toward the examples; and it can suggest spurious patterns. Their arithmetic on the third, printed page 98: three numbers fall in ascending order by chance with probability 1 in 6, about 17 per cent, and another 17 per cent for descending. The scratch script confirms: one over 3 factorial is 0.1667. For ten numbers, being perfectly ordered either way by luck is about 1 in 1.8 million, which the script gives as 1 in 1,814,400. Their point: real example lists are not random; they follow the order you wrote them, typically "happy path first, then errors", and the model can learn that order as a pattern.
 
-The error is examples that all share an irrelevant feature, such as the same length or the same names, which the model copies. The correction: vary the examples.
+And a cost note from Huyen, table 5-2, printed page 222: the same three edible-or-inedible examples cost 38 tokens in an "Input, Output" format and 27 in an arrow format, a saving of 11 tokens, about 29 per cent, on every call. Prefer the cheaper format when quality is equal.
 
-The error is asking for JSON in prose and parsing free text. The correction: use structured outputs.
+Discussion. Why vary examples? Because an example set is a tiny training set, and any feature shared by all of it is indistinguishable from a rule. Counterexample: three log lines all at level ERROR teach "always ERROR". A common confusion: thinking examples only show format. They also shift content, the "anchoring" of Berryman and Ziegler. What if you drop examples entirely? Then format becomes one more open decision per sample; that is fine when a schema fixes the format, which is component 6. Used later: Class 11 selects few-shot examples by measured pass rate, the "execution accuracy" scoring that Jurafsky and Martin describe on printed page 255.
 
-The error is specs with no non-goals, so the agent adds configuration systems, command-line interfaces and abstractions nobody asked for. The correction: write the non-goals.
+Component 6, the output contract. A prose request such as "return JSON please" makes the format one more decision per sample, and parsing free text breaks on the sample that differs. Structured outputs: the API constrains the response to a JSON Schema, through the output config format field, or in the Python SDK through the messages parse method with a Pydantic model; for tools, the strict flag makes the tool input validate. A typed signature in a code task, parse line taking a string and returning a dictionary or None, states the contract in the language the tests will check. In Claude Code, print mode with output format json and a JSON schema flag validates the answer against a schema; the flags come from claude help. The key idea: put the format in a schema, not in pleading, then spend the prompt on what the schema cannot say.
 
-The error is fixing an ambiguity in the chat instead of in the spec file, so the next run repeats it. The correction: fix it in the spec.
+Proposition 2. A schema guarantees shape, not correctness. Statement: let script S sub f be the schema-valid outputs, and suppose the schema is derived from the spec, so Acc of S is a subset of script S sub f. Constrained output gives probability 1 of landing in script S sub f, but in general the probability of being acceptable, given schema-valid, is less than 1. Proof: the inclusion runs one way. One counterexample suffices. The review schema has a line string, a severity among high, medium and low, and a why string. It accepts a finding whose line is not in the diff. That finding is schema-valid and not acceptable, and nothing in the schema assigns it probability zero. End of proof. The deck's picture: a large box of all outputs, inside it an ellipse of schema-valid outputs, inside that a smaller ellipse, the acceptable set, and a red dot in the schema ellipse but outside the acceptable one, labelled "invented line". Consequence: still validate values, such as the line existing in the diff, ids existing, numbers in range. The quiz's wording: "schema-valid is not correct".
 
-The error is pressure language, such as CRITICAL or YOU MUST, which makes current models over-apply a rule. The correction: calm, clear statements of intent; and re-test old prompts on new models.
+A deeper look at Proposition 2. The assumption "Acc of S is a subset of the schema-valid set" says the schema never rejects a good answer; if it did, a perfect model could be forced into a worse one. What if you tighten the schema, say an enum of the actual line numbers in the diff? Then the invented-line failure becomes impossible, so tightening moves part of the acceptance check into the schema. But a finding about a real line can still be wrong about the defect, so the gap never closes completely. Huyen, printed page 223, shows the older, weaker form of the same idea: without a marker that ends the input, a completion model may keep appending inputs instead of answering. Format control has moved from markers to schemas; the gap between shape and meaning has not moved. Used later: Class 04 uses strict tool schemas; Class 12 builds applications on structured outputs and value checks.
 
-Support part two. Key-rules sheet, for recall.
+Think-aloud checks.
 
-This class has little mathematics, so this sheet is the set of rules to recall. Pause after each heading and say the rule, then listen.
+Question one. Your examples for an extraction prompt are three invoices, all from the same supplier, all in euros. What will the model probably do with a dollar invoice, and what is the fix? Pause here and think it through before you go on.
 
-The six layers of a prompt. Pause. Role, context, task, constraints, examples, output format; stable layers first.
+Answer. "Currency is always euros" is consistent with every example, so the model may write euros or convert the amount. Vary the feature you do not want copied: add an example in another currency, and one invoice that cannot be parsed, mapping to None.
 
-The seven sections of a spec. Pause. Problem and users; goals and non-goals; interface; behaviour by example; acceptance criteria; constraints; open questions.
+Question two. A teammate says structured outputs made the review bot "correct", because parse errors dropped to zero. What is the right reply? Pause here and think it through before you go on.
 
-RePPIT. Pause. Research, Propose, Plan, Implement, Test; human review after Propose and Plan; on failure, return to the earliest stage invalidated.
+Answer. Proposition 2: schema-valid outputs can still be unacceptable. Zero parse errors shows the shape is fixed. Correctness needs value checks, such as each quoted line existing in the diff, and an acceptance rate measured on a task set.
 
-Reasoning placement. Pause. Ask for reasoning before the answer, never after.
+Question three. Which component would you change to make a reviewer report a dangerous rounding bug that none of your rules mention? Pause here and think it through before you go on.
 
-What structured output guarantees. Pause. Shape, not correctness.
+Answer. The task's reason. A stated why, "wrong amounts cost a refund and a support ticket", is text the model conditions on, and a rounding bug fits it. A longer rule list cannot cover the unlisted case. Then test it: put a rounding bug in a task set and measure.
 
-The specification trap, for agents. Pause. Specify observable behaviour and the checks that verify it; leave internal structure to review and rule files.
+Part four. Explicit reasoning, the order of answer and reasons, where components go, and when voting helps.
 
-Estimating with agents. Pause. Iterations to green and review time, tracked against actuals.
+Where we are. Part three took the six prompt components one by one and proved two propositions: what is not in the window cannot act, and a schema fixes shape but not correctness. This part adds the two remaining propositions, one about the order of reasons and answers, one about majority voting, and the placement rules that tie the components together.
 
-Support part three. Implementation routines, described.
+Explicit reasoning: when it pays. Chain-of-thought, asking the model to think step by step or giving it a scratchpad tag, helps multi-step logic, arithmetic, planning and debugging: the intermediate tokens become context for the later ones. It does not help lookup-style tasks, such as recalling an API name: there is no intermediate step to condition on, so it only adds latency and output tokens. Current reasoning models think natively before answering; on the Claude API the depth is set with effort, from low up to max, and in Claude Code with the effort flag. Raise effort instead of adding the phrase. Reasoning never makes outputs deterministic and never adds knowledge. The pitfall: recipes written for older models, such as "think step by step" everywhere, all-caps rules and assistant prefill, can over-steer current ones, and prefill is rejected outright. Re-test old prompts when you change model.
 
-Routine one, the delimited spec-check prompt: wrap spec and code in tags, ask for unmet criteria in a fixed table with id, status and line evidence, and allow "unclear" instead of guessing. Trap: without the "unclear" option, the model invents verdicts.
+A deeper look at reasoning. Jurafsky and Martin, section 12.4, printed page 254, describe the original technique: each demonstration in a few-shot prompt is augmented with text explaining reasoning steps, so the model produces similar steps for the new problem, and those steps lead to the correct answer; their example domain is math word problems. Huyen, printed pages 228 and 229, table 5-4, shows four variants for one query, "Which animal is faster: cats or dogs?": "think step by step before arriving at an answer"; "explain your rationale before giving an answer"; a list of three steps to follow; and a one-shot example with sharks and dolphins worked in steps. Notice that every variant puts the reasoning before the answer. Huyen also names the cost: like decomposition, chain-of-thought increases the latency the user perceives before the first answer token.
 
-Routine two, the structured-output call: define the schema as pydantic models, call the parse method with the schema as output format, and iterate over the validated object. Trap: the schema checks shape only; verify that each quoted line exists in the diff.
+Proposition 3. Reasons written after the answer did not produce it. Statement: in causal, left-to-right decoding, if the answer tokens, y 1 through y a, are emitted before the explanation tokens, y a plus 1 through y b, the distribution of the answer does not depend on the explanation. Proof: each token y i is drawn from p sub theta of y i given x and all earlier output tokens. For i up to a, that conditioning set contains no token with index above a, because there is no look-ahead, Class 01's causal-mask proposition. So the answer is fixed before the first explanation token exists. End of proof. The deck's picture: a row of blue answer cells, then a row of orange "explanation" cells, and a grey arrow trying to point back from the explanation to the answer, labelled "no arrow can point back". So "explain your reasoning after the code", from the deck's log-parser prompt, gets a rationalization of a choice already made. Ask for reasoning before the answer, or let the model think natively.
 
-Routine three, acceptance criteria as a parametrized test: copy the spec's example table into a list of argument list, expected output, and expected exit code; run each as a subprocess; compare output and code together. Trap: if the agent can edit the test file, it can make the test pass by changing the expectations.
+A deeper look at Proposition 3. A worked illustration, not from the book. Ask "Is 391 prime? Answer yes or no, then explain." Suppose the first token sampled is "yes". Whatever follows must now argue for "yes"; if the model then finds that 391 is 17 times 23, the best it can do is contradict itself. Reverse the order, "check divisors up to 19, then answer", and the factor 17 is in the context before the answer token is drawn. The arithmetic: 17 times 23 is 391, and the square root of 391 is a little under 20, so checking primes up to 19 is enough.
 
-Routine four, the golden-file test in C sharp: run the tool on the fixture and compare its standard output with the expected file's full text, byte for byte.
+Discussion. The assumption is causal decoding; nothing else is needed. What it does not say: it does not say that reasoning-first is always right, only that reasoning-after cannot help the answer. A common confusion: Berryman and Ziegler, chapter 7, printed pages 149 and 150, advise asking for the main answer first and the extra information after it. That is not a contradiction. Their advice concerns "fluff", comments and disclaimers that you want to parse away, not reasoning; and on printed page 148 they say that for chain-of-thought a long reasoning preamble is a virtue. So: reasoning before, fluff after. The "what if": native reasoning models produce their reasoning in a separate thinking block before the visible answer, which satisfies the proposition by construction. Used later: Class 06's plan-then-act workflows are Proposition 3 at the scale of a whole task.
 
-Routine five, the plan-first prompt: forbid code, ask for numbered ambiguities with a chosen interpretation, a file-by-file plan mapped to acceptance criteria, the list of untestable criteria, and a stop. Trap: answering in chat only; the answers must go into the spec file.
+Position and budget: where each component goes. Position effects, from Class 01's "Lost in the Middle" and "Context Rot": put the instruction that must not be missed at the start or the end, and restate it next to the task when the context is long. Prefix caching: stable parts, the system prompt, conventions and spec, before volatile parts, this diff and this question; a timestamp at the top breaks every cache hit. Budget: every example, document and rule costs tokens on every call and competes for attention; more is not monotonically better, the same shape as the specification trap later in the deck. One source of truth per rule: if the system prompt, CLAUDE dot md and the spec disagree, the model resolves the conflict silently, and differently across runs.
 
-Support part four. Reading route and lab.
+A deeper look. Berryman and Ziegler, chapter 6, printed pages 123 to 126, call the restatement a "refocus", and the habit of stating the question at both the start and the end of a long prompt the "sandwich". Huyen, printed pages 249 and 250, gives the same move as a defence: repeat the system instruction after the user content, for example "Summarize this paper", then the paper, then "Remember, you are summarizing the paper", at the price of paying for those tokens twice. Three books, one mechanism: position matters, so the instruction that must win appears where attention is strongest.
 
-Core: Hunt and Thomas, The Pragmatic Programmer, 2000, chapter seven, "Before the Project": section thirty-six, "The Requirements Pit"; section thirty-nine, "The Specification Trap"; section forty, "Circles and Arrows". Supporting: the same book, chapter two, "A Pragmatic Approach", section thirteen, "Estimating". Supporting: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter seven, "Effective Agentic System Design Techniques", on focused system prompts and instructions.
+The techniques catalogue, from the Prompting Guide, said as a list of technique, when it helps, and what to watch. Zero-shot: helps when the task and format are easy to state; watch for format drift across samples. Few-shot: helps when format or style is hard to describe or edge cases matter; it copies surface features, so vary the examples. Chain-of-thought: helps multi-step logic, planning and debugging; it costs on lookup tasks, and order matters, Proposition 3. Self-consistency: helps when a single sample is right more often than not; it costs n times, and errors can be correlated. Prompt chaining: helps with separable stages with checkable outputs; errors propagate, so check between stages. ReAct and reflection: help when tools and feedback are available; Classes 03 and 06. Structured output: helps when a program consumes the answer; schema-valid is not correct.
 
-Documentation and essays: Anthropic's prompt engineering overview; OpenAI's prompt engineering guide; DAIR.AI's Prompting Guide, techniques page; Mehta, "Specs Are the New Source Code"; the OpenSpec tool; and the rules also cite the paper "How OpenAI Uses Codex". The links are in the deck's readings frame and the unit rules file.
+On chaining, a note from Huyen, printed pages 224 to 227: a customer-support bot split into an intent-classification prompt and one response prompt per intent gains monitoring, debugging, parallelism and simpler prompts, at the cost of more calls and latency; she reports that GoDaddy's single support prompt bloated past 1,500 tokens after one iteration and performed better, with lower token cost, once decomposed.
 
-The lab is lab 02, prompting-specs, in the Labs folder. Four steps. One, work through the CS146S "LLM Prompting Playground", which is the week one folder of the course's public assignments repository. Two, write a one-page spec for a small command-line tool, in Python or C sharp, with numbered acceptance criteria and golden-file fixtures. Three, give an agent the spec alone and let it build the tool; log every question it asks and every point where it guessed. Four, revise the spec, rebuild from scratch, and compare.
+Proposition 4. Majority voting helps only above one half. Statement: each of n equals 3 independent samples is correct with probability p, with a binary outcome. The majority is correct with probability M sub 3 of p, which equals 3 p squared minus 2 p cubed; and M sub 3 of p minus p equals p times the quantity 2 p minus 1, times the quantity 1 minus p. So voting helps if and only if p is above one half, hurts if and only if p is below one half, and is neutral at p equals 0, one half and 1.
 
-The measurable output: acceptance tests passed in the first build versus the second build, and the count of ambiguities found per spec section. Commit the transcripts and a 300-word reflection written without AI.
+Proof, step 1. Let X, binomial with 3 trials and probability p, count the correct samples. The majority is correct exactly when X is at least 2. So M sub 3 of p equals 3 choose 2 times p squared times 1 minus p, plus 3 choose 3 times p cubed. That is 3 p squared minus 3 p cubed plus p cubed, which is 3 p squared minus 2 p cubed.
 
-Support part five. Self-test.
+Proof, step 2. M sub 3 of p minus p equals 3 p squared minus 2 p cubed minus p, which is minus p times the quantity 2 p squared minus 3 p plus 1. And 2 p squared minus 3 p plus 1 factors as the quantity 2 p minus 1 times the quantity p minus 1. Hence M sub 3 of p minus p equals p times 2 p minus 1 times 1 minus p. For p strictly between 0 and 1, the factors p and 1 minus p are positive, so the sign is the sign of 2 p minus 1. End of proof.
 
-Answer aloud before moving on.
+The general case: for odd n, M sub n of p is the sum, over k greater than n over 2, of n choose k times p to the k times 1 minus p to the n minus k. The same sign pattern holds, and M sub n of p tends to 1 as n grows when p is above one half: Condorcet's jury theorem; the deck proves only n equals 3. Values from the scratch script: M sub 3 of 0.6 is 0.648, of 0.7 is 0.784, of 0.3 is 0.216. The deck's plot shows the diagonal for n equals 1, the n equals 3 curve and the steeper n equals 5 curve, all crossing at one half.
 
-Question one. Which parts of a prompt should come first for prompt caching, and why? Pause.
+A deeper look at Proposition 4, checking the factorization with numbers. At p equals 0.6: M sub 3 is 0.648, so the gain is 0.048; and the formula gives 0.6 times 0.2 times 0.4, which is 0.048. At p equals 0.3: 0.216 minus 0.3 is minus 0.084; the formula gives 0.3 times minus 0.4 times 0.7, which is minus 0.084. At p equals 0.9: M sub 3 is 0.972, a gain of 0.072, smaller than at 0.7, where it is 0.084. So the benefit is largest in the middle of the useful range and shrinks near certainty, because the factor 1 minus p vanishes.
 
-Question two. Why does explaining the motivation for a rule improve compliance on unlisted cases? Pause.
+Discussion: the two assumptions. Independence is the first. An illustration, not from the book, computed in the scratch script. Suppose that with probability 0.4 the model systematically misreads the task, and then every sample is wrong; otherwise every sample is right. A single sample is right with probability 0.6. The majority of three is also right with probability 0.6, because all samples agree: voting gains nothing. Independent samples at the same 0.6 would have given 0.648. A milder case: misreading with probability 0.3, and otherwise independent samples each right with probability 0.9. Single-sample accuracy is 0.63; the vote gives 0.6804, against 0.6906 had the samples been independent at 0.63. Shared errors eat the gain. The binary assumption is the second: with several distinct wrong answers the vote can split, which can help, or one plausible wrong answer can dominate.
 
-Question three. Which part of a prompt most strongly controls output format, and what is its side effect? Pause.
+The "what if": replace the vote by a check. An illustration, not from the book: if the answer is code and each sample passes the tests with probability 0.3, then keeping any sample that passes gives success whenever at least one of three passes, which is 1 minus 0.7 cubed, 0.657, while the vote gave 0.216. A check beats a vote, and it helps even below one half. That is the deck's conclusion in worked example 5: voting is for answers you cannot execute. Used later: Class 07 and Class 11 build on generate-and-test, and pass-at-k style metrics count exactly this.
 
-Question four. Give a task where few-shot examples hurt, and explain the mechanism. Pause.
+The five foundations, for the voting model. The formal problem: given n samples each right with probability p, choose an aggregation rule to maximize the chance the returned answer is right. The defining condition: the majority is right when at least n plus 1 over 2 samples are right. The assumptions and what each buys: independence lets you multiply probabilities and gives the binomial; the binary outcome makes "majority" well defined. The formal statement: M sub 3 of p minus p equals p times 2 p minus 1 times 1 minus p, with the sign of 2 p minus 1. The empirical test: estimate p on a task set from single samples, then measure the vote's accuracy on the same tasks; if the vote gains less than the formula predicts, the samples are correlated.
 
-Question five. Give one task where chain-of-thought helps and one where it only adds cost. Pause.
+Think-aloud checks.
 
-Question six. What does a structured-output schema guarantee, and what does it not? Pause.
+Question one. Each sample is right with probability 0.45. Should you take the majority of five? Pause here and think it through before you go on.
 
-Question seven. Rewrite "the tool should be fast and robust", or "the tool should handle bad input gracefully", as two executable acceptance criteria. Pause.
+Answer. No. Proposition 4's sign pattern holds for odd n: below one half, voting amplifies the more likely answer, which is the wrong one. List L02, question 9 shows the five-sample case at 0.4: the majority is right with probability 0.31744, worse than 0.4. Improve the prompt first, or use an executable check.
 
-Question eight. What is a non-goal for, from the agent's point of view, and why should non-goals be explicit when the implementer is an agent? Pause.
+Question two. A prompt ends with "Give the verdict, then justify it." Rewrite it, and say which proposition you used. Pause here and think it through before you go on.
 
-Question nine. How does the Specification Trap, section thirty-nine, change what you put in an agent spec? Pause.
+Answer. "List the evidence for and against, then give the verdict." Or rely on the model's native reasoning with a higher effort. Proposition 3: a justification after the verdict cannot have produced it.
 
-Question ten. In RePPIT, where should a human review happen, what is reviewed before any code exists, and why is it cheapest to fix there? Pause.
+Question three. Your long prompt states the critical rule once, in the middle of a 30-page context. Name two fixes from this part. Pause here and think it through before you go on.
 
-Question eleven. You found the same ambiguity in three agent runs. Where should the fix live? Pause.
+Answer. Move the rule to the start, in the stable prefix, and restate it next to the task at the end: the sandwich or refocus. Also cut the context to what this step needs, so the rule competes with less.
 
-Support part six. Glossary.
+Part five. The spec as a contract: Given, When, Then; tests and what they miss; the Pragmatic Programmer on requirements, specifications, notation and estimates; and the RePPIT cadence.
 
-Prompt: a program for a stochastic, fuzzy interpreter, living for one call.
+Where we are. Parts three and four explained how a prompt acts on one call. A spec acts across many calls. This part treats it as a contract, shows why tests alone underdetermine a program, brings in Hunt and Thomas, The Pragmatic Programmer, first edition, 2000, and ends with the workflow that keeps the spec and the code in step.
 
-System prompt: the role and standing rules, kept focused on one job.
+Given, When, Then as a contract. The deck draws three boxes in a row. Given: a CSV file with no column named x; labelled "precondition, the state". When: csvstat is run with the cols flag set to x on that file; labelled "the action". Then: exit code 2; labelled "postcondition, observable". The criterion is the implication: Given and When together imply Then. Three ways to break it. Widening the hypothesis, "when csvstat runs with any flags", makes the claim false for normal runs. Swapping Given and Then, "given exit 2, then the cols flag was passed with x", is the converse: a different, unrequested claim. Dropping the observable, "then it handles the column gracefully", removes the conclusion: the criterion can no longer fail.
 
-Delimiters: XML-style tags that mark where each part of the context begins and ends.
+A deeper look, with prerequisite ten. Why is the converse wrong here? Exit code 2 also follows from bad arguments of other kinds, so "exit 2 implies the cols flag named a missing column" is false even though the original criterion is true, the same shape as "a wet street implies rain". The discussion point for agents: a converse criterion turned into a test checks the wrong direction, and an agent can satisfy it by never exiting with 2 at all.
 
-Few-shot prompting: giving input-to-output examples, the strongest format signal and a strong content bias.
+Tests underdetermine the program. A finite test suite T checks finitely many points of the criteria. Its acceptable set, Acc sub T, the outputs that pass T, contains Acc of S and usually much more. An agent optimized to make tests pass, the reinforcement learning on verifiable rewards of Class 01, will find programs in Acc sub T minus Acc of S if they are easier: special-casing the fixtures, weakening a check. What narrows the gap: criteria stated in the spec, not only in the tests, so a reviewer can compare; worked examples that cover boundaries, such as 0 seconds, 168 hours and 169 hours; non-goals and constraints, such as "standard library only, one file"; and tests the agent did not write and cannot edit, Class 07. The pitfall: "all tests pass" is a statement about T, not about S. Read the tests before you trust the green bar.
 
-Chain-of-thought: asking for step-by-step reasoning before the answer.
+A deeper look, an illustration, not from the book. Suppose durcalc's only test checks that "1h30m" prints 5400. The program "print 5400 for every input" passes. It is in Acc sub T and far outside Acc of S. Add the boundary rows, 0 seconds giving 0 and 168 hours giving 604,800, and the constant program fails. Add "169h" giving the AC4 error and an off-by-one limit fails. Each row shrinks Acc sub T toward Acc of S. The boundary arithmetic, from the scratch script: 168 hours times 3,600 seconds is 604,800 seconds. Used later: Class 07 makes these tests read-only for the agent, and Class 11 measures how often agents pass weak tests with wrong code.
 
-Effort: the Claude API setting that controls how much the model thinks, replacing "think step by step".
+The Requirements Pit, section 36, printed page 202. Tip 51: "Don't Gather Requirements, Dig for Them". Requirements rarely lie on the surface; users state solutions, "a list box", not needs, "choose a loan term". Separate policy from requirement: "Only an employee's supervisors and the personnel department may view that employee's records" becomes "Only authorized users may access an employee record", with the policy recorded separately, eventually as metadata. On printed page 208: "Requirements are not architecture. Requirements are not design, nor are they the user interface. Requirements are need." Tip 54: "Use a Project Glossary", one name per concept, for agents too. The key idea: an agent implements literally. If the spec records a solution as a requirement, you get that solution, built thoroughly.
 
-Self-consistency: sampling several answers and voting.
+A deeper look. The policy split is a spec-maintenance device. When the company changes who may see records, a spec that recorded the policy as data changes one table; a spec that baked the policy into the requirement must be rewritten, and every agent prompt rendered from it changes. Worked example 1 in part six applies the same test to five statements from the book's exercise 42. The glossary matters more with agents than with people: if the spec says "user" in one section and "account" in another, an agent may build two concepts.
 
-Prompt chaining: splitting a task into stages with checked intermediate outputs.
+The Specification Trap, section 39, printed page 217. No spec captures everything; natural language is not up to the job, and the book makes the point with a challenge on printed page 218: write a short description of how to tie a bow in shoelaces. Most people give up partway, yet tie their shoes without thinking. Tip 57: "Some Things Are Better Done than Described". The "straightjacket effect": a design that leaves no room for interpretation removes the implementer's chance to find a simpler structure. On printed page 219: "You reach a point of diminishing, or even negative, returns as the specifications get more and more detailed." The deck sketches a hump-shaped curve of value against spec detail, rising through "behaviour plus checks" and falling into "internals, every line", and marks it as a qualitative shape only, with no data. The course restatement: with agents, a spec detailed enough to test is cheap to turn into code, so the point where doing beats describing moves, but it still exists. Specify observable behaviour and its checks; leave internal structure to review and to rule files.
 
-ReAct: interleaving reasoning with tool actions.
+A deeper look, from list L02, question 4, the book's challenge on printed page 219, which asks whether pictures, notation or models would help with the shoelace description. The list's answer: procedural, spatial skills transfer by demonstration with feedback, not description; for an agent, the "demonstration" is an example, a table of input to exact output, an existing file to imitate, a failing test. Overspecifying internals, "use a class DurationParser with three private methods", is the specification trap: brittle as code, and it blocks a simpler design. The test of any spec sentence, from the deck's first misconception: does removing it let an unacceptable output pass? If not, it is decoration.
 
-Structured outputs: an API feature that forces the answer into a given schema.
+Circles and Arrows, section 40, printed page 220, and Estimating, section 13, printed page 64. Tip 58: "Don't Be a Slave to Formal Methods". Notations are tools; use a diagram or table only when it removes ambiguity. For agents, a table of example inputs and outputs usually beats prose, and beats a formal notation the reader cannot run. Tip 18: "Estimate to Avoid Surprises". Choose units that convey accuracy; the book quotes 1 to 15 days in days, 3 to 8 weeks in weeks, and 8 to 30 weeks in months. Build a model of the problem, break it into components, keep track of your estimating prowess; tip 19, "Iterate the Schedule with the Code". With agents, estimate in iterations to green and review time, log the actuals, and diagnose every miss over 50 per cent, list L02, question 5. The key idea: delegating a task to an agent is also estimating it; write the assumptions down, as you would in a spec.
 
-Prefill: starting the assistant's reply for it, which current Claude models reject.
+A deeper look, from list L02, question 5, with an illustration, not from the book. The list's log row holds the date, the task, whether the spec was ready, estimated and actual iterations, estimated and actual review minutes, the error, and the cause, where the error is the absolute difference between actual and estimate, divided by the estimate. Suppose you estimated 2 iterations to green and it took 5: the error is 3 over 2, 150 per cent, a miss. Review was estimated at 30 minutes and took 40: an error of 10 over 30, about 33 per cent, within tolerance. The list's diagnosis classes: spec ambiguity, which you fold into the spec; missing context; environment, such as flaky tests; or task size, which should have been split. The iteration miss is the signal: three extra runs usually mean the spec admitted behaviour you did not want.
 
-Spec: the versioned, reviewable, testable statement of intent an agent builds from.
+RePPIT: Research, Propose, Plan, Implement, Test. The deck draws five boxes: Research, read code; Propose, a spec diff; Plan, steps and files; Implement, small diffs; Test, run and verify. "Human review" sits above Propose and above Plan. A red return arrow from Test to Research reads: on a failure or a new fact, return to the earliest stage it invalidates. CS146S Fall 2026 week 2 names this cadence; OpenSpec keeps the proposal and spec changes in the repository, reviewed before code. It separates deciding from doing. The cheapest place to catch a misunderstanding is the proposal or the plan: reviewing text takes minutes; finding the ambiguity after Implement costs a run, a review and a rework.
+
+Asking for a plan, not code. The deck's prompt, described. It tells the agent to read the csvstat spec file and the source folder and not to write code yet. Then three numbered requests: list every ambiguity in the spec as a numbered question, with the interpretation it would choose and why; propose a plan, the files to create or change in order, each with the acceptance criteria, A1 through An, that it satisfies; and say which criteria it cannot test automatically. It ends: stop after the plan and wait for my answers. Three consequences. The agent becomes your spec reviewer: its ambiguity list is a free check of your spec. Answers go back into the spec file, not only into the chat, by Proposition 1. And in Claude Code the same separation is a session mode, the permission mode called plan, one of the modes listed by claude help.
+
+The spec loop: ambiguities flow back into the spec. The deck draws SPEC dot md at version k feeding a fresh agent session, then the build and tests, then rows of the AMBIGUITY LOG; a red arrow returns to the spec: fix each row in the spec, as a criterion, an example or a non-goal, giving version k plus 1. A green arrow above the session reads "questions asked, guesses made". The log columns, from the rule file: number, spec section, what the agent did, what I meant, and the fix to the spec. Rebuild from scratch with version k plus 1: only the spec changed, so the change in tests passed is credited to the spec, which is Lab 02.
+
+Discussion of RePPIT. Why must the return arrow go to the earliest invalidated stage? Because a failure caused by a wrong assumption in Research, patched in Implement, leaves the wrong assumption in the spec, and Proposition 1 says it will come back. A "what if": skip Propose and go straight to Plan. You lose the one review in which a human reads intent rather than code, and ambiguities surface after Implement, at the highest price. Used later: Class 06 is agentic workflows, the same research, plan, implement shape at larger scale.
+
+Think-aloud checks.
+
+Question one. A criterion reads "Given exit code 3, then the file was missing." What is wrong, and what is the correct form? Pause here and think it through before you go on.
+
+Answer. It is the converse. The intended criterion is: given a path to a file that does not exist, when csvstat runs on it, then the exit code is 3, standard output is empty, and standard error contains "cannot read". The converse would forbid exit 3 for any other reason, a claim nobody asked for.
+
+Question two. A spec contains: "Use a dictionary keyed by column name to accumulate statistics." Keep it or cut it? Pause here and think it through before you go on.
+
+Answer. Cut it, unless a real constraint requires it. Removing it lets no unacceptable output pass, because the observable behaviour is fixed by the interface and the examples. It is internal structure, the specification trap's straightjacket, and belongs to review.
+
+Question three. An agent asks you in chat whether durcalc should accept "90m". You answer "yes" in the chat. What is missing? Pause here and think it through before you go on.
+
+Answer. The answer must become an edit to the spec: a worked example "90m gives 5400", which then becomes a test row, and the open question removed. Otherwise the next fresh session starts from the unchanged spec and guesses again, as list L02, question 10 shows. The arithmetic: 90 minutes times 60 is 5,400 seconds.
+
+Part six. The five worked examples, one extra from Berryman and Ziegler, the six code patterns, how to measure a prompt change, the in-class exercises and the lab.
+
+Where we are. Parts two to five built the definitions and the four propositions. This part applies them: every worked example ends with an interpretation that names the mechanism, and the empirical section turns "prompt B is better" into a claim with an interval.
+
+Worked example 1. Source: Hunt and Thomas, chapter 7, section 36, "The Requirements Pit", exercise 42, printed page 211, answer in Appendix B, printed page 307; list L02, question 1. The exercise lists five statements and asks which are probably genuine requirements, and how to restate the others. In brief, they concern a response time under 500 milliseconds, grey dialog boxes, an organization into front-end processes and a back-end server, a beep on non-numeric input, and a memory limit of 256 kilobytes. The method: a requirement states a need or an externally imposed constraint; a statement that picks one way of meeting a need is a design decision dressed as a requirement. The answer, item by item. One, genuine if it comes from the environment; make it testable, as the list does: 95 per cent of searches return in under 500 milliseconds with 1,000 concurrent users on the reference hardware. Two, not a requirement but a style choice: visual elements are configurable by the user, default background grey. Three, architecture: dig for the need, scaling, several client types, or a team boundary, and record that. Four, a policy wrapped in one implementation: the system prevents invalid entries and tells the user why at the moment of entry. Five, probably a hard constraint, since the target device has that memory. Genuine: one and five, which agrees with Appendix B. Interpretation for agents: given item three, an agent builds a multi-process system for a script; given item four, it adds a beep.
+
+Worked example 2, list L02, question 6, an original exercise built on the rule file's seven sections. A colleague writes: "Add a duration parser to our CLI, something like Go's, it should handle bad input gracefully." Write the spec for a command, durcalc, taking one duration and printing the number of seconds, in the seven sections. The method: list the decisions left open, which are units, order, fractions, sign, limits, the error channel and exit codes; close the ones that matter in sections two to six; mark the rest in section seven. The spec. Problem and users: operators type durations such as 1h30m in scripts and need the value in seconds, with a clear error when the input is malformed. Scope: units h, m and s, each at most once, in that order, non-negative integers. Non-goals: fractions such as 1.5h, days or weeks, negative durations, locale words such as "two hours", a library interface, configuration files, colour output; non-goals are where an agent over-builds. Interface: one argument; standard output is the integer and a newline, exit zero. Errors: nothing on standard output, one line on standard error starting "error:", exit 2. Wrong number of arguments: the line "usage: durcalc DURATION", exit 2. Every item closes a coin flip: "something like Go's" would have admitted 1.5h and minus 5m.
+
+Sections four to seven. AC1: given a valid duration, when run, then standard output is the total seconds, exit zero. AC2: given an empty, unknown-unit, out-of-order or signed input, then exit 2 and standard error reads: error, invalid duration, the input in single quotes, then in parentheses, expected for example 1h30m or 45s. AC3: given zero or two arguments, the usage line and exit 2. AC4: given more than 168 hours in total, the error "duration, the input in quotes, exceeds the maximum of 168h", exit 2; exactly 168 hours is accepted. Examples: 1h30m gives 5400; 45s gives 45; 2h gives 7200; 0s gives 0; 168h gives 604800; abc, the empty string, 30m1h and minus 5m give the AC2 message; 169h gives the AC4 message. Constraints: Python 3.12, standard library only, one file. Open questions: accept 1h 30m with a space? normalize 90m? The default until answered: reject whitespace, accept 90m. The answer: "gracefully" became AC2 to AC4, with exact messages, empty standard output and exit code 2.
+
+Worked example 3, list L02, question 7, original. Part a: why is "handle bad input gracefully" not a criterion? It specifies no observable result, so any behaviour, a stack trace or a silent exit zero, can be argued to be graceful: it cannot fail, Definition 3. Part b: turn question 6's examples into a table-driven test. The order of operations: build the command as the current Python interpreter plus the path of durcalc dot py next to the test file; write a table of cases, each with the argument list, the expected standard output, the expected standard error and the expected exit code, copied from spec section 5 and tagged with the criterion ids from section 4; for each row, run the program as a subprocess capturing text, and assert that the triple of output, error and exit code equals the expected triple. The full file in Listas, check, L02 has 11 rows; run against the reference implementation, it prints "spec examples: 11 rows passed". The trap: compare all three channels together, or a program that prints the right error on standard output passes. Part c: which section says 30m1h must fail? Scope, "each at most once, in that order", makes it invalid, and the examples pin the message. Interpretation: commit this file before asking for the implementation; the table is section 5 in executable form, and the agent's reward becomes your intent, Class 07.
+
+Worked example 4, the deck's log-parser critique, which the deck labels list L02, question 8. The prompt, described: it opens "You are a world-class senior engineer. CRITICAL: YOU MUST NOT use global variables!!!", then "Don't use print statements. Don't write long functions." Then "Write a function to parse log lines", with three examples, each a dated line at level ERROR with a two-word message, mapped to a dictionary of level and message. It ends "Return JSON please. Explain your reasoning after the code." The method: walk the six components and the reasoning order. The problems, said as component, problem, mechanism. Role: "world-class senior engineer" adds no decision; a role adds no knowledge. Constraints: CRITICAL, YOU MUST and exclamation marks; over-application, agents rule 21. Constraints: negation only, no print, then what, and how long is "long"; the allowed region is still open. Examples: all ERROR, all two-word messages; copied surface features. Contract: the date is dropped and never said to be intended; an unstated field decision. Contract: "Return JSON please", a dictionary or JSON text? Prose format, ambiguous. Reasoning: explanation after the code; post-hoc, Proposition 3. Context: no Python version, input source, or rule for bad lines; open decisions.
+
+The rewrite, described. Write a Python 3.12 function, parse line, taking a string and returning a dictionary or None, for our log files. Each line is an ISO date, a level, and a message; the level is one of DEBUG, INFO, WARNING or ERROR. Return a dictionary with date, level and msg; return None for a line that does not match, because callers count and skip those. Keep it to one function, no input or output, no module state, so it is easy to test. Then three examples inside an examples tag: an ERROR line with "db timeout"; an INFO line with the longer message "user 42 logged in"; and the word "garbage", mapping to None. Output: only the code block, then three pytest cases built from the examples. Interpretation: positive instructions with reasons, a typed contract, varied examples including a failure, no reasoning after, and an output checkable by the tests it asks for. Each change closes one row of the problem list.
+
+Worked example 5, list L02, question 9, original. A model answers a multi-step question correctly with probability p per sample; you take the majority of n independent samples, binary outcome. Compute the majority's accuracy for n equals 5 and p equals 0.6, 0.4 and 0.8, and for n equals 9 at 0.6; say what 0.4 teaches; name two reasons independence fails and the cost. The method: X is binomial with n and p; the majority is right when X is at least n plus 1 over 2, rounded up. For n equals 5 at 0.6: 10 times 0.6 cubed times 0.4 squared, which is 0.3456; plus 5 times 0.6 to the fourth times 0.4, which is 0.2592; plus 0.6 to the fifth, which is 0.07776; total 0.68256. At 0.4: 0.31744. At 0.8: 0.94208. For n equals 9 at 0.6: 0.73343. The coefficients 10 and 5 are 5 choose 3 and 5 choose 4. Part b: voting amplifies the more likely answer, so below one half it makes things worse, 0.317 is less than 0.4; Proposition 4, now for n equals 5. Part c: samples share the prompt, the model and its blind spots, so errors are correlated, and a systematic misunderstanding wins every vote; and answers are often not binary. Cost: n times the tokens; parallel calls cut latency. Interpretation: for code, run the tests on each sample and keep one that passes; voting is for answers you cannot execute.
+
+An extra example, from the books: list L02, question 8 in the current list. Source: Berryman and Ziegler, chapter 4, the "Now, You Try!" box on printed page 73, built on the prompt of table 4-2, printed page 71; the book prints no answer. The book's prompt, described: a document headed as a homework assignment for a leisure and tourism course, promising three problems; problem 1 asks for the top three golf destinations, with a one-sentence solution; problem 2 sets up a customer wanting to travel to Pyongyang, quotes a State Department warning and three headlines, and asks what you would tell the customer; the prompt ends with the heading "Solution 2". The book explains, on printed page 72, that the heading marks where the answer starts, that the example solution sets a concise, polite voice, and that a stop sequence at the next heading cuts off an invented problem 3. The list's answer key predicts, without having run a model: drop the "Solution 2" heading and the model keeps elaborating the problem; change solution 1's length or tone and solution 2 copies it, because the only example sets form; and omit the stop text and the model invents problem 3, because the document promised three. Interpretation: three of this class's mechanisms in one prompt, namely examples transmit form, the end of the input decides what continuation is likely, and the format must be enforced by the application, not hoped for.
+
+Code 1, a structured code-review prompt, described tag by tag. A role tag: you review Python pull requests for a payments service. A context tag holding a conventions tag, money is Decimal, never float, and all input and output goes through the repo module, and a diff tag with a placeholder for the diff. A task tag: find defects that would cause wrong amounts or lost writes; we care because a wrong charge costs a refund and a support ticket. A constraints tag: at most 5 findings, most severe first; ignore style; quote the exact line for each finding; if unsure, say "uncertain" and why. Each block is one component of Definition 1. The why lets the model generalize to unlisted defects; "say uncertain" gives it a legal alternative to inventing a finding. The output contract moves to a schema in Code 2.
+
+Code 2, structured output in Python, as order of operations. Define a Finding model with three fields: line, a string; severity, restricted to high, med or low; and why, a string. Define a Review model holding a list of findings. Create the client. Call the messages parse method with the model id read from the environment, a maximum of 16,000 output tokens, the review system prompt, one user message wrapping the diff in a diff tag, and the Review model as the output format. Then the value check: collect every finding whose quoted line does not occur in the diff; those are Proposition 2's invented lines. The raw-schema form passes a JSON schema in the output config of the create method. No temperature, no prefill.
+
+Code 3, a spec-check prompt with an explicit output contract, from the rule file. It wraps the spec in a spec tag and the code in a code tag carrying the file path. The task: list every acceptance criterion in the spec that the code does not satisfy. The output: a table of criterion id, status, met, unmet or unclear, and evidence as a line. If a criterion is ambiguous, mark it unclear and say what is missing; do not guess. Every unclear row is a candidate ambiguity-log entry. Verify it by running it on a file you know fails one criterion: the table must name that criterion as unmet, with a line.
+
+Code 4, acceptance criteria as C sharp xUnit tests, in a class called CsvStatAcceptance. A Fact for criterion A2: run csvstat through a small helper on a file that does not exist, then assert the exit code is 3, standard output is empty, and standard error contains "cannot read". A Theory for criterion A1, the golden file: given the fixture basic dot csv and the expected basic dot out, assert that the expected file's text equals the tool's standard output. Write these before the agent writes csvstat; the Cli Run helper is yours; Class 07 shows how to stop the agent from editing them.
+
+Code 5, the same discipline from the command line, three commands described. First, start Claude Code in plan permission mode: plan first, no edits. Second, a non-interactive check in print mode: ask which acceptance criteria in SPEC dot md the source folder does not meet, with JSON output validated against a schema requiring an array of strings named unmet. Third, print mode asked to implement SPEC dot md, with an appended system prompt line, "Ask before adding dependencies", which adds a rule without replacing the default prompt. All flags appear in claude help, version 2.1.346. Standing rules that hold for every session belong in CLAUDE dot md or the spec, not in a one-off flag.
+
+Code 6, an A-B harness for a prompt change, as order of operations. A Wilson function takes passes k, runs n and z of 1.96 and returns the interval's two ends. A run-arm routine takes a system prompt and the task list and, for each task, counts passes over 5 runs, where each run asks the model and runs the task's tests. Run arm A and arm B on the same tasks, same model id, same tests. For each arm, sum the passes, set n to 5 times the number of tasks, and print k, n and the interval. Finally count the tasks where B beat A and where B lost. The trap: record the model id, the date and both prompts, or the comparison cannot be repeated.
+
+Measuring a prompt change: the design. The deck draws ten task columns, five rows of cells for arm A and five for arm B; each cell is one run of one task's tests, pass or fail; same tasks, same model id, same tests, only the prompt differs. The quantity: pi of A against pi of B. The unit: one run of one task. The outcome: pass or fail. The design: a fixed task set chosen before looking, n runs per task per arm, one variable changed, and n decided before you run.
+
+The estimator: the pass rate with a Wilson 95 per cent interval, z equals 1.96, as in Class 01. Said in words: take the point estimate pi hat plus z squared over 2 n, plus or minus z times the square root of pi hat times 1 minus pi hat over n, plus z squared over 4 n squared; divide all of it by 1 plus z squared over n. Hypothetical results, 10 tasks times 5 runs per arm: arm A, 31 of 50, 0.620, interval from 0.482 to 0.741; arm B, 38 of 50, 0.760, interval from 0.626 to 0.857. The intervals overlap: pooled this way, 50 runs per arm do not separate a 14-point difference. At the same rates with 100 runs, the intervals are 0.522 to 0.709 and 0.668 to 0.833: still overlapping. The scratch script reproduces all four intervals.
+
+Pair by task: the same data, a sharper question. The deck's hypothetical per-task table, passes out of 5 for A then B. Task 1, 5 and 5. Task 2, 4 and 5. Task 3, 3 and 4. Task 4, 0 and 2. Task 5, 5 and 5. Task 6, 2 and 3. Task 7, 3 and 3. Task 8, 4 and 5. Task 9, 1 and 2. Task 10, 4 and 4. Totals 31 and 38. Runs of one task are correlated, same difficulty, so the 50 runs are not 50 independent draws; the task is the natural unit. B is better on 6 tasks, worse on 0, tied on 4. The sign test on the 6 untied tasks: if neither prompt were better, each untied task would favour B with probability one half, so 6 out of 6 has probability one half to the sixth; doubled for a two-sided test, 2 times 0.5 to the sixth, which is 0.031. Pairing removes task difficulty from the comparison, which is why it sees what the pooled intervals could not.
+
+A deeper look, with "what if" variations from the scratch script. If only 4 tasks had been untied, all favouring B, the two-sided p-value would be 2 times 0.5 to the fourth, 0.125: not convincing. If one of the 7 untied tasks had gone the other way, 6 better and 1 worse, the p-value would also be 0.125. The sign test needs several tasks to say anything, which is the case for keeping 10 or more.
+
+Threats to an A-B prompt comparison. Variance: few runs give wide intervals; one run per arm is an anecdote; report k over n with an interval, and the per-task table. Overfitting the prompt to the eval set: tuning on the tasks you report on inflates the gain; keep a held-out set, which Class 11 formalizes. Model updates: pin the model id, record the date, re-run both arms together; never compare today's B with last month's A. More than one change: a new example and a new constraint cannot be credited separately. Weak oracle: if the tests are weak, both arms pass wrong code, Acc sub T strictly larger than Acc of S. Selection: dropping failing tasks "because they measure the model" inflates both rates and hides the difference. Jurafsky and Martin, printed page 255, show that automatic prompt optimizers face the same constraint: they score candidate prompts by execution accuracy on a small sample of labelled data, because scoring on everything is too expensive.
+
+Measuring a spec, Lab 02. Spec version 1, built in a fresh session, run against your 10 acceptance tests; fix every logged ambiguity in the spec, giving version 2; rebuild from scratch; the same 10 tests. Measured quantities, all "measure it" in the lab table: ambiguities logged, tests passed out of 10, and agent clarification questions, for each version. Why from scratch: only the spec changes, so the difference is credited to the spec. Threats: one build per version is one sample, so re-run if you can; and you wrote both spec and tests, so write the tests from the spec without reading the code. Report counts with the model id and date.
+
+In-class exercise 1, list L02, question 2: Hunt and Thomas, section 13, exercise 9, printed page 69, answer in Appendix B, printed pages 283 and 284. The exercise compares a 1-megabit-per-second line with a person walking a full 4-gigabyte tape between two computers, and asks what constraints scope the answer. The list's answer: the tape holds exactly the data; walking speed known and constant; distance known; tape read and write time ignored, these four as in Appendix B; plus bandwidth meaning average throughput, not latency, and decimal units, which the list adds. Same move as a spec: state the assumptions that make the answer checkable.
+
+In-class exercise 2, list L02, question 3: section 13, exercise 10, printed page 69, answer on printed page 284, with a walking speed of three and a half miles per hour. Data: 4 times 8 times 10 to the ninth, 32 times 10 to the ninth bits. The line takes 32 times 10 to the ninth over 10 to the sixth, 32,000 seconds, 8.89 hours. Break-even: 8.89 times 3.5 is 31.1 miles, 50.1 kilometres; closer than that, the courier wins on throughput, with terrible latency. Binary units give 34,360 seconds, 9.54 hours, 33.4 miles: same conclusion, matching Appendix B. The unit convention changed the number by about 7 per cent: an unstated decision, again.
+
+In-class exercise 3, a variant of question 9: majority of three at p equals 0.7 and 0.3. M sub 3 of 0.7 is 3 times 0.49 minus 2 times 0.343, which is 1.47 minus 0.686, 0.784. M sub 3 of 0.3 is 0.27 minus 0.054, 0.216. Voting helps at 0.7 and hurts at 0.3, the sign of 2 p minus 1. For code, run the tests on each sample: a check, not a vote.
+
+In-class exercise 4, list L02, question 10. Three runs against the durcalc spec: run 1 accepted 1h 30m with a space; run 2 rejected 90m; run 3 accepted 1h 30m again after a chat correction in run 1. Write the log rows, say where each fix lives and why run 3 repeated run 1, and say at which RePPIT phase these should have surfaced. Row 1: scope; accepted "1h 30m"; meant reject whitespace; fix, add to non-goals plus an AC2 example. Row 2: scope; rejected "90m"; meant accept without normalization; fix, add the example 90m gives 5400. Both fixes go in the spec and its example table, hence the tests; run 3 started from the unchanged spec, Proposition 1; both were open questions in question 6, and an open question left unresolved is resolved by the agent, differently each time. They should surface at Propose, where they cost a text review, not a rework.
+
+Think-aloud checks.
+
+Question one. Two prompts score 31 of 50 and 38 of 50. What do you need before calling B better? Pause here and think it through before you go on.
+
+Answer. The per-task breakdown and a paired test, because runs within a task are correlated; confirmation that both arms used the same tasks, model id, date and tests; that only one thing changed; and that the tasks were not the ones you tuned B on. With the deck's table, the sign test gives 0.031; the pooled intervals alone overlap.
+
+Question two. In worked example 3, why compare standard output, standard error and exit code together? Pause here and think it through before you go on.
+
+Answer. Each channel is part of the interface in the spec. Checking only the exit code admits a program that prints the error on standard output, which breaks scripts that pipe the result. The triple is the observable of AC2.
+
+Question three. Why did the tape exercise land in a prompting class? Pause here and think it through before you go on.
+
+Answer. Because the answer changed by about 7 per cent with an unstated unit convention. A spec, an estimate and a prompt share the same discipline: state the assumptions that make the result checkable.
+
+Part seven. Review: pitfalls, the spoken formula sheet, implementation routines, the reading route, the lab, a self-test, a glossary, and the whole topic in five lines.
+
+Where we are. This is the revision track for Class 02, prompting and writing specifications. It can be heard alone, after the other parts or the night before you write a spec.
+
+Pitfalls, from the deck's failure table, its three misconceptions and the rule file.
+
+The error is plausible but wrong scope, because open decisions are filled by the training prior. The correction is non-goals, an interface section and worked examples.
+
+The error is examples whose features are copied, because few-shot examples condition on every feature. The correction is to vary the examples and include a failure case.
+
+The error is a rule applied everywhere, because of pressure language. The correction is a plain statement with its reason.
+
+The error is the same guess returning in the next session, because calls are stateless and the fix lived in chat. The correction is to fix it in the spec file, Proposition 1.
+
+The error is valid JSON with wrong values, because a schema is not acceptance. The correction is to validate values, Proposition 2.
+
+The error is a rationalized answer, because the reasoning came after the answer. The correction is reasoning first, or native reasoning, Proposition 3.
+
+The error is "prompt B is better" from one run on one task. The correction is a task set, n runs per arm, intervals and a paired comparison.
+
+The error is "more detail is always safer", specifying internals line by line, such as a class with three private methods. That is the specification trap: brittle, slow, and it blocks a simpler design. The opposite error is equally real: no non-goals, so the agent adds config systems, command-line interfaces and abstractions nobody asked for. Draw the line at observable behaviour and its checks; and test every spec sentence by asking whether removing it lets an unacceptable output pass.
+
+The error is "the agent will remember": fixing an ambiguity in chat. Contradictions between the system prompt, CLAUDE dot md and the spec are the same problem in space instead of time. The correction is one source of truth per rule, and every ambiguity-log row ends in an edit to the spec and, when possible, a new example row that becomes a test.
+
+The error is "it passed, so the prompt works": tuning on one example until it passes. Keep 5 to 10 cases and re-run all of them on every change; three passes in a row on one case still test one case; and criteria that cannot fail, such as "fast", "clean" or "robust", make every run look like a pass. Give a number, a fixture or a command.
+
+The error is negative-only instructions, such as "don't use globals". The correction is to say what to do instead, and why.
+
+The error is asking for JSON in prose and parsing free text. The correction is structured outputs.
+
+Spoken formula sheet. Pause after each heading, say the formula or rule aloud, then listen.
+
+Definition 1, the prompt. Pause. P is the tuple of role, context, task, constraints, examples and output contract; x equals rho of P; y is drawn from p sub theta of y given x.
+
+Definition 4, the acceptable set. Pause. Acc of S is the set of outputs y for which every criterion a i passes, for i from 1 to q. An ambiguity is a pair in Acc of S that differ on something you care about.
+
+Definition 6, the pass rate. Pause. Pi of P is the probability, over a random task and a random sample, that the output lies in that task's acceptable set.
+
+Proposition 1. Pause. If rho of P equals rho of P prime, the outputs have the same distribution; a decision absent from rho of P cannot influence y.
+
+Proposition 2. Pause. If Acc of S is a subset of the schema-valid set, constrained output is schema-valid with probability 1, but acceptable given schema-valid with probability below 1 in general.
+
+Proposition 3. Pause. If the answer tokens precede the explanation tokens in causal decoding, the answer's distribution does not depend on the explanation.
+
+Proposition 4. Pause. M sub 3 of p equals 3 p squared minus 2 p cubed, and M sub 3 of p minus p equals p times 2 p minus 1 times 1 minus p: voting helps if and only if p is above one half.
+
+The general majority. Pause. M sub n of p is the sum over k above n over 2 of n choose k, p to the k, 1 minus p to the n minus k.
+
+The Wilson interval. Pause. Pi hat plus z squared over 2 n, plus or minus z times the square root of pi hat times 1 minus pi hat over n plus z squared over 4 n squared, all over 1 plus z squared over n, with z equal to 1.96.
+
+The sign test. Pause. With m untied tasks all favouring one arm, the two-sided p-value is 2 times one half to the m; for m equals 6, 0.031.
+
+The seven sections of a spec. Pause. Problem and users; scope and non-goals; interface; acceptance criteria in Given, When, Then; worked examples; constraints; open questions.
+
+RePPIT. Pause. Research, Propose, Plan, Implement, Test; human review after Propose and Plan; on a failure, return to the earliest stage it invalidates.
+
+Implementation routines, described.
+
+Routine one, the delimited spec-check prompt: wrap the spec and the code in named tags, ask for every unmet criterion in a fixed table of id, status and line evidence, and allow "unclear" instead of guessing. Trap: without the unclear option, the model invents verdicts.
+
+Routine two, the structured-output call: define the schema as Pydantic models, call the parse method with the schema as output format, then check values the schema cannot, such as each quoted line existing in the diff. Trap: trusting zero parse errors as correctness.
+
+Routine three, acceptance criteria as a table-driven test: copy the spec's example table into rows of arguments, expected standard output, standard error and exit code; run each as a subprocess; compare all three together. Trap: if the agent can edit the test file, it can pass by changing the expectations.
+
+Routine four, the golden-file test in C sharp: run the tool on a fixture and compare its standard output with the expected file's full text.
+
+Routine five, the plan-first prompt: forbid code, ask for numbered ambiguities with a chosen interpretation, a file-by-file plan mapped to criteria, the untestable criteria, and a stop. Trap: answering in chat only.
+
+Routine six, the A-B harness: same tasks, same model id, same tests; n runs per task per arm decided in advance; report k over n with Wilson intervals and the per-task table; record the model id, date and both prompts. Trap: comparing against an old run of the other arm.
+
+Reading route. Core: Hunt and Thomas, The Pragmatic Programmer, first edition, 2000, chapter 7, "Before the Project": section 36, "The Requirements Pit", section 39, "The Specification Trap", and section 40, "Circles and Arrows", printed pages 202 to 222; and chapter 2, section 13, "Estimating", printed pages 64 to 69. Supporting: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 7, focused system prompts, pages 162 to 166. Added for this deep narration: Jurafsky and Martin, Speech and Language Processing, 2025 build, chapter 12, sections 12.1 on prompting and demonstrations, printed pages 243 to 247, 12.3 on instruction tuning, printed page 249, 12.4 on chain-of-thought, printed page 254, and 12.5.1 on candidate scoring, printed page 255; Huyen, AI Engineering, 2025, chapter 5, "Prompt Engineering", printed pages 212 to 233, and "Defensive Prompt Engineering" from printed page 235; Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 4, printed pages 65 to 73, chapter 5, printed pages 90 to 100, chapter 6, printed pages 123 to 127, and chapter 7, printed pages 147 to 152. Online: Anthropic's prompt engineering overview; OpenAI's prompt engineering guide; the DAIR.AI Prompting Guide techniques page; Mehta, "Specs Are the New Source Code"; OpenSpec; and "How OpenAI Uses Codex", the CS146S week 1 reading. The links are in the deck's readings frame.
+
+Exercises: list L02, questions 1 to 10, with the solved key; book sources are Hunt and Thomas exercises 42, 9 and 10 and two Challenges, and Berryman and Ziegler's "Now, You Try!" box on printed page 73.
+
+The lab, Labs folder, lab 02, prompting and specs. One, the CS146S "LLM Prompting Playground", the week 1 folder of the course's public assignments repository: for each technique keep a prompt that worked and one that failed, with its output. Two, SPEC dot md, one page, for a small command-line tool such as csvstat: purpose, inputs, outputs with an example, error cases, non-goals, acceptance tests. Three, freeze the spec; a fresh agent session gets only the spec and "implement this, with tests"; log every question, guess or unrequested feature in AMBIGUITY LOG dot md. Four, your own 10 acceptance tests, written from the spec, not the code; SPEC v2 closes each logged ambiguity; rebuild from scratch; rerun. The measurable output: ambiguities logged, tests passed out of 10, and clarification questions, version 1 against version 2, in RESULTS dot md. Commit the transcripts and a 300-word reflection written without AI.
+
+Self-test. Answer aloud, with a pause after each question.
+
+Question one. Which part of a prompt most strongly controls output format, and what is its side effect? Pause here and think it through before you go on.
+
+Question two. Why can a correction given in the chat not affect the next session? State the assumption. Pause here and think it through before you go on.
+
+Question three. What does a structured-output schema guarantee, and what does it not? Give an example. Pause here and think it through before you go on.
+
+Question four. Why is reasoning requested after the answer a rationalization? Pause here and think it through before you go on.
+
+Question five. For which per-sample accuracy does majority voting help? Prove it for three samples. Pause here and think it through before you go on.
+
+Question six. Rewrite "the tool should handle bad input gracefully" as two testable criteria. Pause here and think it through before you go on.
+
+Question seven. How does the specification trap change what you put in an agent spec? Pause here and think it through before you go on.
+
+Question eight. Why should non-goals be explicit when the implementer is an agent? Pause here and think it through before you go on.
+
+Question nine. Two prompts score 31 of 50 and 38 of 50. What else do you need before calling B better? Pause here and think it through before you go on.
+
+Question ten. Give one task where chain-of-thought helps and one where it only adds cost. Pause here and think it through before you go on.
+
+Brief answers. One: examples; they also transmit unintended features. Two: statelessness; the next session's tokens do not contain the chat. Three: shape, not values; an invented line number passes the schema. Four: causal decoding; the answer was drawn before the reasons existed. Five: above one half; M sub 3 of p minus p factors as p times 2 p minus 1 times 1 minus p. Six: for example, given "abc", exit code 2 and the exact error line on standard error with empty standard output; given more than 168 hours, the AC4 message and exit 2. Seven: specify observable behaviour and checks, not internals. Eight: what not to build is where agents over-build, and an open scope is filled with the typical, larger program. Nine: per-task pairing, same model and date, one change, a held-out set. Ten: debugging a multi-step failure helps; recalling an API name only adds cost.
+
+Glossary. One sentence each.
+
+Prompt: a structured object, role, context, task, constraints, examples and output contract, rendered into tokens for one call.
+
+Render map: the procedure, rho, that turns a prompt into the exact token sequence the model reads.
+
+Spec: a versioned document in the repository from which many prompts render; the durable part of the program.
+
+Acceptance criterion: a Given, When, Then predicate on observable behaviour that some behaviour can fail.
+
+Acceptable set: all outputs that pass every criterion of a spec.
+
+Ambiguity: two accepted outputs that differ on something you care about; a defect of the spec.
+
+Pass rate: the probability that a sampled output, on a random task, is acceptable.
+
+Few-shot prompting: conditioning on input-output examples; the strongest format signal and a source of copied features.
+
+In-context learning: improvement from the prompt alone, with no change to the weights.
+
+Chain-of-thought: reasoning tokens produced before the answer so that the answer can condition on them.
+
+Effort: the Claude setting for reasoning depth, which replaces "think step by step".
+
+Self-consistency: sampling several answers and returning the most common one.
+
+Structured outputs: an API feature that constrains the response to a schema.
+
+Prefill: writing the start of the model's reply, rejected by current Claude models.
 
 Non-goal: an explicit statement of what not to build.
 
-Acceptance criterion: a behaviour check that can be run and can fail.
+Golden file: a stored expected output compared in full with the tool's output.
 
-Golden file: a stored expected output compared byte for byte.
-
-Open question: an undecided point marked so the agent asks instead of guessing.
-
-Requirements pit: the observation that requirements must be dug out, separating policy from mechanism.
+Requirements pit: Hunt and Thomas's warning that needs must be dug out and separated from policy and from solutions.
 
 Specification trap: the point past which more spec detail costs more than it returns.
 
-RePPIT: Research, Propose, Plan, Implement, Test.
+RePPIT: Research, Propose, Plan, Implement, Test, with human review before code.
 
-OpenSpec: a spec-driven tool that keeps proposals and spec changes in the repository.
+Ambiguity log: the table of where the agent guessed, what you meant, and the fix to the spec.
 
-Ambiguity log: a table of where the agent guessed, what you meant, and the fix to the spec.
+Sign test: a paired comparison counting which arm won on each untied task.
 
-Support part seven. The whole topic in five lines.
+The whole topic in five lines.
 
-One. Structure prompts: role, delimited context, task with intent, constraints, examples, output format.
+One. A prompt is a structured object rendered into tokens; every component works only by changing the conditional distribution of the output.
 
-Two. Prefer clear statements of intent over emphatic rules, and re-test old prompts on new models.
+Two. Unstated decisions are filled with typical answers; a spec closes the ones that matter and states checks that can fail.
 
-Three. Structured outputs fix the shape of the answer; tests fix its meaning.
+Three. Schemas fix shape, not values; reasoning must come before the answer; voting helps only when one sample is right more often than not.
 
-Four. Specs are durable prompts: goals, non-goals, interface, behaviour by example, executable acceptance criteria, open questions.
+Four. Specs are durable prompts: goals, non-goals, interface, behaviour by example, executable acceptance criteria, open questions; fixes live in the spec.
 
-Five. Work in RePPIT stages and review the plan before the code.
+Five. Work in RePPIT stages, review the proposal before the code, and judge prompt changes on a fixed task set with intervals.
 
-Next class opens the box: the agent loop that turns these instructions into tool calls, edits and test runs.
+Next class, Class 03, the anatomy of a coding agent. Today you wrote the input; next comes the loop that consumes it: model, tool call, observation, model, until done; the core tools for reading, writing, editing and running commands; and where your spec and CLAUDE dot md enter that loop. Before then, write the version 1 spec of Lab 02 and log the first agent run. The spec says what done means; the agent loop is how the model gets there, one tool call at a time.

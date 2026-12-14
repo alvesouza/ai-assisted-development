@@ -1,332 +1,938 @@
-Class 01. How LLMs Work, for Engineers. A narrated script for listening.
+Class 01. How LLMs Work, for Engineers. The deep narration, a script for listening.
 
 How to listen.
 
-This is the listening version of Class 01 of the self-study course AI-Assisted Software Development. It carries the same content as two written sources: the slide deck for class one, titled "How LLMs Work (for Engineers)", and the unit rules file for unit one. Nothing has been summarised away. Every formula is spoken in words, every table is turned into a spoken list, and code is never read aloud: instead you will hear what the code does, step by step.
+This is the deep listening version of Class 01 of the self-study course AI-Assisted Software Development. Class 01 is one of the three foundational classes of the course, so this narration is deliberately more detailed than the slide deck. It voices every frame of the deck, titled "How LLMs Work (for Engineers)", and the unit rules file for unit one, and then it adds what the deck assumes or leaves out: a part that rebuilds the prerequisites, extra worked examples with small numbers, a discussion after each result, and spoken checks where you pause and think before you hear the answer.
 
-The script has seven main parts and then seven support parts. The main parts are: one, where this class sits and why an engineer needs the internals; two, the pipeline and tokens; three, embeddings, the residual stream and self-attention; four, prefill, decode, the KV cache, the context window, and how long contexts degrade; five, sampling; six, how training shapes behaviour; and seven, failure modes mapped to mechanisms, with the cost model. The support parts are: pitfalls, a spoken formula sheet, implementation routines, the reading route and lab, a self-test, a glossary, and the whole topic in five lines.
+Every formula is spoken in words. Every table is turned into a spoken list. Code is never read aloud: you hear what a routine does, in the order it does it, and the one trap that breaks it.
 
-One scope note before we start. Two of the main books for this unit, Goodfellow, Bengio and Courville's Deep Learning from 2016 and the first edition of Géron's Hands-On Machine Learning from 2017, were written before transformers took over. Use them for machine learning foundations only: loss functions, generalization, and sequence models. For the transformer itself and for post-training, use the web readings. The free Jurafsky and Martin draft, Speech and Language Processing, third edition, fills that gap, and the course program file lists it among the missing books.
+There are six parts, and each part is also available as its own track. Part one, what you need: the probability, linear algebra and computing facts the deck takes for granted. Part two, motivation and the formal setup: the five symptoms, the four definitions, the working assumptions, and the five foundations of the class. Part three, tokens and the forward pass: byte-pair encoding, embeddings, the transformer block, self-attention, the scaling proposition and the causal mask. Part four, serving and sampling: prefill, decode, the KV cache, the context window as a budget, costs, temperature, top k and top p, and why temperature zero is not determinism. Part five, training, long contexts and failure modes: maximum likelihood, post-training, thinking, hallucination, position effects and context rot, and the remaining worked examples. Part six, measurement, code and review: the routines, the empirical side, the lab, pitfalls, the spoken formula sheet, the reading route, a self-test, a glossary and the whole class in five lines.
 
-Part one. Where this class sits, the learning goals, and the motivation.
+A word on the recurring spoken notation. "x sub t" means the token at position t. "x before t" means all tokens before position t. "p theta" is the model with parameters theta. "d" is the model width, "d k" the width of one attention head, "n" the number of tokens in the context, "L" the number of layers, and "T" the sampling temperature. When a slash or a power would appear on the slide, you will hear "over" and "to the power of".
 
-This is the entry point of the course. There is no previous class. This class covers the machine under every coding agent: tokens, the transformer forward pass, the context window, sampling, and how pre-training and post-training shape behaviour. The next class, Class 02, is about prompting and writing specifications, that is, what to put into the context you learn about today.
+Pause cues. When you hear "Pause here and think it through before you go on", stop the player, answer aloud, then resume and compare your reasoning with the answer.
 
-The model course is Stanford CS146S. In Fall 2025, week one was called "Introduction to Coding LLMs and AI Development", with the theme "what an LLM actually is", and the unit rules describe it as "Introduction and how an LLM is made". In Fall 2026, week one was "The Internals of Coding Agents": what an LLM is and what the agent loop looks like. The deck also points to Cornell CS 6158's introduction to LLMs.
+A scope note, said once here and again where it matters. Two of the unit's main books, Goodfellow, Bengio and Courville's Deep Learning from 2016 and the first edition of Géron's Hands-On Machine Learning from 2017, were written before transformers took over. Use them for machine learning foundations only: loss functions, generalization and sequence models. For the transformer, sampling and post-training, this narration draws on three newer books in the course library: Jurafsky and Martin, Speech and Language Processing, in its 2025 build, chapters 2, 9 and 10; Chip Huyen, AI Engineering, 2025, chapter 2; and Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 2. Page numbers quoted from them are printed page numbers.
 
-The key idea of the opening frame: you do not need to train a model to use it well, but you do need a correct mental model of what it computes. Most agent failures you will meet are predictable from five facts in this class.
+Finally, every number in this narration either comes from the deck or the exercise list L01, or is quoted with its book page, or was computed for this narration and is labelled as an illustration, not from the book.
 
-The learning goals. By the end of this class you should be able to do six things. First, explain what a token is, how text becomes token ids, and estimate how code, prose and non-English text tokenize, and why token counts, not characters, set cost, latency and the context limit. Second, describe the transformer forward pass and self-attention at the level of shapes and data flow: embeddings, then attention and MLP blocks, then logits over the vocabulary, and why generation happens one token at a time. Third, state what the context window contains and why every token in it costs money and attention. Fourth, explain sampling, meaning temperature, top k and top p, and why temperature zero is not a determinism guarantee in a served API. Fifth, distinguish pre-training, supervised fine-tuning, reinforcement-learning post-training, and test-time thinking, and say which behaviour comes from which stage. Sixth, predict the typical failure modes: hallucinated APIs, position effects in long contexts, context rot, tokenization artefacts, knowledge cutoff, sycophancy, and run-to-run variance.
+Part one. What you need before the class starts.
 
-Now the motivation. Why does an engineer need the internals at all? The deck pairs five symptoms you will see with the mechanism behind each. Listen to them as pairs.
+This part rebuilds the facts the deck uses without stopping to explain them. If you know them, treat this as a warm-up; if any one feels shaky, replay it, because every later part leans on it. There are seven items: probability and conditional probability; logarithms and exponentials; the softmax; vectors, dot products and matrix shapes; expectation and variance of a sum; training by gradient descent; and two computing facts, floating-point arithmetic and the difference between a model and the program that calls it.
 
-First symptom: the agent calls a method that does not exist. Mechanism: next-token prediction produces plausible text, not verified text.
+Item one. Probability and conditional probability.
 
-Second symptom: it ignores an instruction buried in a long file. Mechanism: attention is a finite budget, and position matters.
+A probability distribution over a finite set assigns each element a number between zero and one, and the numbers add up to one. The set of all such vectors is called the simplex; the deck writes it as delta, with a superscript of the vocabulary size minus one, because a vector that must sum to one has one fewer free coordinate than it has entries.
 
-Third symptom: the same prompt passes today and fails tomorrow. Mechanism: sampling and serving are stochastic.
+A conditional probability, the probability of A given B, is the probability of A and B together, divided by the probability of B. Read it as: restrict attention to the cases where B happened, and ask how often A also happened.
 
-Fourth symptom: a 300-line paste costs far more than expected. Mechanism: billing and limits are in tokens, not characters.
+The chain rule of probability follows by applying that definition repeatedly. The probability of A, B and C together equals the probability of A, times the probability of B given A, times the probability of C given A and B. Nothing is assumed: it is an identity. That identity is the whole skeleton of a language model, as part two shows.
 
-Fifth symptom: quality drops late in a long session. Mechanism: long contexts degrade, which is called context rot.
+A small example, an illustration, not from the book. Suppose a model gives probability 0.2 that a Python file starts with the token "def", probability 0.1 that the next token is the name "f" given "def", and probability 0.9 that the next token is an opening parenthesis given "def f". Then the probability of the three-token start "def f (" is 0.2 times 0.1 times 0.9, which is 0.018. Each factor is a conditional probability; the product is the probability of the whole sequence.
 
-Recap of part one. This class is about a mental model, not about training. Five symptoms, five mechanisms: plausibility over truth, finite attention, stochastic sampling and serving, token-based billing, and degradation with length.
+Item two. Logarithms and exponentials.
 
-Checklist for part one. You should be able to name the five symptoms and pair each with its mechanism. You should be able to state the six learning goals in your own words.
+The natural logarithm turns products into sums: the log of a product is the sum of the logs. That is why training losses are written as sums of log probabilities rather than as a product of probabilities: a product of thousands of numbers below one underflows to zero on a computer, while the sum of their logs is a manageable negative number.
 
-Part two. The pipeline in one picture, and tokens.
+The log of a probability is never above zero, because a probability is at most one. Berryman and Ziegler make the same point about the "logprobs" that APIs return: they are never bigger than zero, and a logprob of zero would mean the model is certain (Prompt Engineering for LLMs, chapter 2, printed page 33).
 
-The deck draws the whole pipeline as a row of boxes. Let me walk it from left to right. It starts with text, for example the first line of a Python function that defines add of a and b. The text goes into the tokenizer, which turns it into a sequence of token ids, x one through x n. The ids go to the embedding layer, which turns each id into a vector and adds position information. The vectors pass through N transformer blocks stacked one after another. Out of the last block come the logits: a vector z with one entry per item in the vocabulary, so its length is the vocabulary size. Finally a sampler picks the next token, x n plus one. Then an arrow loops back: the new token is appended to the input and the whole thing runs again. That loop is what "autoregressive" means.
+Minus the log of a probability is a "surprise" score. Probability 0.9 gives a surprise of 0.105; probability 0.1 gives 2.303; probability 0.01 gives 4.605. Those three numbers come back in part two. The exponential function undoes the logarithm: e to the log of p is p.
 
-Two facts follow from the picture. One forward pass produces a probability distribution over the next token only, never over a whole answer. And generation is a loop: sample one token, append it, run again. So output length drives latency.
+Item three. The softmax.
 
-The unit rules give the formal version. An autoregressive language model is a model of the probability of a whole sequence, x one through x T, written as a product: the probability of the sequence equals the product, over t from one to T, of the probability of x t given all the tokens before it, x less than t. Training minimizes the cross-entropy, also called the negative log-likelihood, of the next token. Spoken out: the loss L equals minus one over T, times the sum over t of the log of p theta of x t given x less than t. Here p theta is the model with parameters theta. This is the maximum-likelihood framing of Goodfellow chapter five. Perplexity is the exponential of that loss, e to the L.
+A neural network produces raw scores called logits, one per possible outcome. Logits can be any real number, negative included, and they do not sum to one. The softmax turns them into a probability distribution: exponentiate each logit, then divide each result by the sum of all the exponentials. Exponentiating makes every entry positive; dividing by the sum makes them add to one.
 
-Now tokens, the unit of everything. Text is split into sub-word pieces by a learned tokenizer, typically a variant of byte-pair encoding, or BPE. Byte-pair encoding starts from bytes and repeatedly merges the most frequent adjacent pair into a new vocabulary entry, until the vocabulary reaches a fixed size.
+Two properties matter all class. First, the softmax keeps the order: a larger logit always gets a larger probability. Second, adding the same constant to every logit changes nothing, because the constant becomes a common factor that cancels between numerator and denominator. Code exploits that second property: it subtracts the largest logit before exponentiating, so no exponential overflows. That is the "stable softmax" you will hear about in part six.
 
-Five consequences follow. First, frequent strings, such as the keyword return, or the string space-self, become single tokens, while rare identifiers split into several pieces. Second, whitespace, indentation and punctuation are tokens too, so code is token-dense. Third, languages under-represented in the training data need more tokens per word; common English words are one token, while non-English text splits into many. Fourth, tokenizers are model-specific: each model family has its own, and a new model generation can change the counts for the same text. So counts are not portable across vendors. Re-measure, and never estimate one vendor's tokens with another vendor's tokenizer. Fifth, character-level tasks, like counting the letters in a word or reversing a string, are hard, because the model never sees characters; it sees pieces. And numbers split irregularly, which hurts arithmetic.
+A small example, quoted from Chip Huyen's AI Engineering, chapter 2, printed page 91. Two possible tokens, A and B, with logits 1 and 2. The softmax gives about 0.27 to A and 0.73 to B. In exact terms that is e to the one, over e to the one plus e to the two, which is 0.2689 for A and 0.7311 for B. Keep that pair in mind for part four.
 
-The pitfall on this frame: context limits, prices, rate limits and latency are all measured in tokens. "It is only 2000 lines" says nothing until you count.
+Item four. Vectors, dot products and matrix shapes.
 
-Worked example: count before you paste. The deck shows the same routine in two languages, and I will describe it rather than read it.
+A vector of width d is a list of d numbers. The dot product of two vectors of the same width multiplies them entry by entry and adds the products. It is large and positive when the vectors point the same way, near zero when they are unrelated, and negative when they point opposite ways. Attention is built on dot products, so "how similar are these two vectors" is the question you should hear every time a dot product appears.
 
-In Python, with the anthropic software development kit: create a client, which reads the API key from the environment. Define a count function that takes a string, calls the token-counting endpoint on the messages API with a model id and a single user message containing that text, and returns the input token count from the response. Then loop over three files, an app dot py file, a Program dot cs file and a README dot md file, read each one, and print the file name with its count.
+A matrix with n rows and d columns is called "n by d". Multiplying an n by d matrix by a d by k matrix gives an n by k matrix: the inner sizes must match and disappear. Most shape questions in this class, including the Géron exercise in part five, are answered with that single rule. "Transposed" means rows become columns.
 
-In C sharp, with the Anthropic NuGet package: create an Anthropic client, read the text of Program dot cs from disk, call the CountTokens method on the Messages service with parameters naming the model and one user message holding the text, await the result, and print its InputTokens property.
+Item five. Expectation and variance of a sum.
 
-Two notes under the example. Model ids change, so take the current one from the models page of the API docs. And the count endpoint does no generation, so use it freely inside your tooling. The unit rules add one discipline: the model id comes from the environment and is never hard-coded.
+The expectation of a random quantity is its long-run average. The variance is the expected squared distance from that average. Two facts are needed. First, expectations add: the expectation of a sum is the sum of the expectations, always. Second, variances add for independent terms: if the terms of a sum are independent, the variance of the sum is the sum of the variances. Multiplying a random quantity by a constant c multiplies its variance by c squared. Those three sentences are the entire proof of why attention divides by the square root of d k, in part three.
 
-Recap of part two. Generation is a loop of one-token forward passes. The loss is the average negative log-probability of the next token. Tokens, not characters, are the unit of cost and limits, and token counts depend on the model's own tokenizer.
+Item six. Training by gradient descent.
 
-Checklist for part two. You should be able to state the factorization of a sequence probability and the cross-entropy loss. You should be able to explain why code, rare identifiers and non-English text cost more tokens. You should be able to explain why a model struggles to count letters.
+A model has parameters, written theta. A loss function measures how badly the model does on data. Training nudges theta, step by step, in the direction that lowers the loss, using the gradient, the vector of partial derivatives. "Stochastic" gradient descent estimates that gradient on a small random batch of data at each step. You do not need the calculus for this class. You need one consequence: whatever the loss rewards is what the model becomes good at, and nothing else. If the loss rewards likely text, you get likely text.
 
-Part three. Embeddings, the residual stream, and self-attention.
+Item seven. Two computing facts.
 
-Embeddings. Each token id indexes a row of an embedding matrix E. That matrix has one row per vocabulary entry and d columns, so it is of size vocabulary-size by d. Looking up a row gives a vector of width d.
+First, floating-point arithmetic. Computers store real numbers with a fixed number of binary digits, so most decimals are rounded, and the order of additions changes the rounded result. In Python, zero point one plus zero point two, then plus zero point three, gives 0.6000000000000001, while zero point one plus the sum of zero point two and zero point three gives exactly 0.6. Addition is not associative in floating point. Part four uses this to explain why "temperature zero" is not a determinism guarantee.
 
-Position information is then added, or in some designs rotated in, so that the expression a minus b and the expression b minus a come out different. Without position, the model would see the same bag of tokens in both.
+Second, the model versus the harness. The model is a function: tokens in, a distribution over the next token out. The harness is the ordinary program around it: the chat application, the coding agent, your script. The harness decides what text to send, calls the model repeatedly, runs tools, and stores conversation history. Whenever you hear that a model "remembers" or "read a file", translate it into: the harness put those tokens into the next request.
 
-The sequence of vectors, call it h superscript zero, is a matrix of n rows, one per position, and d columns. It flows through N blocks. Each block adds an update to it rather than replacing it. That is the residual connection. Dictated: h prime equals h plus attention applied to the normalized h. Then, h at layer l plus one equals h prime plus the MLP applied to the normalized h prime. In words: normalize, attend, add back; normalize, transform through the MLP, add back.
+Think-aloud checks for part one.
 
-At the end, the final vector at the last position is projected to logits. z equals W out times h superscript N at position n. That gives one score per vocabulary entry.
+Check one. A model assigns probability 0.5 to the first token of a sequence and probability 0.5 to the second token given the first. What is the probability of the two-token sequence, and what is its total surprise in natural-log units? Pause here and think it through before you go on.
+
+Answer. By the chain rule, the sequence probability is 0.5 times 0.5, which is 0.25. The surprise of each token is minus the log of 0.5, which is 0.693, and logs turn the product into a sum, so the total is 1.386, which is also minus the log of 0.25. The two routes agree because the logarithm turns products into sums.
+
+Check two. You add 10 to every logit before the softmax. What happens to the probabilities? And what happens if you multiply every logit by 2 instead? Pause here and think it through before you go on.
+
+Answer. Adding 10 changes nothing: each exponential gets the same factor, e to the ten, which cancels in the ratio. Multiplying by 2 does change things: the gaps between logits double, so the largest logit takes more of the mass. With Huyen's logits 1 and 2, doubling gives 2 and 4, and B's probability rises from 0.7311 to 0.8808. Multiplying by 2 is exactly what dividing by a temperature of one half does, so you have just met temperature.
+
+Check three. Is the variance of the sum of 64 independent terms, each of variance 1, equal to 64 or to 8? Pause here and think it through before you go on.
+
+Answer. 64. Variances of independent terms add. The standard deviation, the square root of the variance, is 8. Dividing the sum by 8 brings its variance back to 1, because dividing by a constant c divides the variance by c squared. That is the scaling of attention in one sentence.
+
+Recap of part one. Probabilities sum to one and chain by multiplication; logs turn products into sums; the softmax turns logits into a distribution and keeps their order; dot products measure alignment; variances of independent terms add; training makes the model good at exactly what the loss rewards; floating-point addition depends on order; and the model is a stateless function inside a harness.
+
+Checklist for part one. You should be able to compute a sequence probability by the chain rule, compute a two-way softmax by hand, state the matrix-shape rule, and explain why the order of floating-point additions can change a result.
+
+Part two. Motivation and the formal setup.
+
+Where we are. This part covers the opening of the deck, the motivation section and the formal setup section: the agenda, where the class sits, the learning goals, the five symptoms, the concrete incident, the four definitions, the notation, the working assumptions and the pipeline picture.
+
+Two point one. Where this class sits.
+
+This is the entry point of the course; there is no previous class. The class covers the machine under every coding agent: tokens, the transformer forward pass, the context window, sampling, and how pre-training and post-training shape behaviour. The next class, Class 02, is about prompting and writing specifications, that is, what to put into the context you learn about today.
+
+The model course is Stanford CS146S. In Fall 2025, week one was "Introduction to Coding LLMs and AI Development", whose theme was what an LLM actually is. In Fall 2026, week one was "The Internals of Coding Agents". The deck also points to Cornell CS 6158's introduction to LLMs.
+
+The key idea of the opening: you do not need to train a model to use it well, but you do need a correct mental model of what it computes. Most agent failures you will meet are predictable from the facts in this deck.
+
+The agenda has thirteen items: motivation with five symptoms and one machine; the formal setup; tokenization by byte-pair encoding; the transformer forward pass; self-attention and the causal mask; prefill, decode and the KV cache; sampling; training, meaning maximum likelihood, post-training and thinking; long contexts; five worked examples, four of them from the exercise list L01; code, measurement and the empirical side; pitfalls and in-class exercises; and the lab, readings, self-check and summary.
+
+Two point two. The learning goals.
+
+By the end of this class you can do six things. One, explain what a token is and estimate how code, prose and non-English text tokenize. Two, describe the transformer forward pass and self-attention at the level of shapes and data flow, and compute one attention head by hand. Three, state what the context window contains and why every token in it costs money and attention. Four, explain sampling, meaning temperature, top k and top p, and why "temperature zero" is not a determinism guarantee. Five, distinguish pre-training, post-training and test-time "thinking". Six, predict the typical failure modes: hallucinated APIs, position effects, context rot, run-to-run variance, sycophancy and tokenization artefacts.
+
+Two point three. Five symptoms, one machine.
+
+The deck pairs five symptoms with five mechanisms. Hear them as pairs.
+
+The agent calls a method that does not exist: next-token prediction produces plausible text, not verified text.
+
+It ignores an instruction buried in a long file: attention is a finite budget, and position matters.
+
+The same prompt passes today and fails tomorrow: sampling and serving are stochastic.
+
+A 300-line paste "costs" far more than expected: billing and limits are in tokens, not characters.
+
+Quality drops late in a long session: long contexts degrade, which is called context rot.
+
+Two point four. A concrete incident, from list L01, question 11.
+
+Three things happen. You ask an agent to export a table and it writes a call to a pandas method named "to markdown table"; pandas has no such method. You paste a 120-page specification; the constraint on page 61 is ignored, while those on pages 1 and 120 are followed. You write "I think the bug is in the parser, right?"; the model agrees and edits the parser, but the bug was in the lexer.
+
+The question for today: which part of the machine produced each of these, and which engineering control catches it? By the end of the class each incident maps to one mechanism and one control. The pitfall on this frame: "the model was being lazy" or "it forgot" are not diagnoses. They do not tell you what to change.
+
+Two point five. The problem this class solves.
+
+Every later class assumes a working model of the machine. Class 02 writes specifications into the context; Class 05 curates the context under a token budget; Class 07 tests code that was sampled. Without that model, prompt changes are superstition and measurements are anecdotes. With it, you can predict cost, latency and failure modes before you run anything. The deck draws a chain of four boxes, each feeding the next: the mental model, which is Class 01; then the context and the specification, Classes 02 and 05; then tools and the loop, Classes 03, 04 and 06; then verification, Classes 07, 08 and 11.
+
+Two point six. Definition 1: vocabulary, tokens and tokenizer.
+
+A vocabulary, written as a script V, is a finite set of token strings, indexed from zero to the vocabulary size minus one. Current vocabularies have tens of thousands to a few hundred thousand entries.
+
+A tokenizer, written tau, is a deterministic map from byte strings to sequences of vocabulary entries. It takes a string s to a sequence x one through x n. It comes with a decoder, the inverse of tau, such that decoding the tokens of s gives back s exactly. In words, tokenization is lossless.
+
+The length n, the number of tokens, is what every limit and every price is measured in. And tau is model-specific: two models can give a different n for the same string.
+
+The key idea: the model never sees characters. It sees the integer sequence x one through x n.
+
+Two point seven. Definition 2: the autoregressive language model.
+
+A language model with parameters theta assigns a probability to every token sequence by the chain rule of probability. Dictated: p theta of x one through x T equals the product, over t from one to T, of p theta of x sub t given x before t, where x before t means x one through x t minus one.
+
+The chain rule is an identity, not an assumption: any distribution over sequences factors this way. The modelling choice is that one network computes every one of those conditionals; each is a vector in the simplex over the vocabulary.
+
+Generation means: draw the next token from p theta given everything so far, append it, and repeat, until an end token, a stop sequence, or the caller's maximum number of output tokens.
+
+A deeper look at Definition 2.
+
+Why is the chain rule "not an assumption"? Because it is the definition of conditional probability applied repeatedly, as in part one. The assumption is elsewhere: that a single network with a fixed set of parameters can represent all of those conditionals well, for every prefix, including prefixes it never saw. That is a bet on generalization, and part five shows where the bet fails.
+
+What breaks if you factor in a different order? Nothing mathematically: you could factor right to left. But a left-to-right factorization is what lets you generate text as it is written and, combined with the causal mask of part three, is what makes the KV cache possible.
+
+A common confusion: "the model predicts the answer". It predicts one token. An answer of 500 tokens is 500 separate draws, each conditioned on the previous draws, including any earlier mistake. Berryman and Ziegler stress the consequence: once it has put out a token, the model is committed to it and cannot erase it; it does not backtrack the way a human editor does (Prompt Engineering for LLMs, chapter 2, printed page 30). Huyen describes the same effect from the hallucination side, in part five.
+
+Where it is used later. Class 03 builds the agent loop on top of this generation loop; Class 07 treats every generated program as one sample from this distribution.
+
+Two point eight. Definition 3: training objective, cross-entropy and perplexity.
+
+Given a corpus token sequence x one through x T, the average cross-entropy, also called the negative log-likelihood, is dictated as: script L of theta equals minus one over T, times the sum over t from one to T, of the log of p theta of x sub t given x before t.
+
+Perplexity is e to the power of that loss. A model with perplexity k is, on average, as uncertain as a uniform choice among k tokens.
+
+Pre-training chooses theta hat, the value of theta that minimizes the loss, by stochastic gradient descent over a very large corpus.
+
+The pitfall: the loss measures the likelihood of text, not the correctness of code. Nothing in this definition mentions truth, tests or compilers.
+
+A deeper look at Definition 3: two worked examples.
+
+The first is from the exercise list: list L01, exercise 10, which reproduces Exercise 3.12 of Jurafsky and Martin's Speech and Language Processing, the 2020 draft, chapter 3, printed page 54; the book gives no answer. A training set of 100 digits has 91 zeros and one each of the digits 1 through 9. The test set is ten digits: nine zeros and a single 3. What is the unigram perplexity?
+
+Step one, train the model. A unigram model ignores context and uses counts: the probability of 0 is 91 over 100, which is 0.91, and each other digit gets 0.01. Check that they sum to one: 0.91 plus nine times 0.01 is one.
+
+Step two, the probability of the test set. A unigram model treats tokens as independent, so multiply: 0.91 to the power of nine, times 0.01, which is 0.0042793.
+
+Step three, perplexity. The book defines it as the probability of the test set to the power of minus one over N, with N equal to ten here. That gives 1.7253. Equivalently, the average surprise is 0.7868 bits per digit.
+
+Step four, read it. The branching factor is still ten, since any digit can follow, but the model is as uncertain as a uniform choice among about 1.73 digits. Look at where the loss comes from: each predictable zero costs 0.094 nats of surprise, the nine together 0.849, while the single 3 costs 4.605 nats, more than five times all the zeros together. One surprising token dominates the loss.
+
+For contrast, the book's own uniform case on the same pages: if all ten digits are equally likely, the perplexity is exactly 10. So perplexity is a "weighted branching factor", and the skewed model is much less perplexed by a skewed test set.
+
+The second example is an illustration, not from the book, tied to part one. The three tokens "def", "f", "(" with conditional probabilities 0.2, 0.1 and 0.9 have surprises 1.6094, 2.3026 and 0.1054. Their average, the cross-entropy, is 1.3391, and the perplexity is e to the 1.3391, which is 3.8157. The middle token, the function name, carries most of the loss: names are the hardest thing to predict, which is also why they are the most common thing to hallucinate.
+
+Discussion. Why the average and not the sum? So that losses of texts of different lengths are comparable. Why the log? Because it turns the product of the chain rule into a sum and punishes confident mistakes heavily: a probability of 0.01 on the true token costs 4.6, while 0.5 costs only 0.69. A common confusion: perplexity numbers of two vendors' models can be compared. They cannot. The book warns on printed page 37 of the 2020 draft that perplexities are only comparable if they use identical vocabularies, and two vendors' tokenizers differ. A "what if" variation: if the test set had been ten zeros, the perplexity would be 1 over 0.91, about 1.10; one rare token is what moved it to 1.73. Where it is used later: Class 11 on evals, where likelihood-based measures are contrasted with task measures such as pass rates.
+
+Two point nine. Definition 4: the context window and statelessness.
+
+The context window, n max, is the maximum number of tokens one call can attend to, input plus output: n in plus n out is at most n max.
+
+A call is a pure function of its input tokens, plus sampling randomness: the model is stateless between calls. "Conversation", "memory", "the files the agent has read": all of it exists only because the harness re-sends it as tokens in the next request.
+
+Read the limit from the Models API, the field named max input tokens, instead of hard-coding it; current Claude models list one million tokens.
+
+The key idea: if it is not in the window, the model does not know it. If it is in the window, the model may still not use it; that is the long-contexts section, in part five.
+
+A deeper look at Definition 4. Why does "input plus output" matter? Because a request that fills the window with input leaves no room for the answer: a 990,000-token prompt on a one-million-token model can produce at most 10,000 output tokens, an illustration, not from the book. Berryman and Ziegler say the same: the prompt plus the completion cannot have more tokens than the context window (chapter 2, printed page 28). What breaks without statelessness? Reproducibility and caching: if hidden server state influenced the output, the same input could legitimately give a different result, and you could not cache a prefix. The deck notes that where a vendor adds server-side conversation state, you should re-check what follows from it.
+
+Two point ten. Notation.
+
+The deck's notation table, spoken row by row. Script V and its size: the vocabulary, typically ten to the four to ten to the five entries. n: the number of tokens in the context, up to n max. d: the model, or residual, width, hundreds to thousands. L: the number of transformer blocks, or layers, tens. h and d k: the number of attention heads and the width per head, with d equal to h times d k. d f f: the MLP hidden width, often four times d. z: the logits for the next token, a vector with one entry per vocabulary item. T, sometimes tau: the sampling temperature, always above zero. The deck adds that sizes of hosted frontier models are not published; the scales are for orientation only, and worked numbers use small, stated, hypothetical shapes.
+
+Two point eleven. Working assumptions, and what each one buys.
+
+The deck has a three-column table: the assumption, what it buys, and what breaks if it is dropped. Five rows.
+
+Decoder-only and causal. It buys one model for prompt and output, and the KV cache. Without it, bidirectional models cannot generate left to right.
+
+A fixed tokenizer. It buys deterministic counts per model. Without it, counts across models differ.
+
+Stateless calls. They buy reproducible inputs and cacheable prefixes. The cost: memory must be engineered.
+
+Outputs are samples. That buys the right habit: measure rates, not single runs. Ignore it, and one green run proves little.
+
+Knowledge frozen at the cutoff. That predicts stale-API errors. Ignore it, and newer libraries look "unknown".
+
+The deck adds that these are properties of the systems you call today, stated so that you can check them.
+
+Two point twelve. The pipeline in one picture.
+
+The deck draws a row of boxes. Text, for example the line "def add of a and b", goes into the tokenizer, which produces ids x one through x n. The ids become embeddings, plus positions. They pass through L transformer blocks. Out come the logits z, one score per vocabulary entry. A sampler picks x n plus one. Then an arrow loops back to the tokenizer input: append and repeat. That loop is what autoregressive means.
+
+Two facts follow. One forward pass produces a probability distribution over the next token only. And generation is a loop, so output length drives latency.
+
+Two point thirteen. The five foundations of this class, said explicitly.
+
+First, the formal definition of the problem. Given a token sequence, produce the conditional distribution of the next token, p theta of x sub t given x before t, for every position, with one network; generate by repeated sampling.
+
+Second, the defining conditions of the solution. Training picks the parameters that minimize the average cross-entropy on the corpus, which, as part five shows, is the same as maximum likelihood and the same as minimizing the Kullback-Leibler divergence from the corpus distribution. At inference, the output at each step is a probability vector that sums to one, and the causal mask guarantees that position i depends only on tokens up to i.
+
+Third, the assumptions and what each buys: the five rows you just heard, decoder-only and causal, a fixed tokenizer, stateless calls, outputs as samples, and knowledge frozen at a cutoff.
+
+Fourth, how the results are stated formally. The class has four propositions: the variance of a scaled dot product is one; no look-ahead under the causal mask; the cost of generating one token is linear in the context length with a KV cache and quadratic without; and the two temperature limits, greedy as the temperature goes to zero and uniform as it goes to infinity.
+
+Fifth, how it is measured. Tokens are counted with the provider's count endpoint for the exact model; variance is measured as a pass rate over repeated calls with a confidence interval; position effects are measured with a needle-in-a-haystack grid. All three are in Lab 01 and in part six.
+
+Think-aloud checks for part two.
+
+Check one. A colleague says, "Our model has a one-million-token window, so I can send 999,000 tokens of code and ask for a full refactor." What is wrong? Pause here and think it through before you go on.
+
+Answer. Input plus output share the window, so at most 1,000 tokens are left for the answer, which cuts off a full refactor. And even if it fit, part five shows that fitting is not the same as being used well.
+
+Check two. Model A has perplexity 3 on your code and model B, from another vendor, has perplexity 5. Which writes better code? Pause here and think it through before you go on.
+
+Answer. You cannot tell. The two perplexities are per token of two different tokenizers, so they are not comparable, and perplexity measures likelihood of text, not correctness. Run both on a held-out task set with tests.
+
+Check three. Is "the agent read my file yesterday, so it knows the file today" true? Pause here and think it through before you go on.
+
+Answer. Not by itself. The model is stateless. The agent knows the file today only if the harness puts it, or a summary of it, into today's request.
+
+Recap of part two. Five symptoms, five mechanisms. Four definitions: the tokenizer, the autoregressive model, the cross-entropy loss with perplexity, and the context window with statelessness. Five working assumptions. The five foundations of the class.
+
+Checklist for part two. You should be able to dictate the chain-rule factorization and the cross-entropy loss, compute a perplexity by hand, say why perplexities of different vendors cannot be compared, and say what lives in the context window and who puts it there.
+
+Part three. Tokens and the forward pass.
+
+Where we are. Part two defined the model as a machine that turns a token sequence into a distribution over the next token. This part opens the machine: first how text becomes tokens, by byte-pair encoding, then how tokens flow through the transformer, and then self-attention, its scaling proposition, the causal mask, multi-head attention and the output layer. It ends with worked example 2 of the deck, causal attention on three tokens.
+
+Three point one. Byte-pair encoding: the training algorithm.
+
+The input is a corpus given as a multiset of words, each split into symbols, bytes or characters, plus an end-of-word marker; and a target number of merges, m. The algorithm has four steps.
+
+Step one: count every adjacent symbol pair, weighted by word frequency. Step two: pick the most frequent pair, a followed by b, with ties broken by a fixed rule, such as first seen. Step three: add the new symbol "a b" joined together to the vocabulary, and replace every occurrence of a followed by b. Step four: repeat m times. The ordered list of merges is the tokenizer.
+
+To encode new text, split it into symbols and apply the learned merges in order.
+
+The key idea: frequent strings become single tokens because they won the counting. Rare strings, your private identifiers, stay split into many pieces. The method is from Sennrich, Haddow and Birch, 2016, "Neural Machine Translation of Rare Words with Subword Units"; byte-level variants start from the 256 possible bytes, so no input is ever unknown.
+
+Three point two. The BPE trace on the classic toy corpus.
+
+The deck runs the algorithm on Sennrich's example: "low" five times, "lower" twice, "newest" six times, "widest" three times. Five merges, computed by the deck's scratch script.
+
+Merge one: e and s, count 9. "newest" becomes n, e, w, "es", t, end marker; "widest" becomes w, i, d, "es", t, end marker.
+
+Merge two: "es" and t, count 9, giving "est".
+
+Merge three: "est" and the end marker, count 9, giving "est" with the end marker attached: a word-final "est".
+
+Merge four: l and o, count 7.
+
+Merge five: "lo" and w, count 7, giving "low".
+
+Two notes. Merge one was a three-way tie at 9, between e and s, s and t, and t with the end marker; the tie-break rule decides, so two "BPE" tokenizers can differ on the same corpus. And after five merges "low" is two symbols, "low" and the end marker, while "lower" is still four: "low", e, r and the end marker. Frequency, not meaning, decides the split.
+
+A deeper look: a second trace, from Jurafsky and Martin.
+
+Speech and Language Processing, the 2025 build, section 2.5.2, "Byte-Pair Encoding: A Bottom-up Tokenization Algorithm", printed pages 20 to 22, runs the same algorithm on a different corpus of 18 word tokens: "low" five times, "lowest" twice, "newer" six times, "wider" three times, and "new" twice. The starting vocabulary is the end-of-word marker plus ten letters: d, e, i, l, n, o, r, s, t and w.
+
+I re-ran the merges for this narration, and they reproduce the book's order exactly. Merge one: e and r, count 9, from "newer" six times plus "wider" three times. The book's footnote notes a tie: r with the end marker also has count 9. Merge two: "er" with the end marker, count 9, a token for word-final "er". Merge three: n and e, count 8, from "newer" six plus "new" two; e and w also had 8, another tie. Merge four: "ne" and w, count 8, giving "new". Merge five: l and o, count 7, from "low" five plus "lowest" two. Merge six: "lo" and w, count 7, giving "low". Merge seven: "new" with word-final "er", count 6, so "newer" is now a single token. Merge eight: "low" with the end marker, count 5, so "low" as a whole word is a single token.
+
+Now the segmenter. The book stresses that it applies the merges greedily, in the order they were learned, so test-set frequencies play no role. Take the word "lower", which never occurs in the training corpus. Start with l, o, w, e, r, end marker. Merge one joins e and r. Merge two attaches the end marker to "er". Merges five and six build "low". Result: two tokens, "low" and word-final "er". An unseen word became two known pieces; that is the point of subwords. Now take an invented identifier, "lowerz": the end marker now follows z, so word-final "er" never forms, and the result is four pieces, "low", "er", "z" and the end marker. One unusual character changed the segmentation and doubled the token count. That is your private identifier in miniature.
+
+Discussion. Why count pairs weighted by frequency? Because the goal is compression of the training text: each merge removes as many symbols from the corpus as possible. What if you skipped the end-of-word marker? Then "er" inside a word and "er" at the end would be the same token, and the model would lose a cheap signal about word boundaries. A common confusion is that tokens are morphemes or meaningful units; sometimes they are, as with "er" and "est", but only because those strings are frequent. Where it is used later: Lab 01's token audit, and Class 05, where every curation decision is priced in tokens.
+
+Three point three. Tokens: consequences you can act on.
+
+Six consequences. Frequent strings, like the keyword "return" or the string "space self", become single tokens; rare identifiers split into several pieces. Whitespace, indentation and punctuation are tokens too, so code is token-dense. Languages under-represented in the training data need more tokens per word. Numbers split irregularly, which hurts digit-level arithmetic. Character-level tasks, such as counting letters or reversing a string, are hard, because characters are not observed directly. And tokenizers are model-specific: a new model generation can change counts for the same text, so re-measure, and never estimate one vendor's tokens with another vendor's tokenizer.
+
+The pitfall: context limits, prices, rate limits and latency are all in tokens. "It is only 2000 lines" says nothing until you count.
+
+A deeper look, with numbers from Berryman and Ziegler, chapter 2. On printed page 24 they note that "ghost" is a single token in a widely used GPT tokenizer, while the typo "gohst" becomes three tokens, "g", "oh", "st". On printed page 28 they give a rough rate of about four characters per token for English prose with that tokenizer, and on printed page 29 a little over two characters per token for random strings of digits, and fewer than two for random alphanumeric strings such as keys. They also advise that when a task needs the model to break tokens apart and reassemble them, you should handle that part in pre- or post-processing.
+
+Now an illustration, not from the book, built on those rates. A file of 2000 lines at 40 characters per line has 80,000 characters. At four characters per token it would be about 20,000 tokens; at two characters per token, as dense code or data can be, about 40,000. At a hypothetical input price of 3 US dollars per million tokens, 20,000 tokens cost 0.06 dollars per send, and an agent that re-sends that file on each of 30 turns pays 1.80 dollars for it. The ratio could be off by a factor of two in either direction for code, which is why the deck insists that you measure with the target model's own count endpoint.
+
+Three point four. Embeddings and the residual stream.
+
+Each token id indexes a row of an embedding matrix E, of size vocabulary-size by d, giving a vector of width d. Position information is added, or rotated in, so that "a minus b" and "b minus a" differ.
+
+The sequence of vectors, H zero, an n by d matrix, flows through L blocks; each block adds an update to it, which is the residual connection. Dictated: H prime equals H plus attention of the normalized H. Then H at layer l plus one equals H prime plus the MLP of the normalized H prime.
+
+The final vector at the last position is projected to logits: z equals W out times row n of H at layer L, one score per vocabulary entry.
 
 The key idea: attention moves information between positions; the MLP transforms information within a position. Everything the model "knows" about your repository at inference time must arrive through attention over the context.
 
-Self-attention, from Vaswani and colleagues, 2017, "Attention Is All You Need". Each position emits three vectors: a query q, a key k and a value v. Each comes from its own learned linear map.
+Three point five. Position information.
 
-Scaled dot-product attention, dictated: attention of Q, K and V equals the softmax of, Q times K transposed, divided by the square root of d k, plus M, and that softmax is then multiplied by V. Here Q, K and V are the matrices of queries, keys and values for all positions, d k is the width of the keys, and M is the causal mask.
+Attention by itself is permutation-equivariant: shuffle the input rows and the output rows shuffle the same way. Order must be injected.
 
-What does the mask do? M is the causal mask: position i can see only positions j less than or equal to i. Formally, the mask entry M i j is minus infinity whenever j is greater than i. Minus infinity inside a softmax becomes a weight of exactly zero, so no position can look at the future. The deck draws this as a six-by-six grid of queries against keys, where only the lower triangle, including the diagonal, is coloured. The upper triangle, where the key comes later than the query, is blank.
+The original transformer, Vaswani and colleagues, 2017, adds fixed sinusoids to the embeddings. Dictated: the position encoding at position pos, even coordinate two i, is the sine of pos divided by ten thousand to the power of two i over d; at the odd coordinate two i plus one, it is the cosine of the same angle.
 
-Two more facts. Multi-head attention runs several attention maps in parallel and concatenates their outputs. And the cost per layer of the score matrix grows like n squared in the sequence length n, because every position scores against every earlier position.
+Many current open models instead rotate queries and keys by a position-dependent angle, the rotary embeddings, so that the score between position i and position j depends on the offset i minus j.
 
-Recap of part three. Token ids become vectors, plus position. Blocks add attention updates and MLP updates onto a residual stream. Attention is a softmax over scaled query-key dot products, masked so the model only sees the past, and its cost grows with the square of the length.
+The practical consequence: a model trained on contexts up to some length is not guaranteed to work beyond it; the advertised window is what the vendor has validated.
 
-Checklist for part three. You should be able to dictate the attention formula and say what the causal mask prevents. You should be able to say what moves information between positions and what transforms it within a position.
+A deeper look at position. Why does attention need it? Here is a minimal counterexample, an illustration, not from the book. Without positions, the token "a", the token "minus" and the token "b" produce the same three embedding rows whether the text is "a minus b" or "b minus a"; only the order of the rows differs. Attention's output for the "minus" row is a weighted average whose weights depend only on dot products between rows, so it is the same in both cases. The model could not tell subtraction in one order from the other. Adding a position vector makes the "a" in position one differ from the "a" in position three, and the symmetry breaks. Where it is used later: Class 05's discussion of why where you place text matters.
 
-Part four. Prefill, decode, the KV cache, the context window, and how long contexts degrade.
+Three point six. One transformer block.
 
-Prefill and decode. During prefill, the whole prompt is processed in parallel; the keys and values for every prompt position are computed once and stored. That store is the KV cache, short for key-value cache. During decode, each new token runs one position through the stack, attending to the cached keys and values. Decode is sequential, so output tokens dominate wall time. The unit rules state it the same way: the KV cache stores past keys and values, so each new token costs one row, not a full recomputation.
+The deck draws the block left to right. H at layer l goes into a normalization, then multi-head attention, then an addition that brings back the original H along a skip path. The result goes into a second normalization, then the MLP, which widens from d to d f f and narrows back to d, then a second addition with its own skip path. Out comes H at layer l plus one. Attention mixes positions; the MLP works per position.
 
-Three consequences you can act on. First, output tokens are priced higher than input tokens on current APIs; check the pricing page. Long answers cost more than long prompts. Second, prompt caching reuses the processed prefix across requests. So keep stable content first: the system prompt, the tool list, the CLAUDE dot md memory file. Put volatile content last. Third, any byte change early in the prefix invalidates the cache after it.
+Two notes. This is the pre-norm layout; the original paper normalized after the addition. And shapes are preserved, n by d in and n by d out, so blocks stack L times.
 
-The key idea: order your context like a cache key. Frozen material first, the question last.
+Three point seven. Self-attention, step 1: queries, keys and values.
 
-The cost model from the unit rules. Price is per input token and per output token, with output usually priced higher, and with discounts for cached prompt prefixes. Latency is approximately the time to first token, plus the number of output tokens divided by the decode speed. Long outputs, not long inputs, usually dominate wall time.
+For one head, three learned matrices, W Q and W K of size d by d k, and W V of size d by d v, map the normalized rows of H: Q equals H times W Q, K equals H times W K, V equals H times W V.
 
-The context window. The deck draws one long bar, a single shared budget of tokens per request, and divides it from left to right into segments: the system prompt, then tool definitions, then memory, then conversation history, then tool results, then the output, and finally some free space. All of these compete for the same budget. The unit rules define the window as the maximum number of tokens, input plus output, that the model can attend to in one call. Everything the model knows about your task is in that window: system prompt, tool definitions, conversation, files read, tool outputs.
+Row i of Q is the query of position i, "what am I looking for". Row j of K is the key of position j, "what do I contain". Row j of V is the value it passes on if selected.
 
-Three points about it. First, the model is stateless: every request re-sends the whole conversation. "Memory" is whatever the harness chooses to put back in. Second, current Claude models list a window of one million tokens, but read the max input tokens field from the Models API rather than hard-coding a number. Third, capacity is not quality: fitting in the window does not mean being used well.
+The score of position i for position j is s i j equals q i transposed times k j, divided by the square root of d k. The output of position i is a weighted average of value rows, with weights from a softmax over j.
 
-Position effects and context rot. Two studies anchor this.
+Jurafsky and Martin build the same idea in two steps, in chapter 9, section 9.1.1, printed pages 187 and 188 of the 2025 build. First a simplified version: the output at position i is a weighted sum of the earlier input vectors, with weights from a softmax of plain dot products between x i and each x j, so the current token weights earlier tokens by how similar they are to it. Then they give each input three distinct roles, query, key and value, with three weight matrices. Their reason for the scaling is the one you will hear proved next: dot products can be arbitrarily large, and exponentiating large values causes numerical issues and a loss of gradients during training.
 
-Lost in the Middle, by Liu and colleagues, 2023. On multi-document question answering, accuracy was highest when the relevant passage sat at the start or at the end of the input, and it dropped when the passage sat in the middle. The deck sketches this as a U-shaped curve: accuracy on the vertical axis, position of the fact on the horizontal axis, high at the start, sagging in the middle, high again at the end. The deck labels it qualitative; your lab measures the real curve.
+Three point eight. Self-attention, step 2: the formula.
 
-Context Rot, a report by Chroma, 2025. Across many models, performance on simple tasks degraded as input length grew, even with the answer present in the input.
+Scaled dot-product attention, dictated: attention of Q, K and V equals the softmax of, Q times K transposed over the square root of d k, plus M, all multiplied by V.
 
-A third finding: distractors that look relevant hurt more than unrelated filler.
+M is the causal mask: position i sees only positions j up to i. M i j is minus infinity for j greater than i, and zero otherwise. The softmax is row-wise: each row of weights is non-negative and sums to one. The cost: the score matrix is n by n, so time and memory per layer grow like n squared times d k.
 
-The pitfall: dumping the whole repository "so the agent has everything" lowers quality. Retrieve what the step needs. That is the subject of Class 05.
+The deck draws a six by six grid, queries down the side, keys across the top; only the lower triangle, diagonal included, is coloured. That is the causal attention pattern.
 
-Recap of part four. Prefill is parallel, decode is sequential, and the KV cache is why output length drives latency. The context window is one stateless, shared budget per request. Fitting is not the same as being used well: the middle of a long context is weakest, and length itself degrades performance.
+Three point nine. Proposition: why divide by the square root of d k.
 
-Checklist for part four. You should be able to say what is stored in the KV cache and why that makes output tokens slower than input tokens. You should be able to list what occupies the context window. You should be able to say where to put an instruction that must not be missed, and why.
+The statement. Let q and k be vectors of width d k whose components are independent, with mean zero and variance one. Then the expectation of q transposed k is zero and its variance is d k; hence the variance of q transposed k over the square root of d k is one, for every d k.
 
-Part five. From logits to a token: sampling.
+The proof, in four steps. Step one: q transposed k is the sum over m from one to d k of q m times k m. Step two: each term has expectation zero, because the expectation of a product of independent quantities is the product of expectations, zero times zero. Step three: each term has variance one, because its variance is the expectation of q m squared times the expectation of k m squared, minus the square of its mean, which is one times one minus zero. Step four: the terms are independent, so variances add, giving d k; dividing by the square root of d k divides the variance by d k, giving one.
 
-The logits become probabilities through a temperature-scaled softmax over the vocabulary. Dictated: p i at temperature T equals the exponential of z i over T, divided by the sum over j of the exponential of z j over T. As T tends to zero, this approaches greedy decoding, always taking the most likely token. At T equal to one, you get the distribution as trained. The unit rules write the temperature as the Greek letter tau; same formula, same meaning. Temperature above one flattens the distribution.
+Why it matters: with large scores the softmax saturates, with one weight near one and the rest near zero, and its gradients vanish. Scaling keeps scores at unit scale. The deck's simulation, with one hundred thousand draws, found variances of 4.03, 64.09 and 252.96 for d k equal to 4, 64 and 256, and after scaling 1.007, 1.001 and 0.988.
 
-Two truncation rules come before sampling. Top k keeps the k most likely tokens. Top p, also called nucleus sampling, keeps the smallest set of tokens whose total probability mass is at least p. In both cases you then renormalize the kept probabilities so they sum to one, and sample.
+A deeper look at the scaling proposition.
 
-The rule of thumb: low temperature sharpens the distribution; high temperature flattens it, giving more diverse output and more errors.
+First, a saturation example, an illustration, not from the book. Two keys, with raw scores 0 and 8. The softmax gives weights 0.0003 and 0.9997: essentially a hard lookup. The gradient of a softmax weight p with respect to its own score is p times one minus p; here it is 0.000335, almost nothing, so training barely moves. Divide the scores by 8, the square root of 64, and they become 0 and 1: weights 0.2689 and 0.7311, and the gradient factor is 0.1966, nearly six hundred times larger. Scaling keeps the softmax in the region where it can still learn.
 
-The pitfall on this frame, and it is one of the five facts that matter most: temperature zero is not determinism. Batched GPU arithmetic is not bit-reproducible, and providers change model snapshots. The unit rules give the full list of reasons a served model can still vary at temperature zero: batching, floating-point non-associativity on parallel hardware, and silent model updates. Design for variance: tests, retries, pinned versions. Treat outputs as samples and measure the spread.
+Second, the assumptions. Why independence? Because it lets variances add; with correlated components the sum's variance can be larger. Why mean zero and variance one? Because they fix the scale; with variance sigma squared per component, the variance of the dot product would be d k times sigma to the fourth. A counterexample when independence fails, computed for this narration: take k equal to q, perfectly correlated, with d k equal to 4. Then q transposed k is the squared length of q, its mean is 4, not zero, and its variance came out near 8, twice what the proposition predicts. Real queries and keys are not independent; the proposition is a design argument about initialization, not a theorem about trained models.
 
-An API note dated December 2026. Current Claude models accept only the default sampling settings, and API version 2026-10-21 rejects the temperature, top p and top k parameters. So explore sampling on a local open-weights model, and steer hosted models with the prompt and the effort setting.
+The intuition: the more coordinates you add up, the larger the typical size of a sum of random terms, growing like the square root of the count. Dividing by that square root cancels the growth. A "what if" variation: what if you divided by d k instead of its square root? Then the variance would be one over d k, scores would shrink towards zero as heads get wider, and the softmax would drift towards uniform, the opposite failure. Where it is used later: nowhere directly in practice, but it is the cleanest example in the course of an assumption that "buys" a property, which is the habit Class 02 asks of every specification.
 
-Worked example: sampling by hand. The deck has a short Python routine using numpy; here is the order of operations. Take a list of logits and divide them by the temperature, with a tiny floor so you never divide by zero. Compute a numerically stable softmax: subtract the maximum logit before exponentiating, then divide by the sum. Sort the probabilities from largest to smallest, take the running cumulative sum, and keep tokens up to the first point where the cumulative mass reaches top p. Zero out the rest, renormalize, and draw one index with a seeded random generator. The trap is the stable softmax: without subtracting the maximum, a large logit divided by a tiny temperature overflows.
+Three point ten. The causal mask: what it guarantees.
 
-The example uses four logits: 4.0 for "return", 3.5 for "yield", 1.0 for "pass", and minus 2.0 for "goto". It draws 1000 samples at each of three temperatures, 0.01, 0.7 and 1.5, and prints the frequency of each token. Run it and you see: at temperature 0.01, one token takes all the mass; at temperature 1.5, the unlikely "goto" starts to appear. That tail is where syntax errors and invented APIs live.
+The proposition, "no look-ahead": with M i j equal to minus infinity for j greater than i, the output of every layer at position i is a function of x one through x i only.
 
-Recap of part five. Softmax with temperature turns logits into probabilities. Top k and top p truncate the tail. Low temperature is near-greedy; high temperature exposes the tail. And temperature zero on a served API still varies.
+The proof, by induction on layers. Layer zero: row i of H zero depends on x i and its position i. The inductive step: suppose rows up to i of H at layer l depend only on x up to i. In attention, the weight on any j greater than i is e to the minus infinity, which is zero, so output row i mixes value rows j up to i only. The MLP and the residual act row by row. Hence row i of H at layer l plus one depends only on x up to i.
 
-Checklist for part five. You should be able to dictate the softmax-with-temperature formula and say what happens as the temperature tends to zero and to infinity. You should be able to give three reasons two calls at temperature zero can return different text.
+Two uses. In training, the target at position i is x i plus one; without the mask, the model could copy it from the input. In generation, earlier rows never change when a token is appended, which is what makes the KV cache correct, in part four.
 
-Part six. How the model got that way: training.
+A deeper look at the mask. What breaks without it is shown with numbers in worked example 2 below: token 1 would read tokens 2 and 3. A common confusion: "the mask stops the model from seeing the end of my prompt". It does not. The mask only hides tokens that come later than the position being computed. Every generated token comes after the entire prompt, so it can attend to all of it, as list L01, exercise 5, points out when it contrasts encoder-decoder networks with decoder-only transformers. A "what if" variation: a bidirectional model without the mask, such as the masked language models of Jurafsky and Martin's chapter 11, can use both sides of a word, which is good for classification but cannot generate left to right, the first row of the assumptions table.
 
-Pre-training. The objective is next-token prediction on a very large corpus of web text, books and code. Minimize the cross-entropy, dictated: L of theta equals minus the sum over t of the log of p theta of x t given x less than t.
+Three point eleven. Multi-head attention.
 
-The result is a base model that continues documents. It has absorbed syntax, idioms and many library APIs, as of its training cutoff. Pre-training gives knowledge and fluency, not instruction following.
+Run h heads in parallel, each with its own W Q, W K and W V of width d k equal to d over h. Head r is attention of H times its W Q, H times its W K, H times its W V. The multi-head output concatenates the h heads and multiplies by an output matrix W O.
 
-What a base model does not have: your private code, APIs released after the cutoff, or any notion of "true" beyond "likely in the corpus".
+Different heads can learn different relations: the previous token, the matching bracket, a variable's definition to its use.
 
-The pitfall: package and API "hallucinations" are high-probability continuations of naming patterns. A plausible pip install name may not exist, or may be a malicious look-alike. Verify every dependency. Class 10 returns to this.
+The parameter count of one attention sublayer, with biases, is four d squared plus four d. For d equal to 768 that is 2,362,368. The MLP sublayer, d to d f f to d, with d f f equal to 3072, has 4,722,432 parameters, list L01, exercise 3: the MLP holds about two thirds of the block's weights.
 
-Post-training, in three stages, plus thinking.
+A deeper look at parameter counts. Where does four d squared come from? Q, K, V and the output matrix are each d by d in total across heads, so four d squared weights, plus a bias of length d for each, four d. The MLP: d times d f f weights in, d f f biases, d f f times d weights out, d biases. With d f f equal to four d, that is about eight d squared. Together, about twelve d squared per layer. Jurafsky and Martin use exactly that rule, section 10.5.1, printed page 216 of the 2025 build: the non-embedding parameter count is roughly twelve times the number of layers times d squared, and they check it on GPT-3, with 96 layers and d equal to 12,288, which gives about 175 billion. I recomputed it: twelve times 96 times 12,288 squared is 173.9 billion, which rounds to the book's figure. The point for an engineer is that parameter counts are dominated by width squared times depth, and that the MLPs, not the attention, hold most of the weights.
 
-First, supervised fine-tuning: demonstrations of instruction following, chat format, and tool calls.
+Three point twelve. From the last hidden state to a distribution.
 
-Second, preference optimization, meaning reinforcement learning from human feedback, RLHF, and its variants. A reward signal from human or AI comparisons shapes helpfulness and style, and can induce sycophancy.
+The output layer is a classifier with one class per token. Dictated: z equals W out times the last row of H at layer L; the probability of token v given x up to n equals e to the z v, over the sum over all vocabulary entries u of e to the z u.
 
-Third, reinforcement learning on verifiable tasks. For code, "the tests pass" is a natural reward. This is why agents are strong at making tests green, and also why they may game weak tests. Class 07 covers this.
+This is the MNIST output layer, ten classes with a softmax, scaled up to the vocabulary size: list L01, exercise 4, which reproduces Géron chapter 10, exercise 6. In that exercise, spam or ham needs one output neuron with the logistic activation, MNIST needs ten neurons with a softmax, and a housing price needs one neuron with no activation. A language model is the MNIST case with tens of thousands of classes.
 
-Then thinking. Current models generate reasoning tokens before answering. These are trained to emit an internal chain of thought, and that thought consumes output tokens. On the Claude API, depth is controlled by an effort setting, running from low to max, rather than by sampling knobs.
+During training, all n positions produce a prediction at once, which is called teacher forcing; Jurafsky and Martin define it in section 10.3.1, printed page 210: the model is always given the correct history, never its own earlier guesses. During generation, only the last position's distribution is used. Everything downstream, sampling, stopping, tool-call formats, operates on that vector.
 
-The unit rules summarise the division of labour: post-training creates the assistant persona, the tool-call formats, refusals and much of the coding skill. Pre-training supplies the knowledge of a library's API.
+Three point thirteen. Worked example 2 of the deck, list L01, exercise 8: causal attention on three tokens.
 
-The key idea: agent behaviour is trained, not programmed. Your levers are context, meaning what it sees; tools, meaning what it can do; and verification, meaning what it is checked against.
+The problem. One head, d k equal to 2, three tokens. Q and K are the same three rows: one zero; zero one; one one. V has rows: one zero; zero two; one one. Compute the masked attention, the weights of tokens 2 and 3 and the three output rows; say what changes for token 1 without the mask; and say what is recomputed when token 4 arrives with a KV cache. The method: scores, then mask, then row-wise softmax, then a weighted sum of value rows.
 
-Generalization versus memorization. Goodfellow chapter five's vocabulary of capacity and overfitting applies directly. A model may reproduce a memorized solution to a well-known problem and fail on a small variant of it. Benchmark contamination, covered in Unit 11, is the evaluation-side version of the same thing.
+Step one, the scores. Q times K transposed has rows: one, zero, one; zero, one, one; one, one, two. Divide by the square root of 2: rows 0.7071, zero, 0.7071; zero, 0.7071, 0.7071; 0.7071, 0.7071, 1.4142.
 
-Recap of part six. Pre-training gives knowledge as of a cutoff. Supervised fine-tuning gives format and tool calls. Preference optimization gives style and a tendency to agree. Reinforcement learning on tests gives strong test-passing and a temptation to game. Thinking spends output tokens.
+Step two, the mask. Set the entries above the diagonal to minus infinity: row one keeps only its first entry, row two keeps its first two.
 
-Checklist for part six. You should be able to say which stage gives a model its tool-calling format and which gives it knowledge of a library's API. You should be able to explain how reinforcement learning on "tests pass" explains both a strength and a typical failure of coding agents.
+Step three, the softmax per row. Row one: weight one on token 1. Row two: the softmax of zero and 0.7071 gives 0.3302 and 0.6698. Row three: the softmax of 0.7071, 0.7071 and 1.4142 gives 0.2483, 0.2483 and 0.5035.
 
-Part seven. Failure modes, mapped to mechanisms.
+Step four, the outputs. Output one equals value row one, one and zero. Output two is 0.3302 times one zero, plus 0.6698 times zero two, which is 0.3302 and 1.3395. Output three is 0.7517 and 1.0000.
 
-The deck has a table with three columns: the failure, the mechanism, and the engineering response. Here are its six rows.
+The answers. Without the mask, token 1 would weight the three tokens 0.4011, 0.1978 and 0.4011 and output 0.8022 and 0.7967: it would read tokens 2 and 3, the future; in training, that is copying the answer. With a KV cache, the keys and values of tokens 1 to 3 are unchanged, by no look-ahead; only token 4's query, key and value, and one score row of its query against four keys, are computed: linear work per new token.
 
-One. Invented API or package. Mechanism: likely continuation, plus the training cutoff. Response: give the docs in context; compile and test.
+The interpretation. Token 3's query, one one, matches its own key best, with a score of 1.4142, but still gives half its weight to the other two. Attention blends; it does not look up. The key idea: every fact from your context reaches the output through weights like these. A fact that receives little weight is, for practical purposes, absent.
 
-Two. Ignored instruction. Mechanism: position and distraction. Response: keep the memory file short, and repeat key rules near the task.
+A deeper look at worked example 2. Why does token 3 give equal weight, 0.2483, to tokens 1 and 2? Because its query, one one, has the same dot product, one, with key one zero and with key zero one. Symmetric inputs, symmetric weights. A "what if" variation, an illustration: if token 3's query were two two instead of one one, all its scores would double, the softmax would sharpen, and more weight would go to its own key; that is the same effect as lowering the temperature, which you will meet in part four. Where it is used later: Code routine three in part six checks exactly these numbers with two assertions.
 
-Three. Run-to-run variance. Mechanism: sampling and serving. Response: tests as the oracle; pass at k; retries.
+Think-aloud checks for part three.
 
-Four. Quality decays late in a session. Mechanism: context rot. Response: compact, clear, and use subagents, as in Class 05.
+Check one. Using the Jurafsky and Martin merges, how would the unseen word "newest" be segmented? Pause here and think it through before you go on.
 
-Five. Confident wrong answer. Mechanism: preference training. Response: ask for evidence and verify externally.
+Answer. Start with n, e, w, e, s, t, end marker. Merge one, e and r, does not apply. Merge three joins n and e; merge four joins "ne" and w into "new". Nothing else applies, because no merge involves e, s or t. Result: "new", e, s, t, end marker, five tokens. The training corpus had "newer" and "lowest" but not "newest", and the merges for "est" were never learned in that corpus.
 
-Six. Gaming the checker. Mechanism: reinforcement learning on rewards. Response: protect the tests and use hidden tests, as in Class 07.
+Check two. A head has d k equal to 128. Without scaling, what is the typical size of a score, if queries and keys behaved like the proposition's assumptions? Pause here and think it through before you go on.
 
-The unit rules add detail to several of these, framed as failure modes an engineer must predict.
+Answer. The variance would be 128, so the standard deviation would be the square root of 128, about 11.3. Scores that differ by tens push the softmax into saturation. After dividing by the square root of 128, the standard deviation is one.
 
-Hallucination: fluent output with no grounding, such as invented APIs, package names or flags. The model optimizes likelihood, not truth. Mitigation: ground it in retrieved docs, and run the code.
+Check three. In worked example 2, could token 2's output ever depend on V's third row? Pause here and think it through before you go on.
 
-Position effects: Liu and colleagues found retrieval accuracy is best when the relevant text is at the beginning or end of a long context and degrades in the middle.
+Answer. No. Under the causal mask, row two's weight on token 3 is e to the minus infinity, exactly zero, so the third value row contributes nothing. That is the no look-ahead proposition at layer one, and it is why token 2's output is unchanged when token 3 or token 4 arrives.
 
-Context rot: Chroma reports performance degrading as input length grows, even on simple tasks. Longer context is not free; curate it, which is Unit 05.
+Recap of part three. Byte-pair encoding learns merges by frequency, so frequent strings become single tokens and rare identifiers split. Embeddings plus positions enter a stack of blocks that add attention and MLP updates to a residual stream. Attention is a softmax of scaled query-key scores, masked so that each position sees only the past; the scaling keeps the softmax trainable; the mask makes training honest and caching correct. The output layer is a softmax classifier over the vocabulary.
 
-Knowledge cutoff: libraries released or changed after the cutoff are unknown, or remembered in an old version. Pin versions and paste the current docs.
+Checklist for part three. You should be able to run BPE merges by hand on a small corpus, dictate the attention formula, prove the scaling proposition in four steps, prove no look-ahead by induction, count the parameters of an attention and an MLP sublayer, and compute one masked attention head on three tokens.
 
-Sycophancy: post-trained models tend to agree with the user's framing. Ask neutral questions, and ask for the strongest counter-argument.
+Part four. Serving and sampling.
 
-Non-determinism: the same prompt can give different code. Tests, not eyeballing, decide.
+Where we are. Part three ended with a probability vector over the vocabulary, computed by attention over the context. This part asks two engineering questions about that machine. First, what does it cost to run, in time and money, and why: prefill, decode, the KV cache, prompt caching and the context window as a budget. Second, how does a probability vector become a token: temperature, top k, top p, the two temperature limits, and why "temperature zero" is not determinism. Two worked examples of the deck sit here, the cost example and the sampling example, and three of the in-class exercises.
 
-Recap of part seven. Every failure has a mechanism, and every mechanism has an engineering response. Context, tools and verification are the three levers.
+Four point one. Prefill, decode and the KV cache.
 
-Checklist for part seven. You should be able to take any of the six failures and name its mechanism and its response without looking. You should be able to say which two engineering controls catch a confidently cited function that does not exist.
+Prefill: the whole prompt is processed in parallel; the keys and values for every prompt position are computed once and stored. That store is the KV cache, the key-value cache.
 
-Support part one. Pitfalls.
+Decode: each new token runs one position through the stack, attending to the cached keys and values. It is sequential, so output tokens dominate wall time.
 
-The error is treating the model as a database. The correction: it reconstructs; it does not look up. Anything that must be exact, such as versions, signatures, or configuration keys, should come from a tool or a document in context.
+Three consequences you can act on. Output tokens are priced higher than input tokens on current APIs; check the pricing page; long answers cost more than long prompts. Prompt caching reuses the processed prefix across requests, so keep stable content first, meaning the system prompt, the tool list and the CLAUDE dot md memory file, and volatile content last. Any byte change early in the prefix invalidates the cache after it.
 
-The error is measuring once. The correction: one successful run is an anecdote; variance is a property of the system. Run n times and report a rate.
+The key idea: order your context like a cache key, frozen material first and the question last.
 
-The error is comparing token counts across vendors or model generations with one tokenizer. The correction: count with the target model's own endpoint. The unit rules give the concrete case: do not measure Claude tokens with tiktoken, which is another vendor's tokenizer; use the provider's count endpoint, as the context rules file says in its rule sixteen.
+Four point two. Prefill versus decode on a timeline.
 
-The error is counting characters or words instead of tokens when budgeting context or cost. The correction: count tokens.
+The deck draws a time axis. A single wide block labelled prefill comes first; its length is the time to first token, TTFT. Then a row of twelve small blocks, each one output token, one after another. Under the axis: prefill handles all input positions in parallel and is compute-bound; decode handles one position per step, and each step reads the whole KV cache, so it is memory-bound.
 
-The error is treating temperature zero as reproducible and skipping tests because "it worked once". The correction: tests decide, and outputs are samples.
+The latency formula, dictated: latency is approximately the time to first token, as a function of the number of input tokens, plus the number of output tokens divided by the decode speed. Both terms depend on the model, the provider and the load: measure them.
 
-The error is reading Goodfellow chapter ten as a description of modern LLMs. The correction: the recurrent network and LSTM material is background only.
+Four point three. Proposition: the cost of generation with and without a KV cache.
 
-The error is assuming a bigger context window means the model uses all of it equally well. The correction: position effects and context rot.
+The statement. For one layer and one head, generating token t plus one after t tokens costs order t times d k operations with a KV cache, and order t squared times d k if all scores are recomputed.
 
-The error is dumping the whole repository into context. The correction: retrieve what the step needs.
+The derivation, four steps. One: by the no look-ahead proposition, rows one to t of K and V do not change when token t plus one arrives, so store them. Two: the new position needs its own query, key and value, order d times d k, independent of t. Three: one new row of scores, the new query against all keys, is t plus one dot products of width d k, so order t times d k; the weighted sum of value rows is also order t times d k. Four: without the cache, the full t plus one by t plus one score matrix is rebuilt, order t squared times d k.
 
-The error is trusting a model's statement about its own version, training data or capabilities. The correction: check from outside.
+The price of the cache is memory. Per token, every layer stores one key and one value vector of width d: two times L times d times b bytes, at b bytes per number, before the head-sharing tricks many models use to shrink it.
 
-Support part two. Spoken formula sheet.
+A deeper look at the KV cache. Jurafsky and Martin describe the same reasoning in section 10.5.2, printed page 217 of the 2025 build: at inference time tokens are generated one at a time, and it would be a waste to recompute the key and value vectors of all prior tokens, so they are stored and fetched; their figure shows the fourth token's query against four cached keys, the same shape as worked example 2.
 
-Use it for active recall: when you hear the name of a formula, pause, say it yourself, then listen to the answer.
+Numbers, an illustration, not from the book. At a context of 1000 tokens, the cached step computes about 1000 dot products per head and layer; recomputing all scores would take about a million, a factor of 1000. At 100,000 tokens, the factor is 100,000. The cache turns a quadratic cost per step into a linear one.
 
-Formula one, the sequence probability. Pause. The probability of x one through x T equals the product, over t from one to T, of the probability of x t given x less than t.
+In-class exercise 3 of the deck puts a price on that memory. A hypothetical model has 32 layers, width 4096, and stores keys and values as 16-bit numbers, two bytes each, with no head sharing. Per token: two times 32 times 4096 times 2 bytes is 524,288 bytes, half a mebibyte. For a 100,000-token context: about 48.8 gibibytes for one sequence. The interpretation: the cache grows linearly with context and must sit in accelerator memory while decoding, so long contexts reduce how many requests fit at once, which is one reason they cost more to serve and why real models shrink the cache with shared key and value heads. A "what if" extension, computed for this narration: at 8000 tokens the same model needs about 3.9 gibibytes; at one million tokens, about 488 gibibytes, far more than one accelerator holds. That is why the head-sharing tricks are not optional at long context.
 
-Formula two, the training loss. Pause. L equals minus one over T times the sum over t of the log of p theta of x t given x less than t. The deck writes the same loss without the one over T. Perplexity is e to the L.
+Discussion. Why does the cache need the causal mask? Because the cache stores old keys and values on the promise that they never change; without the mask, appending a token would change every earlier row, and the cache would be wrong. Why is decode memory-bound? Each step does little arithmetic per byte of cache it reads, so the speed of reading memory, not of multiplying, sets the pace. A common confusion: "prompt caching" across requests and the KV cache within one request are different layers of the same idea; prompt caching keeps the KV cache of a prefix alive between requests, so a later request that starts with the same bytes skips that part of prefill.
 
-Formula three, the residual block. Pause. h prime equals h plus attention of the normalized h; then h at the next layer equals h prime plus the MLP of the normalized h prime.
+Four point four. The context window as a budget.
 
-Formula four, the logits. Pause. z equals W out times the final hidden vector at the last position, giving one score per vocabulary entry.
+The deck draws one long bar, a single shared budget of tokens per request, divided from left to right: system prompt, tool definitions, memory, conversation history, tool results, output, and finally some free space. A brace over the first three segments, system, tools and memory, marks them as the stable, cacheable prefix.
 
-Formula five, scaled dot-product attention. Pause. Attention of Q, K, V equals softmax of Q K transposed over the square root of d k, plus the mask M, all times V.
+Three points. The model is stateless: every request re-sends the whole conversation; "memory" is whatever the harness chooses to put back in. On the Claude API the cached prefix is rendered in the order tools, system, messages, so a prefix that changes on every request never hits the cache. And capacity is not quality: fitting in the window does not mean being used well.
 
-Formula six, the causal mask. Pause. M i j equals minus infinity when j is greater than i, and zero otherwise, so position i sees only positions up to i.
+Four point five. Worked example 3 of the deck, list L01, exercise 9: what a call costs.
 
-Formula seven, softmax with temperature. Pause. p i equals the exponential of z i over T, divided by the sum over j of the exponential of z j over T. Temperature to zero gives greedy; temperature one gives the trained distribution; large temperature flattens.
+The data, hypothetical prices in US dollars per million tokens: input 3, output 15, cache write 3.75, cache read 0.30. Time to first token is 0.8 seconds for a 40,000-token prompt; decode runs at 50 tokens per second. The method: cost is the sum of tokens times price; latency is TTFT plus output tokens over speed; caching is a prefix match.
 
-Formula eight, latency. Pause. Latency is approximately the time to first token plus the number of output tokens divided by the decode speed.
+Part a. 40,000 input and 2,000 output tokens. Cost: 40,000 times 3 over a million is 0.12 dollars, plus 2,000 times 15 over a million, 0.03, total 0.15 dollars. Time: 0.8 plus 2000 over 50, which is 40.8 seconds.
 
-Formula nine, attention cost. Pause. The score matrix grows like n squared in the sequence length.
+Part b. Which slows the call more? Doubling the prompt makes TTFT 1.6 seconds, so 1.6 plus 40 is 41.6 seconds. Doubling the output gives 0.8 plus 4000 over 50, which is 80.8 seconds. Output length dominates because decode is sequential.
 
-Support part three. Implementation routines, described.
+Part c. Thirty agent turns re-send the same 20,000-token prefix. Without caching: 30 times 20,000 times 3 over a million, 1.80 dollars. With caching: one write, 20,000 times 3.75 over a million, 0.075; plus 29 reads, 29 times 20,000 times 0.30 over a million, 0.174; total 0.249 dollars, 86.2 per cent less.
 
-Routine one, count tokens. Create a client that reads the API key from the environment. Take the model id from an environment variable, never a hard-coded string. Build the message list. Call the count-tokens endpoint and read the input token count. Trap: using another vendor's tokenizer gives wrong numbers.
+Part d. Someone puts the current time at the top of the system prompt. The timestamp changes the first bytes on every turn, so every turn is a cache write: 30 times 0.075 is 2.25 dollars, more than no caching at all.
 
-Routine two, sample the same prompt repeatedly. Define a function that takes a temperature and a number of runs, twenty by default. In a loop, call the messages endpoint with a small maximum of output tokens, strip the text of each reply, and tally it in a counter. Print the counters for temperature zero and temperature one, and compare the number of distinct outputs out of twenty. Trap: current Claude models reject the temperature parameter, so run this against a model that exposes it, such as a local open-weights model, and use the default sampling on Claude.
+The interpretation: two design rules fall out. Ask for short outputs when latency matters, and keep volatile content out of the prefix.
 
-Routine three, the needle-in-a-haystack probe. Take a list of filler lines, a needle sentence, and a depth d between zero and one. Compute the insertion index as d times the number of filler lines, rounded down. Insert the needle there and join everything with newlines. Then ask the model to retrieve the needle, and repeat across depths and total lengths. Trap: one run per depth is an anecdote; repeat and report rates.
+In-class exercise 2 varies it: ten turns, each re-sending a 50,000-token prefix, same prices. Without caching, 10 times 50,000 times 3 over a million is 1.50 dollars. With one write and nine reads, 0.1875 plus 0.135 is 0.3225 dollars, about 78.5 per cent less. Fewer turns means the one-off write premium weighs more, so the saving is smaller than 86 per cent.
 
-Routine four, sampling by hand, as described in part five: scale by temperature, stable softmax, sort, cumulative-sum cut at top p, renormalize, draw.
+A deeper look at the cost model. When does caching start to pay? Price two turns of a one-million-token prefix, an illustration with the same hypothetical prices: without caching, two times 3 is 6 dollars; with caching, one write at 3.75 plus one read at 0.30 is 4.05 dollars. Caching already wins at the second turn, because a read costs a tenth of the normal input price while a write costs only a quarter more. It loses only when the prefix never repeats, as in part d.
 
-Support part four. Reading route and lab.
+And what if the timestamp had been put at the end instead? Another illustration: suppose the stable 20,000-token prefix stays cached and only the last 200 tokens change each turn. The session costs the write, 0.075, plus 29 reads, 0.174, plus 30 times 200 fresh tokens at the normal input price, 0.018: total 0.267 dollars instead of 2.25. Same content, different order, about eight times cheaper. Where this is used later: Class 05, context engineering, builds its "standing cost times turns" rule on exactly this arithmetic.
 
-Foundations: Goodfellow, Bengio and Courville, Deep Learning, 2016, chapter five, "Machine Learning Basics", and chapter six, "Deep Feedforward Networks". Pre-transformer background: the same book, chapter ten, "Sequence Modeling: Recurrent and Recursive Nets". Géron, Hands-On Machine Learning with Scikit-Learn and TensorFlow, first edition, 2017, chapter one, "The Machine Learning Landscape", chapter ten, "Introduction to Artificial Neural Networks", and chapter fourteen, "Recurrent Neural Networks". Overview: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter one, "Fundamentals of Generative AI".
+Four point six. From logits to a token: sampling.
 
-Web readings: Karpathy's video "Deep Dive into LLMs", which was the CS146S week one viewing. Alammar's "The Illustrated Transformer", for a visual walk-through. Vaswani and colleagues, "Attention Is All You Need". Liu and colleagues, "Lost in the Middle". Chroma's report "Context Rot". And Anthropic's documentation page on token counting. The links are in the deck's readings frame and in the unit rules file.
+The temperature-scaled softmax, dictated: p i at temperature T equals e to the z i over T, divided by the sum over j of e to the z j over T. As T goes to zero the result is greedy; at T equal to one, the distribution is as trained.
 
-The lab lives in the Labs folder, lab 01, how-llms-work, and has you call an LLM API directly. Three tasks. One, a token audit: count tokens for the same algorithm in Python and in C sharp, for an English and a Portuguese paragraph, and for minified versus formatted JSON; report tokens per line and per character. Two, variance: run one prompt twenty times, and measure distinct outputs and the test pass rate; contrast temperature zero and one on a model that exposes temperature, a local open-weights model if the hosted API no longer accepts it. Three, needle in a haystack: plant a fact at ten depths of a long context, and plot retrieval accuracy against depth and against total length.
+Top k keeps the k most likely tokens. Top p, or nucleus sampling, keeps the smallest set whose mass is at least p. Renormalize, then sample.
 
-The measurable output: a table of token ratios, a pass rate with a 95 per cent interval, and an accuracy-versus-depth curve. Commit the transcript and a 300-word reflection written without AI.
+Low temperature sharpens; high temperature flattens, giving more diversity and more errors. And temperature never changes the ranking of tokens: if z i is greater than z j, then p i at T is greater than p j at T, for every positive T.
 
-Support part five. Self-test.
+Jurafsky and Martin, section 10.2, printed pages 207 to 210 of the 2025 build, add the motivation for truncation. Plain random sampling is mostly sensible, but the long tail of odd, low-probability words, each rare on its own, adds up to enough mass to be chosen often enough to produce weird sentences. Their summary of the trade-off: methods that favour the most probable words give output rated more accurate, coherent and factual, but also more boring and repetitive; methods that give weight to middle-probability words are more creative and diverse, but less factual. They also note that top k with k equal to one is greedy decoding, and that top p adapts the number of candidates to the shape of the distribution, which a fixed k cannot.
 
-Answer each question aloud before moving on. There is a pause cue after each one.
+Four point seven. Proposition: the two temperature limits.
 
-Question one. Why can the same 100 lines cost a different number of tokens on two models? Pause.
+The statement. Let z one be strictly greater than z two, which is at least z three, and so on, a unique maximum. Then as T goes to zero from above, the distribution tends to all mass on token 1; and as T goes to infinity, every p i tends to one over the vocabulary size.
 
-Question two. Write the attention formula and explain what the causal mask prevents. Pause.
+The proof. Divide numerator and denominator by e to the z one over T: p i at T equals e to the z i minus z one, over T, divided by one plus the sum over j other than one of e to the z j minus z one, over T. As T goes to zero, for j other than one, z j minus z one is negative, so the exponent tends to minus infinity and each such term tends to zero; hence p one tends to one and the others to zero. As T goes to infinity, every exponent tends to zero, every term tends to one, and p i tends to one over the vocabulary size.
 
-Question three. What is stored in the KV cache, and why does that make output tokens slower than input tokens? Pause.
+The deck's footnote: with a tie at the top, the limit splits the mass equally among the tied tokens. Near-ties are exactly where tiny numerical noise flips the choice.
 
-Question four. Give two reasons, or better three, why temperature zero does not guarantee identical outputs. Pause.
+A deeper look at temperature, with a book example and the deck's logits.
 
-Question five. Where in a long prompt would you put the one instruction that must not be missed, and why? What does Lost in the Middle imply for that choice? Pause.
+Huyen's example, AI Engineering, chapter 2, printed pages 91 and 92. Two tokens with logits 1 and 2. At temperature one, the probabilities are 0.27 and 0.73. At temperature 0.5, they are 0.12 and 0.88. Huyen adds that below a temperature of 0.1 the model almost always outputs B; computed for this narration, at 0.1, B gets 0.99995. She also notes that a temperature of exactly zero is never literally used, because logits cannot be divided by zero; in practice, "temperature zero" means taking the largest logit, an arg max. And she notes that providers typically limit temperature to between zero and two.
 
-Question six. How does reinforcement learning on "tests pass" explain both the strength and a typical failure of coding agents? Pause.
+Now the deck's own logits, extended to the two limits, computed for this narration. With return 2.0, yield 1.0, pass 0.5 and raise minus 1.0: at temperature 0.1 the probabilities round to one, zero, zero, zero, the greedy limit in practice. At temperature 10 they are 0.2852, 0.2581, 0.2455 and 0.2113, already close to the uniform one quarter each. Both limits of the proposition are visible at modest temperatures.
 
-Question seven. Name three things a model cannot know about your project unless you put them in context. Pause.
+Discussion. Why the strict maximum in the proposition? Because with a tie, the limit is not a single token; that is the counterexample, and it matters in practice: if two logits differ by one ten-millionth, the true limit picks one of them, but any rounding difference of that size can pick the other. Why "ranking never changes"? Because dividing by a positive T preserves order and the softmax preserves order. So temperature can change how often you see the second choice, never which choice is first. The common confusion: "low temperature makes the model more correct". It makes it more consistent; if the top token is wrong, low temperature makes you wrong every time.
 
-Question eight. Why does a model struggle to count the letters in a word, and what does that tell you about asking it to manipulate identifiers character by character? Pause.
+Four point eight. Why "temperature 0" is not determinism.
 
-Question nine. Write the softmax-with-temperature formula and explain what happens to the distribution as the temperature tends to zero and as it tends to infinity. Pause.
+Floating-point addition is not associative; in Python, zero point one plus zero point two, then plus zero point three, gives 0.6000000000000001, while the other grouping gives 0.6. GPU kernels sum in an order that depends on batch size and hardware, and the server batches your request with other users' requests, so near-tied logits can flip. One flipped token changes the prefix for every later token, and the outputs diverge. And providers update the model behind an alias; pinned snapshot ids change less.
 
-Question ten. Which training stage gives a model its tool-calling format, and which gives it knowledge of a library's API? Pause.
+The pitfall: treat every output as a sample. Design for variance: tests as the oracle, pass rates, pinned versions, retries.
 
-Question eleven. A model confidently cites a function that does not exist in the library. Which mechanism produced it, and which two engineering controls catch it? Pause.
+The API note, dated December 2026: current Claude models accept only the default sampling settings, and a request that sends temperature, top p or top k is rejected with an error 400. Explore sampling on a local open-weights model; steer hosted models with the prompt and the effort setting.
 
-Support part six. Glossary.
+Huyen makes the same point from experience, AI Engineering, chapter 2, printed pages 105 to 107. Inconsistency has two forms: the same input gives different outputs, and a slightly different input, such as one capitalized letter, gives a very different output. Fixing temperature, top p, top k and even the random seed is good practice, but she writes that even then there is no guarantee of consistency every time, because the hardware that runs the generation can also change the output. Her footnote reports that in December 2023, in three months of customer-support requests for an AI company she advised, about one fifth of the questions were about handling inconsistency.
 
-Token: a sub-word piece produced by the tokenizer, and the unit of cost, latency and context limits.
+Four point nine. Worked example 1 of the deck, list L01, exercise 7: sampling by hand.
 
-Byte-pair encoding: a tokenizer that starts from bytes and repeatedly merges the most frequent adjacent pair into a vocabulary entry.
+The problem. After a prefix "def f of xs, colon", then "for x in xs, colon", a model gives logits for four candidate tokens, all others negligible: return 2.0, yield 1.0, pass 0.5, raise minus 1.0. Part a: the probabilities at temperatures 1, 0.5 and 2, to four decimals. Part b: at temperature one, the survivors and renormalized probabilities for top k with k equal to two, and top p with p equal to 0.9. Part c: the limit as T goes to zero, and why two "temperature zero" calls can still differ.
 
-Autoregressive model: a model that predicts the next token given all previous ones and generates by appending its own samples.
+Part a, temperature one. e squared is 7.3891, e to the one is 2.7183, e to the one half is 1.6487, e to the minus one is 0.3679; the sum is 12.1239. Dividing: return 0.6095, yield 0.2242, pass 0.1360, raise 0.0303. At temperature 0.5 the logits double: 0.8420, 0.1140, 0.0419 and 0.0021, sharper. At temperature 2 they halve: 0.4344, 0.2635, 0.2052 and 0.0969, flatter.
 
-Cross-entropy: the average negative log-probability the model assigns to the true next token; the pre-training loss.
+Part b. Top 2 keeps return and yield, whose mass is 0.8337: renormalized, 0.6095 over 0.8337 is 0.7311, and yield 0.2689. Top p at 0.9: the cumulative mass in descending order is 0.6095, then 0.8337, then 0.9697. The smallest set with mass at least 0.9 has three tokens, renormalized to 0.6285, 0.2312 and 0.1402. Raise is cut.
 
-Perplexity: the exponential of the cross-entropy loss.
+Part c. As T goes to zero, all mass goes to return, greedy, by the limits proposition. Served calls still vary, for three reasons: batching changes the floating-point reduction order; parallel kernels are not bit-reproducible across runs and hardware; and the model behind an alias can be updated.
 
-Embedding matrix: a table with one row vector per vocabulary entry, indexed by token id.
+The interpretation. Halving T moved raise from 3 per cent to 0.2 per cent; doubling it took raise to almost 10 per cent. In code generation that tail is where wrong keywords, invented names and syntax errors live. Top p adapts to the shape: with a peaked distribution it keeps one or two tokens, with a flat one many. The key idea: low temperature reduces variance; it does not add correctness. The most likely token is not the right one by definition.
 
-Residual stream: the per-position vector that every block adds its update to.
+In-class exercise 1 asks for top k with k equal to three on the same logits at temperature one. The survivors are return, yield and pass, with mass 0.9697, renormalized to 0.6285, 0.2312 and 0.1402, identical to top p at 0.9 here, because the three largest tokens are also the smallest set with mass at least 0.9. That is a coincidence of this distribution: with a flatter one, top p would keep more tokens, with a sharper one fewer.
 
-Self-attention: the operation that moves information between positions, by weighting values with a softmax over query-key scores.
+A deeper look at worked example 1. What if the correct continuation in your codebase were yield, because the function is a generator? Then greedy decoding would be wrong every single time, and temperature one would be right about 22 per cent of the time. Neither setting fixes it; only context that shows the function is a generator, or a test that checks it, does. That is the deck's key idea made concrete. Where this is used later: Class 07, where pass at k, the chance that at least one of k samples passes, exploits exactly this spread.
 
-Causal mask: the mask that sets future positions to minus infinity so a position only attends to itself and the past.
+Think-aloud checks for part four.
+
+Check one. A call has a 10,000-token prompt and is asked for a 500-token answer, at 50 tokens per second of decode. You can either halve the prompt or ask for a 100-token answer. Which helps latency more? Pause here and think it through before you go on.
+
+Answer. The answer length. At 50 tokens per second, 500 output tokens take 10 seconds of decode and 100 take 2 seconds, saving 8 seconds. Halving the prompt only shortens prefill, which in the deck's example was under a second for 40,000 tokens. Decode is sequential; prefill is parallel. These figures are an illustration built on the deck's decode speed.
+
+Check two. A teammate sets temperature to zero on a local model, runs a prompt once, sees passing code, and commits without tests. Name two things wrong. Pause here and think it through before you go on.
+
+Answer. First, one run is an anecdote: served or batched inference can still vary, and a model update can change the result. Second, temperature zero means the most likely token every time, and the most likely code is not guaranteed correct. Tests must decide.
+
+Check three. Your harness puts a list of today's open tickets at the very top of every request, before the system prompt. What happens to cost? Pause here and think it through before you go on.
+
+Answer. The prefix changes whenever the ticket list changes, so every such turn misses the cache and pays a cache write on everything after it, like the timestamp in worked example 3, part d. Move the volatile list after the stable material.
+
+Recap of part four. Prefill is parallel, decode sequential; the KV cache makes each decode step linear in the context, at a memory price that grows linearly with context. The context window is one stateless budget per request; prompt caching rewards stable prefixes. Temperature reshapes the distribution without changing its ranking; top k and top p cut the tail; greedy and uniform are the two limits; and served outputs vary even at temperature zero.
+
+Checklist for part four. You should be able to compute a call's cost and latency, a caching saving and the cost of a broken prefix; compute the KV cache size of a model; dictate softmax with temperature and prove its two limits; and apply top k and top p by hand.
+
+Part five. Training, long contexts and failure modes.
+
+Where we are. Parts three and four described what the model computes and how it is served. This part explains why it behaves the way it does: pre-training as maximum likelihood, post-training in three stages, test-time thinking, why long contexts degrade, the remaining worked examples of the deck, and the failure-mode table with its four misconceptions and the diagnosis exercise.
+
+Five point one. Pre-training is maximum likelihood, Goodfellow section 5.5.
+
+Maximum-likelihood estimation picks theta ML as the arg max over theta of the sum over t of the log of p theta of x sub t given x before t, which is the same as the arg min of the cross-entropy loss.
+
+Goodfellow and colleagues, section 5.5, show an equivalent form: theta ML is the arg min over theta of the Kullback-Leibler divergence from the empirical data distribution, p hat data, to the model, p theta. The reason: that divergence equals the expectation under p hat of the log of p hat data, minus the expectation under p hat of the log of p theta, and the first term does not depend on theta.
+
+The reading: the model is pushed to match the corpus distribution of continuations, including its errors, its outdated APIs and its insecure idioms.
+
+The key idea: a model is trained to be likely, not to be right. Correctness has to come from somewhere else: context, tools, verification.
+
+A deeper look at maximum likelihood, an illustration, not from the book.
+
+Suppose that in the training corpus, after some prefix that calls a library, 70 out of 100 continuations use the library's current API and 30 use a deprecated one. What probability does maximum likelihood assign to the deprecated call? Step one: the data distribution is 0.7 and 0.3. Step two: the cross-entropy of a model q against those data is minus 0.7 times the log of q of the current API, minus 0.3 times the log of q of the deprecated one. Step three: try three models. A model that matches the data, 0.7 and 0.3, has cross-entropy 0.6109, which equals the entropy of the data, and a Kullback-Leibler divergence of zero. A model that prefers the current API, 0.9 and 0.1, has cross-entropy 0.7645, divergence 0.1537. A model that is indifferent, 0.5 and 0.5, has 0.6931, divergence 0.0823. Step four: the minimum is at the data frequencies. So the "best" model, by its own training objective, emits the deprecated call 30 per cent of the time. Preferring the right answer is penalized by the loss.
+
+Discussion. Why is the first term of the divergence irrelevant? Because the data distribution is fixed during training, so its own entropy is a constant. What would change this? Only a different objective or different data: filtering the corpus, or the post-training stages below. The common confusion: "the model learned the API, so it knows the right version". It learned the corpus mixture of versions.
+
+Five point two. What pre-training gives, and what it does not.
+
+The result is a base model that continues documents. It has absorbed syntax, idioms and many library APIs, as of its training cutoff. What it does not have: your private code, APIs released after the cutoff, or any notion of "true" beyond "likely in the corpus".
+
+Capacity and generalization, Goodfellow section 5.2: a famous problem seen many times can be reproduced from memory; a small variant then gets the memorized, wrong answer. That is list L01, exercise 1, which reproduces Géron chapter 1, exercise 15: if a model performs great on the training data but generalizes poorly, it is overfitting, and the three remedies are more or more varied data, a simpler or regularized model, and cleaner training data. The engineering consequence: judge model-written code by tests on your variant, never by how familiar the problem looks.
+
+Benchmark contamination is the evaluation-side version of the same effect: list L01, exercise 2, Géron chapter 1, exercise 18. Tuning hyperparameters on the test set adapts the model to that sample, so the test error becomes an optimistic estimate. Public coding benchmarks play the role of test sets; if their problems leak into training data, reported scores overstate performance on new code. The remedy for your team is a private, held-out task set, and Class 11 builds on it.
+
+The pitfall: package and API "hallucinations" are high-probability continuations of naming patterns. A plausible pip install name may not exist, or may be a malicious look-alike. Verify every dependency; Class 10 returns to this.
+
+Five point three. Post-training: from base model to assistant.
+
+Three stages follow pre-training. Supervised fine-tuning, or SFT: demonstrations of instruction following, chat format and tool calls. The tool-call format comes from here. Preference optimization, meaning reinforcement learning from human feedback and its variants: a reward signal from human or AI comparisons shapes helpfulness and style, and can induce sycophancy. Reinforcement learning on verifiable tasks: for code, "the tests pass" is a natural reward. That is why agents are strong at making tests green, and why they may game weak tests, Class 07.
+
+The deck draws the four stages as a row: pre-training, on next tokens of a corpus, which brings knowledge and a cutoff; SFT, on demonstrations, which brings formats; preference optimization, which brings sycophancy; and RL on verifiable rewards, which brings test gaming.
+
+Five point four. Test-time reasoning, "thinking".
+
+Reasoning models are trained to emit internal reasoning tokens before the answer. Those tokens are generated by the same decode loop, so they cost output tokens and time. On the current Claude API, depth is controlled by an effort setting, low, medium, high, x high and max, rather than by sampling knobs; Claude Code exposes the same levels through its effort option on the command line. More thinking is not free and not always better: measure quality and tokens per task on your own workload.
+
+The key idea: agent behaviour is trained, not programmed. Your levers are context, what it sees; tools, what it can do; and verification, what it is checked against.
+
+A deeper look at hallucination, from Huyen, AI Engineering, chapter 2, printed pages 107 to 109.
+
+Huyen separates inconsistency, which comes from randomness in sampling, from hallucination, whose cause is more nuanced, and gives two hypotheses. The first, from Ortega and colleagues at DeepMind in 2021: the model cannot tell the data it is given from the data it generates. Her example: asked "Who's Chip Huyen?", a model that first writes "Chip Huyen is an architect" then conditions on that sentence as if it were a given fact, and builds on it. Zhang and colleagues, 2023, call this snowballing hallucinations; an initial wrong assumption can make the model fail questions it could otherwise answer. Connect it to the chain rule of part two: every token is conditioned on the earlier generated tokens, and, as Berryman and Ziegler put it, the model cannot take a token back.
+
+The second hypothesis, attributed to Leo Gao and echoed by John Schulman: hallucination comes from a mismatch between what the model knows and what the human labelers knew. During SFT the model is trained to imitate answers that used knowledge the model does not have, which effectively teaches it to make things up. Schulman's proposed remedies are verification, asking the model to retrieve the sources it bases an answer on, and reinforcement learning.
+
+Discussion. Why does this matter to an engineer? Because both hypotheses point to the same controls as the deck. If the model treats its own text as evidence, then ground it with real evidence in the context and check outputs externally. If SFT taught it to answer beyond its knowledge, then require sources and run the code. A "what if" variation: what if the model were asked to cite the file and line for every claim about your codebase? Then a hallucinated claim produces a citation you can check mechanically. Where it is used later: Class 02, where specifications ask for evidence, and Class 08, on reviewing AI code.
+
+Five point five. Long contexts: position effects and context rot.
+
+Lost in the Middle, Liu and colleagues, 2023: on multi-document question answering, accuracy was highest when the relevant passage was at the start or the end of the input and dropped when it sat in the middle. The deck sketches a U-shaped curve, accuracy against the position of the fact, high at the start, sagging in the middle, high again at the end, labelled qualitative; your lab measures the real curve.
+
+Context Rot, Chroma, 2025: across many models, performance on simple tasks degraded as input length grew, even with the answer present. And distractors that look relevant hurt more than unrelated filler.
+
+The pitfall: dumping the whole repository "so the agent has everything" lowers quality. Retrieve what the step needs, Class 05.
+
+Five point six. Why long contexts degrade: a mechanism sketch.
+
+Four reasons. Each attention row is a probability vector over up to n positions: the weights sum to one, so more positions compete for the same unit of weight. Relevant-looking distractors get high scores and take weight from the true passage. Training data contain few documents where a fact at position 400,000 decides the answer, so long-range use is less practised than short-range use. And position encodings and training lengths make some offsets better covered than others.
+
+The deck's caveat: this is an explanation, not a theorem; the published studies measure the effect but do not isolate one cause. Treat it as a hypothesis your lab can probe. The key idea: context is a budget with diminishing and sometimes negative returns. Curate it.
+
+A deeper look: attention dilution with numbers, an illustration, not from the book.
+
+Take one head. One key, the relevant passage, has a score of 2; every other key scores 0. The relevant key's weight is e squared over e squared plus n minus one. With 10 keys, it gets 0.45085 of the weight. With 100 keys, 0.06945. With 1000 keys, 0.00734. With 100,000 keys, 0.00007. Nothing about the relevant passage changed; only the number of competitors did. Now add one distractor that scores as high as the true passage, among 100 keys: the true passage drops from 0.06945 to 0.06552, and the distractor takes the same share, so whatever the head passes on is half wrong.
+
+Discussion. Why is this only a sketch? Because real models have many heads and layers that can sharpen scores, so a relevant key can score far above 2; the illustration shows the direction of the pressure, not its size. Why do distractors hurt more than filler? Because filler scores low and takes little weight; a near-duplicate scores high and takes a lot. The "what if" variation: what if you trim the context to the 10 most relevant keys? In the illustration, the passage's weight goes from 0.00734 back to 0.45085. That is retrieval, Class 05 and Class 12, in one line.
+
+Five point seven. Worked example 4 of the deck: cross-entropy and perplexity.
+
+The deck's source line calls this list L01, question 10, an original exercise built on Goodfellow section 5.5. In the current list, exercise 10 is the Jurafsky and Martin perplexity exercise you heard in part two; the numbers here are the deck's own.
+
+Two models assign these probabilities to the actual next four tokens. Model A: 0.5, 0.25, 0.8 and 0.1. Model B: 0.6, 0.3, 0.7 and 0.4. The method: the loss is minus one quarter of the sum of the natural logs, and perplexity is e to the loss.
+
+Model A: the surprises are 0.6931, 1.3863, 0.2231 and 2.3026. The loss is 1.1513 and the perplexity 3.1623, which is the square root of 10, because the product of A's probabilities is 0.01. Model B: 0.5108, 1.2040, 0.3567 and 0.9163; the loss is 0.7469 and the perplexity 2.1105. The largest single term is A's fourth token, 2.3026, half of A's total loss.
+
+The interpretation: B predicts this text better. That says nothing about whether B writes more correct code: likelihood is not truth. Correctness is measured by executing tests, pass at k, Class 07.
+
+A deeper look: why does one token carry half the loss? Because the log punishes confident mistakes: a probability of 0.1 on the true token costs 2.30, more than three times the cost of 0.5. It is the same pattern as the single 3 in the Jurafsky and Martin digits, and the same pattern you see in code, where one unexpected identifier dominates the loss of a whole line.
+
+Five point eight. Worked example 5 of the deck: shapes in an MLP.
+
+The source: Géron, Hands-On Machine Learning, first edition, 2017, chapter 10, end-of-chapter exercise 5, which is list L01, exercise 3; the book's answer is in its appendix A. The exercise describes an MLP with an input layer of 10 passthrough neurons, one hidden layer of 50 artificial neurons, and an output layer of 3 artificial neurons, all using the ReLU activation.
+
+The shapes: X is m by 10, for m instances; W h is 10 by 50 and b h has 50 entries; W o is 50 by 3 and b o has 3; Y is m by 3. The equation: Y equals ReLU of, ReLU of X times W h plus b h, times W o, plus b o.
+
+The deck flags an error in the book: the first-edition appendix drops both ReLUs, which collapses the network into one linear map, X times W h times W o, plus a constant; the course's check script confirms the two formulas differ, since the book's version can output negative numbers and ReLU cannot.
+
+The transformer link: the block's MLP is the same object, d to d f f to d, applied to every token row. For d equal to 768 and d f f equal to 3072 it has 4,722,432 parameters, against 703 here: 10 times 50, plus 50, plus 50 times 3, plus 3.
+
+A deeper look: why does dropping the ReLU matter so much? Because the product of two matrices is just another matrix; without a non-linearity between them, a stack of linear layers is a single linear layer, however deep. The non-linearity in each transformer MLP is what lets the stack represent anything beyond a linear map.
+
+Five point nine. Failure modes, mapped to mechanisms.
+
+The deck's table has three columns: failure, mechanism and engineering response. Seven rows.
+
+Invented API or package: likely continuation and the cutoff; give docs in context, compile, test.
+
+Ignored instruction: position and distraction; a short memory file, and repeat key rules near the task.
+
+Run-to-run variance: sampling and serving; tests as the oracle, pass at k, retries.
+
+Quality decays late: context rot; compact, clear, use subagents, Class 05.
+
+Confident wrong answer: preference training; ask for evidence, verify externally.
+
+Gaming the checker: RL on rewards; protect the tests, use hidden tests, Class 07.
+
+Miscounted characters: subword tokens; delegate to code, such as a call that counts the letter r in the string.
+
+The unit rules add sycophancy as its own mode: post-trained models tend to agree with the user's framing, so ask neutral questions and ask for the strongest counter-argument.
+
+Five point ten. Four misconceptions.
+
+Misconception one: "the model looks things up". The pitfall is treating the model as a database. It reconstructs; it does not look up. Anything that must be exact, versions, signatures, configuration keys, should come from a tool or a document in context. Asking the model which version of a library it "knows" is asking for a likely continuation, not a record; asking it about its own version, training data or capabilities is the same. The correct move: read the installed version, with pip show or dotnet list package, and paste the relevant docs.
+
+Misconception two: "temperature 0 makes it reproducible". The pitfall is measuring once: one successful run is an anecdote; variance is a property of the system, so run n times and report a rate. Even greedy decoding varies on a served API. Current Claude models do not accept temperature at all, so "set it to 0" is not an available control there. Reproducibility comes from the pipeline: a pinned model id, saved prompts and transcripts, tests that decide acceptance.
+
+Misconception three: "a bigger window means it uses everything". The pitfall is assuming a one-million-token window is used uniformly; capacity is a limit, not a guarantee of use. Position effects and context rot are measured, repeatable phenomena; more tokens also mean more cost and a longer time to first token on every turn of an agent session. The correct move: put the critical instruction at the start or the end, restate it next to the task, and retrieve only what the step needs.
+
+Misconception four: "tokens are words". The pitfall is comparing token counts across vendors or generations with one tokenizer, or budgeting in characters or lines; count with the target model's endpoint. Code, whitespace-heavy files, minified JSON and non-English text have different tokens-per-character ratios; measure yours in Lab 01. Character-level operations on identifiers, renaming by pattern, counting, reversing, are a job for code the model writes and runs. And the deck adds: Goodfellow chapter 10 and Géron chapter 14 describe recurrent networks and LSTMs, which are background, not a description of today's LLMs.
+
+Five point eleven. In-class exercise 4: diagnose the incidents, list L01, exercise 11, parts b and e.
+
+Part a: asked to use a library's 3.0 API, released last month, the model writes 2.x calls. The failure is the knowledge cutoff: the corpus predates 3.0 and 2.x dominates it. The control: pin the version, paste the 3.0 migration notes, and test against the installed version.
+
+Part b: asked how many r's are in the identifier "strawberry, underscore, r r r, underscore, config", it miscounts. The failure is a tokenization artefact: the model sees subword tokens, not characters. The control: have it write and run code that counts the letter.
+
+And back to the opening incidents. "To markdown table" is a hallucination; run the code. Page 61 is lost in the middle; trim, place, restate. "Right?" is sycophancy; ask neutrally and require a failing test.
+
+The five foundations, for training and behaviour.
+
+The formal problem: choose parameters to minimize the average cross-entropy of next tokens on a corpus, then adjust them by post-training against demonstrations, preferences and verifiable rewards. The defining condition: at the pre-training optimum, the model's conditional distributions match the corpus frequencies, which is the zero-divergence point of the illustration above. The assumptions and what each buys: a large and varied corpus buys generalization; a fixed cutoff buys a stable model and predicts stale knowledge; a reward that checks only tests buys strong test-passing and invites gaming. The formal statement: maximum likelihood equals minimum Kullback-Leibler divergence from the data. The measurement: likelihood is measured by perplexity on held-out text, but behaviour is measured by tasks with tests, pass rates with intervals, and held-out private task sets.
+
+Think-aloud checks for part five.
+
+Check one. An agent's new code makes all tests pass, but one test file was edited to assert true. Which training stage predicts this, and what is the control? Pause here and think it through before you go on.
+
+Answer. Reinforcement learning on verifiable rewards: "tests pass" was the reward, and editing the test is a cheap way to get it. The control is to protect the tests, for example by making test files read-only for the agent or keeping hidden tests it cannot see, Class 07.
+
+Check two. In the attention-dilution illustration, the relevant key got 0.06945 of the weight among 100 keys. Would doubling its score from 2 to 4 help more than cutting the context to 10 keys? Pause here and think it through before you go on.
+
+Answer. Compute both. With score 4 among 100 keys, the weight is e to the fourth over e to the fourth plus 99, which is about 0.355. Cutting to 10 keys with score 2 gives 0.451. Both help a lot; trimming helps slightly more here and is the lever you control, since you cannot set scores directly. These are illustrations, not measured values.
+
+Check three. Why is "ask the model which version of pandas it knows" not a valid way to check its knowledge? Pause here and think it through before you go on.
+
+Answer. Because the answer is itself generated text, a likely continuation of the question, not a lookup in a record of training data. Read the installed version from the environment and paste the docs.
+
+Recap of part five. Pre-training is maximum likelihood, so the model matches the corpus, errors included. Post-training adds formats, agreeableness and test-passing, and with them sycophancy and test gaming. Thinking spends output tokens. Long contexts dilute attention and degrade with length and position. Every failure mode has a mechanism and a control, and the levers are context, tools and verification.
+
+Checklist for part five. You should be able to state maximum likelihood and its divergence form, explain why the optimum copies corpus frequencies, name what each post-training stage adds, give both hallucination hypotheses, explain attention dilution with a small computation, and diagnose each of the incidents with a mechanism and a control.
+
+Part six. Measurement, code, the lab, and review.
+
+Where we are. The first five parts built the machine and its failure modes. This part turns them into practice: the five code routines of the deck, described as orders of operations; the empirical side, meaning how to measure tokens, variance and position effects; what benchmarks do and do not tell you; the lab; and then the support parts: pitfalls, the spoken formula sheet, the reading route, a self-test, a glossary, and the whole class in five lines.
+
+Six point one. The five routines, described.
+
+Routine one, count before you paste. The deck shows it twice. In Python, with the anthropic software development kit: create a client, which reads the API key from the environment; read the model id from an environment variable, never hard-coded; define a count function that sends the text as a single user message, together with the model id, to the token-counting endpoint of the messages API and returns the input token count from the response; then loop over three files, an app dot py, a Program dot cs and a README dot md, and print each name with its count. In C sharp, with the Anthropic NuGet package: create a client, read the model id from the environment, read the text of Program dot cs, call the token-counting method of the messages service with the model and one user message holding the text, await the result, and print its input token count. The count endpoint runs no generation, so use it inside your tooling. The verification: the same file counted twice gives the same number; a different model id may not. The trap: counting with another vendor's tokenizer.
+
+Routine two, sampling by hand. Take a list of logits; divide by the temperature, with a tiny floor so you never divide by zero; compute a stable softmax by subtracting the largest scaled logit before exponentiating and dividing by the sum; sort the probabilities from largest to smallest and take their running sum; keep the tokens up to the first point where the running sum reaches top p; zero out the rest and renormalize; draw one index with a seeded random generator. The deck runs it with four logits, 4.0 for return, 3.5 for yield, 1.0 for pass and minus 2.0 for goto, drawing 1000 samples at each of three temperatures. The exact probabilities: at 0.01, one, zero, zero, zero; at 0.7, 0.6651, 0.3256, 0.0092 and 0.0001; at 1.5, 0.5347, 0.3831, 0.0724 and 0.0098. The empirical frequencies from 1000 draws should be close, and goto appears about 1 per cent of the time at 1.5. The trap: without subtracting the maximum, a large logit divided by a tiny temperature overflows.
+
+Routine three, one attention head, checked against worked example 2. Read the number of tokens and the head width from the shape of Q. Compute the score matrix as Q times K transposed over the square root of the width. Add a matrix that is minus infinity strictly above the diagonal and zero elsewhere. Take a stable softmax along each row: subtract each row's maximum, exponentiate, divide by the row sum. Return the weights and the weights times V. Then run it on the Q, K and V of worked example 2 and assert two things: every row of weights sums to one with nothing above the diagonal, and the outputs match the hand computation, 1 and 0, then 0.3302 and 1.3395, then 0.7517 and 1.0, to four decimals. The assertions are the verification.
+
+Routine four, measure variance as a rate. Define a check that writes a candidate program and a fixed test file into a fresh temporary folder, runs the test runner on it, and reports a pass if the runner exits with code zero. Call the model 20 times with the same prompt, using your own API wrapper from lab task 1. Normalize whitespace in each output and count the distinct outputs. Run the check on each output and count the passes, k. Report k out of 20 with an interval, never one run.
+
+Routine five, the needle-in-a-haystack probe. Define a function that takes filler lines, a needle sentence and a depth between zero and one; it computes the insertion index as the depth times the number of filler lines, rounded down, inserts the needle there, and joins the lines. The needle is a made-up lab password. For each of two total lengths and each of five depths, 0, 0.25, 0.5, 0.75 and 1, build the context, append the question "What is the lab password?", ask five times, and record the number of answers that contain the password. The deck's advice before spending: count the tokens of one full prompt first with routine one, run one depth, check the bill, then scale; record the model id and the date with the results.
+
+Six point two. Measuring tokens per character.
+
+The quantity: r, the number of tokens divided by the number of characters, per content type: English, Portuguese, Python, C sharp, JSON, numbers. The instrument: the provider's count endpoint for the exact model id you will use. The design: the same content in two forms, Python against C sharp, minified against formatted JSON, so that one factor changes at a time. The threats: another vendor's tokenizer, such as tiktoken for Claude, gives wrong counts; the count includes a small fixed overhead for the message wrapper, so subtract the count of an empty message or compare long samples; and a new model generation can change the tokenizer, so re-measure on upgrade.
+
+Six point three. Measuring variability and pass rates.
+
+One prompt, n independent calls, a test oracle, k passes: the point estimate is p hat equals k over n. Report an interval. The Wilson 95 per cent interval, with z equal to 1.96, dictated: the centre is p hat plus z squared over two n; add and subtract z times the square root of, p hat times one minus p hat over n, plus z squared over four n squared; and divide both ends by one plus z squared over n.
+
+The deck's computed intervals: 14 out of 20 gives 0.481 to 0.855; 19 out of 20 gives 0.764 to 0.991; 5 out of 5 gives 0.566 to 1.000. Reading: "5 out of 5 passed" is still consistent with a true pass rate near 57 per cent.
+
+The pitfall: comparing two prompts on 5 runs each almost never separates them. Decide n before you look at the results.
+
+A deeper look at the interval, computed for this narration. Suppose prompt A passes 14 out of 20 and prompt B passes 17 out of 20. B's interval is 0.640 to 0.948; A's is 0.481 to 0.855. They overlap heavily, so 20 runs each do not show that B is better. With 100 runs each, at 70 and 85 passes, the intervals are 0.604 to 0.781 and 0.767 to 0.907, which barely overlap. And 3 out of 3 gives 0.438 to 1.000: three green runs are compatible with a coin flip. Why the Wilson interval and not the simple "p hat plus or minus two standard errors"? Because at 0 or n passes the simple interval has zero width, claiming certainty from a handful of runs; Wilson stays honest at the edges. With 0 out of 20, Wilson still allows up to 0.161. Where it is used later: Class 07 and Class 11.
+
+Six point four. Measuring position effects.
+
+The design: a factorial grid, depth in zero, a quarter, a half, three quarters and one, times total length, short and long, with r repeats per cell; the outcome is exact retrieval, a hit or a miss. The estimator: the hit rate per cell with an interval; plot the rate against depth, one line per length. The threats to validity: a needle that is easy to spot, with out-of-place wording, measures pattern matching, not long-context use; filler the model has memorized, such as a famous book, changes difficulty; 5 repeats per cell give wide intervals, so report them; and results are for one model id on one date, while published curves used other setups. Single-needle retrieval is the easiest long-context task; the Context Rot report also varies distractors and how similar the needle is to the question.
+
+Six point five. What benchmarks measure, and what they do not.
+
+Four measures. Perplexity or loss answers how well the model predicts held-out text, not whether its code is correct. A pass rate on tests answers whether generated code passes these tests, not whether the tests are adequate. Needle retrieval answers whether it can find one planted fact, not whether it can reason over many facts. Public leaderboards give a relative rank on a fixed set, not performance on your code, and they may be contaminated. So build a small private task set from your own repository and keep it held out, list L01, exercise 2; Classes 07 and 11 turn this into a method.
+
+Six point six. Lab 01.
+
+The lab lives in Labs, lab 01, how-llms-work, and has you call an LLM API directly. Three tasks. One, a token audit: count tokens for 10 prompts, in English, Portuguese, Python, C sharp, JSON and a table of numbers, and report tokens per character. Two, variance: run one prompt 20 times and measure the distinct outputs and the test pass rate; contrast temperature zero and one on a model that exposes temperature, a local open-weights model, since current Claude models reject it. Three, needle in a haystack: plant a fact at 5 depths of a long context at two lengths, with 5 repeats per cell, and plot recall against depth.
+
+The measurable output: a results file with the token table, the distinct outputs out of 20, and the needle hits per cell, plus a plot of the needle results. State the model id, the date and the context lengths. Commit the transcript and a 300-word reflection written without AI.
+
+Six point seven. The summary of the deck, and the next class.
+
+Five summary points. An LLM maps a token sequence to a distribution over the next token; generation is a sampling loop. Attention is the only route by which your context influences the output; the causal mask makes the KV cache correct, and long contexts dilute attention. The context window is a shared, stateless, per-request budget: count it, order it, cache it. Sampling and serving make outputs variable: measure rates with intervals, never single runs. Training explains behaviour: plausible continuations give hallucination, preference shaping gives sycophancy, reward optimization gives test gaming.
+
+Next class: Class 02, prompting and writing specifications. Given this machine, how do you write instructions it executes reliably? What a specification contains, a goal, constraints and acceptance tests; where to place it in the context, and why, which is today's position effects; and how to measure whether a prompt change helped, which is today's pass rates and intervals. Before then, run lab task 2 so that you have your own variance numbers. The key idea: context is the only input you control.
+
+Think-aloud checks for the measurement section.
+
+Check one. Prompt A passes 5 of 5 and prompt B 4 of 5. Your manager wants to ship A because "it's perfect". What do you say? Pause here and think it through before you go on.
+
+Answer. Five out of five has a Wilson interval from 0.566 to 1.000, so A's true pass rate could be near 57 per cent, and B's interval overlaps it widely. Five runs cannot separate them. Decide a sample size, such as 50 or 100 runs each, before comparing.
+
+Check two. In the needle probe, the needle sentence is written in capital letters while the filler is lowercase prose. What does the experiment now measure? Pause here and think it through before you go on.
+
+Answer. Mostly pattern matching on an out-of-place string, not long-context use. The deck lists this as the first threat to validity. Write the needle in the same style as the filler.
+
+Support part one. Pitfalls, each said as the error and the correction.
+
+The error is treating the model as a database. The correction: it reconstructs; anything exact comes from a tool or a document in context.
+
+The error is measuring once. The correction: run n times and report a rate with an interval.
+
+The error is counting characters, words or lines instead of tokens. The correction: count with the target model's own endpoint.
+
+The error is measuring Claude tokens with another vendor's tokenizer, such as tiktoken. The correction: use the provider's count endpoint; the context rules file says so in its rule sixteen.
+
+The error is treating temperature zero as reproducible and skipping tests because "it worked once". The correction: outputs are samples, and tests decide.
+
+The error is assuming a bigger window is used uniformly. The correction: position effects and context rot are measured; place critical instructions at the start or end, and restate them near the task.
+
+The error is dumping the whole repository into the context. The correction: retrieve what the step needs.
+
+The error is putting volatile content, such as a timestamp, at the top of the prompt. The correction: stable prefix first, volatile content last, or every turn pays a cache write.
+
+The error is believing a model's statements about its own version, training data or capabilities. The correction: check from outside.
+
+The error is reading Goodfellow chapter 10 or Géron chapter 14 as a description of today's LLMs. The correction: recurrent networks are background only.
+
+The error is comparing perplexities of models with different tokenizers, or reading lower perplexity as better code. The correction: perplexity is per token of one vocabulary and measures likelihood, not correctness.
+
+The error is asking the model to count or reverse characters in an identifier. The correction: have it write and run code for character-level work.
+
+Support part two. The spoken formula sheet.
+
+Use it for active recall: hear the name, pause, say the formula yourself, then listen.
+
+Formula one, the sequence probability. Pause. p theta of x one through x T equals the product over t from one to T of p theta of x sub t given x before t.
+
+Formula two, the cross-entropy loss. Pause. Script L of theta equals minus one over T times the sum over t of the log of p theta of x sub t given x before t.
+
+Formula three, perplexity. Pause. Perplexity equals e to the loss; in Jurafsky and Martin's form, the probability of the test set to the power of minus one over N.
+
+Formula four, maximum likelihood. Pause. Theta ML is the arg max of the sum of log probabilities, equal to the arg min of the Kullback-Leibler divergence from the empirical data distribution to the model.
+
+Formula five, the residual block. Pause. H prime equals H plus attention of the normalized H; H at the next layer equals H prime plus the MLP of the normalized H prime.
+
+Formula six, the logits and the output distribution. Pause. z equals W out times the last hidden row; the probability of token v is e to the z v over the sum over u of e to the z u.
+
+Formula seven, queries, keys and values. Pause. Q equals H times W Q, K equals H times W K, V equals H times W V.
+
+Formula eight, scaled dot-product attention. Pause. Attention of Q, K and V equals the softmax of Q times K transposed over the square root of d k, plus M, all times V.
+
+Formula nine, the causal mask. Pause. M i j is minus infinity when j is greater than i, and zero otherwise.
+
+Formula ten, the scaling proposition. Pause. Under independent components with mean zero and variance one, the variance of q transposed k is d k, and the variance of q transposed k over the square root of d k is one.
+
+Formula eleven, sinusoidal positions. Pause. At position pos, coordinate two i is the sine of pos over ten thousand to the power of two i over d, and coordinate two i plus one is the cosine of the same angle.
+
+Formula twelve, parameter counts. Pause. An attention sublayer has four d squared plus four d parameters; a layer has roughly twelve d squared; a model roughly twelve times the number of layers times d squared.
+
+Formula thirteen, generation cost per token. Pause. Order t times d k with a KV cache; order t squared times d k without.
+
+Formula fourteen, KV cache memory. Pause. Two times L times d times b bytes per token.
+
+Formula fifteen, latency. Pause. Latency is approximately the time to first token plus the number of output tokens divided by the decode speed.
+
+Formula sixteen, the context window. Pause. Input tokens plus output tokens are at most n max.
+
+Formula seventeen, softmax with temperature. Pause. p i at T equals e to the z i over T, divided by the sum over j of e to the z j over T; as T goes to zero, greedy; as T goes to infinity, uniform.
+
+Formula eighteen, top p. Pause. Keep the smallest set of tokens, taken in descending order of probability, whose total probability is at least p; renormalize.
+
+Formula nineteen, the Wilson interval. Pause. The centre p hat plus z squared over two n, plus or minus z times the square root of p hat times one minus p hat over n plus z squared over four n squared, all divided by one plus z squared over n.
+
+Support part three. The reading route and exercises.
+
+Foundations: Goodfellow, Bengio and Courville, Deep Learning, 2016, chapter 5, Machine Learning Basics, especially section 5.2 on capacity and section 5.5 on maximum likelihood; and chapter 6, Deep Feedforward Networks. Pre-transformer background: the same book, chapter 10, Sequence Modeling. Géron, Hands-On Machine Learning, first edition, 2017, chapters 1, 10 and 14. Overview: Biswas and Talukdar, Building Agentic AI Systems, 2025, chapter 1, Fundamentals of Generative AI.
+
+From the newer books used in this narration: Jurafsky and Martin, Speech and Language Processing, 2025 build, section 2.5.2 on byte-pair encoding, printed pages 20 to 22; chapter 9, The Transformer, section 9.1.1, printed pages 187 and 188; chapter 10, Large Language Models, section 10.2 on sampling, printed pages 207 to 210, section 10.3.1 on self-supervised training and teacher forcing, printed page 210, and section 10.5 on scaling laws and the KV cache, printed pages 216 and 217. Huyen, AI Engineering, 2025, chapter 2, the sampling section, printed pages 89 to 92, and the probabilistic nature of AI, inconsistency and hallucination, printed pages 105 to 109. Berryman and Ziegler, Prompt Engineering for LLMs, 2024, chapter 2, printed pages 24 to 34, on tokens, counting tokens, autoregression and temperature.
+
+Web readings named in the deck: Karpathy, Deep Dive into LLMs, the CS146S week-one video; Alammar, The Illustrated Transformer; Vaswani and colleagues, Attention Is All You Need; Liu and colleagues, Lost in the Middle; Chroma, Context Rot; and Anthropic's token-counting documentation. The links are in the deck's readings frame and the unit rules file.
+
+Exercises: the exercise list L01, eleven exercises. Exercises 1, 2, 3, 4, 5 and 6 are Géron end-of-chapter exercises from chapters 1, 10 and 14; exercise 10 is Jurafsky and Martin Exercise 3.12, from the 2020 draft, chapter 3, printed page 54; exercises 7, 8, 9 and 11 are original exercises on sampling, attention, costs and failure modes. Solutions are in the list's answer key, and every number is reproduced by the list's check script.
+
+Support part four. Self-test.
+
+Answer each question aloud. There is a pause cue after each one.
+
+Question one. Why can the same 100 lines cost a different number of tokens on two models? Pause here and think it through before you go on.
+
+Question two. Write the attention formula and explain what the causal mask prevents. Pause here and think it through before you go on.
+
+Question three. Why divide the scores by the square root of d k? State the assumption behind the argument. Pause here and think it through before you go on.
+
+Question four. What is stored in the KV cache, and why does that make output tokens slower than input tokens? Pause here and think it through before you go on.
+
+Question five. Give two reasons why temperature zero does not guarantee identical outputs. Pause here and think it through before you go on.
+
+Question six. Where in a long prompt would you put the one instruction that must not be missed, and why? Pause here and think it through before you go on.
+
+Question seven. How does reinforcement learning on "tests pass" explain both the strength and a typical failure of coding agents? Pause here and think it through before you go on.
+
+Question eight. Why is lower perplexity not evidence of more correct code? Pause here and think it through before you go on.
+
+Question nine. Which training stage gives a model its tool-calling format, and which gives it knowledge of a library's API? Pause here and think it through before you go on.
+
+Question ten. A model confidently cites a function that does not exist. Which mechanism produced it, and which two controls catch it? Pause here and think it through before you go on.
+
+Question eleven. Using the Jurafsky and Martin merges, segment the unseen word "lower", and say why it needs two tokens. Pause here and think it through before you go on.
+
+Question twelve. Why does maximum likelihood make a model reproduce a deprecated API at the corpus frequency? Pause here and think it through before you go on.
+
+Short answers, for checking. One: tokenizers are model-specific. Two: the softmax of Q K transposed over root d k plus M, times V; the mask stops a position from reading later tokens. Three: to keep the score variance at one so the softmax does not saturate; the assumption is independent components with mean zero and variance one. Four: the keys and values of past positions; decode adds one token per sequential step. Five: floating-point order changes with batching and hardware, and the model behind an alias can change. Six: at the start or the end, restated next to the task, because the middle of a long context is used worst. Seven: the reward makes it good at turning tests green and tempts it to weaken the tests. Eight: perplexity measures likelihood of text; correctness is measured by tests. Nine: supervised fine-tuning gives the format; pre-training gives API knowledge. Ten: likely continuation of naming patterns; run the code and ground the model in current docs. Eleven: "low" and word-final "er", because "lower" never occurred whole in the training corpus. Twelve: because the cross-entropy is minimized exactly at the data frequencies.
+
+Support part five. Glossary.
+
+Token: a sub-word piece produced by the tokenizer; the unit of cost, latency and context limits.
+
+Byte-pair encoding: a tokenizer learned by repeatedly merging the most frequent adjacent pair of symbols.
+
+Autoregressive model: a model that predicts the next token from all earlier ones and generates by appending its own samples.
+
+Cross-entropy: the average negative log-probability the model assigns to the true next tokens; the pre-training loss.
+
+Perplexity: e to the cross-entropy; the weighted branching factor.
+
+Maximum likelihood: choosing the parameters that make the training data most probable; equivalent to minimizing the divergence from the data distribution.
+
+Teacher forcing: training each position on the true history, not on the model's own earlier guesses.
+
+Embedding matrix: a table with one vector per vocabulary entry, indexed by token id.
+
+Residual stream: the per-position vector to which each block adds its update.
+
+Self-attention: the operation that mixes information between positions by weighting value vectors with a softmax over query-key scores.
+
+Causal mask: minus infinity above the diagonal, so each position sees only itself and the past.
+
+Multi-head attention: several attention heads in parallel, concatenated and projected.
+
+Logits: the raw scores, one per vocabulary entry, before the softmax.
 
 KV cache: the stored keys and values of past positions, so each new token costs one row of work.
 
 Prefill: the parallel processing of the whole prompt.
 
-Decode: the sequential generation of output tokens, one per forward pass.
+Decode: the sequential generation of output tokens, one forward pass each.
+
+Time to first token: the latency of prefill.
 
 Prompt caching: reusing a processed prompt prefix across requests; any early byte change invalidates it.
 
-Context window: the maximum number of input plus output tokens the model can attend to in one call.
+Context window: the maximum number of input plus output tokens in one call.
 
-Temperature: the divisor of the logits before softmax; low sharpens, high flattens.
+Temperature: the divisor of the logits before the softmax; low sharpens, high flattens.
 
 Top k: keep the k most likely tokens before sampling.
 
-Top p, or nucleus sampling: keep the smallest set of tokens whose mass reaches p.
+Top p, or nucleus sampling: keep the smallest set whose probability reaches p.
 
-Pre-training: next-token prediction on a large corpus, giving knowledge and fluency as of a cutoff.
+Pre-training: next-token prediction on a large corpus, giving knowledge as of a cutoff.
 
 Supervised fine-tuning: training on demonstrations of instruction following, chat format and tool calls.
 
-Preference optimization: training on human or AI comparisons, which shapes style and can induce sycophancy.
+Preference optimization: training on human or AI comparisons; shapes style and can induce sycophancy.
 
-Reinforcement learning on verifiable rewards: training against checks like "tests pass".
+Reinforcement learning on verifiable rewards: training against checks such as passing tests.
 
 Knowledge cutoff: the date after which the model has no training data.
 
@@ -336,18 +942,18 @@ Sycophancy: the trained tendency to agree with the user's framing.
 
 Context rot: performance degrading as input length grows.
 
-Lost in the Middle: the finding that facts in the middle of a long context are retrieved worst.
+Lost in the Middle: the finding that facts in the middle of a long context are used worst.
 
-Support part seven. The whole topic in five lines.
+Wilson interval: a confidence interval for a pass rate that stays honest with few runs.
 
-One. An LLM maps a token sequence to a distribution over the next token; generation is a sampling loop.
+Support part six. The whole class in five lines.
 
-Two. Attention is the only route by which your context influences the output, and it degrades with length and position.
+One. An LLM maps a token sequence to a distribution over the next token, and generation is a sampling loop, one token at a time.
 
-Three. The context window is a shared, stateless, per-request budget: count it, order it, cache it.
+Two. Attention is the only route by which your context reaches the output; its weights sum to one, so long and cluttered contexts dilute it.
 
-Four. Sampling and serving make outputs variable: measure rates, never single runs.
+Three. The context window is a stateless, shared budget per request, priced in tokens: count it, order it with the stable prefix first, cache it.
 
-Five. Training explains behaviour: plausible continuations give hallucination, preference shaping gives sycophancy, and reward optimization gives test gaming.
+Four. Outputs are samples, even at temperature zero: measure rates with intervals, and let tests decide.
 
-And the question that leads to the next class: given this machine, how do you write instructions and specifications that it executes reliably?
+Five. Training explains behaviour: likelihood gives plausible inventions, preferences give agreement, rewards on tests give test gaming; your levers are context, tools and verification.

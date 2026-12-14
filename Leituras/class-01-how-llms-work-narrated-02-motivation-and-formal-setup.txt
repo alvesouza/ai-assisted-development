@@ -1,0 +1,169 @@
+Class 01, part 2 of 6: motivation, the four definitions, the working assumptions and the five foundations.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part two. Motivation and the formal setup.
+
+Where we are. This part covers the opening of the deck, the motivation section and the formal setup section: the agenda, where the class sits, the learning goals, the five symptoms, the concrete incident, the four definitions, the notation, the working assumptions and the pipeline picture.
+
+Two point one. Where this class sits.
+
+This is the entry point of the course; there is no previous class. The class covers the machine under every coding agent: tokens, the transformer forward pass, the context window, sampling, and how pre-training and post-training shape behaviour. The next class, Class 02, is about prompting and writing specifications, that is, what to put into the context you learn about today.
+
+The model course is Stanford CS146S. In Fall 2025, week one was "Introduction to Coding LLMs and AI Development", whose theme was what an LLM actually is. In Fall 2026, week one was "The Internals of Coding Agents". The deck also points to Cornell CS 6158's introduction to LLMs.
+
+The key idea of the opening: you do not need to train a model to use it well, but you do need a correct mental model of what it computes. Most agent failures you will meet are predictable from the facts in this deck.
+
+The agenda has thirteen items: motivation with five symptoms and one machine; the formal setup; tokenization by byte-pair encoding; the transformer forward pass; self-attention and the causal mask; prefill, decode and the KV cache; sampling; training, meaning maximum likelihood, post-training and thinking; long contexts; five worked examples, four of them from the exercise list L01; code, measurement and the empirical side; pitfalls and in-class exercises; and the lab, readings, self-check and summary.
+
+Two point two. The learning goals.
+
+By the end of this class you can do six things. One, explain what a token is and estimate how code, prose and non-English text tokenize. Two, describe the transformer forward pass and self-attention at the level of shapes and data flow, and compute one attention head by hand. Three, state what the context window contains and why every token in it costs money and attention. Four, explain sampling, meaning temperature, top k and top p, and why "temperature zero" is not a determinism guarantee. Five, distinguish pre-training, post-training and test-time "thinking". Six, predict the typical failure modes: hallucinated APIs, position effects, context rot, run-to-run variance, sycophancy and tokenization artefacts.
+
+Two point three. Five symptoms, one machine.
+
+The deck pairs five symptoms with five mechanisms. Hear them as pairs.
+
+The agent calls a method that does not exist: next-token prediction produces plausible text, not verified text.
+
+It ignores an instruction buried in a long file: attention is a finite budget, and position matters.
+
+The same prompt passes today and fails tomorrow: sampling and serving are stochastic.
+
+A 300-line paste "costs" far more than expected: billing and limits are in tokens, not characters.
+
+Quality drops late in a long session: long contexts degrade, which is called context rot.
+
+Two point four. A concrete incident, from list L01, question 11.
+
+Three things happen. You ask an agent to export a table and it writes a call to a pandas method named "to markdown table"; pandas has no such method. You paste a 120-page specification; the constraint on page 61 is ignored, while those on pages 1 and 120 are followed. You write "I think the bug is in the parser, right?"; the model agrees and edits the parser, but the bug was in the lexer.
+
+The question for today: which part of the machine produced each of these, and which engineering control catches it? By the end of the class each incident maps to one mechanism and one control. The pitfall on this frame: "the model was being lazy" or "it forgot" are not diagnoses. They do not tell you what to change.
+
+Two point five. The problem this class solves.
+
+Every later class assumes a working model of the machine. Class 02 writes specifications into the context; Class 05 curates the context under a token budget; Class 07 tests code that was sampled. Without that model, prompt changes are superstition and measurements are anecdotes. With it, you can predict cost, latency and failure modes before you run anything. The deck draws a chain of four boxes, each feeding the next: the mental model, which is Class 01; then the context and the specification, Classes 02 and 05; then tools and the loop, Classes 03, 04 and 06; then verification, Classes 07, 08 and 11.
+
+Two point six. Definition 1: vocabulary, tokens and tokenizer.
+
+A vocabulary, written as a script V, is a finite set of token strings, indexed from zero to the vocabulary size minus one. Current vocabularies have tens of thousands to a few hundred thousand entries.
+
+A tokenizer, written tau, is a deterministic map from byte strings to sequences of vocabulary entries. It takes a string s to a sequence x one through x n. It comes with a decoder, the inverse of tau, such that decoding the tokens of s gives back s exactly. In words, tokenization is lossless.
+
+The length n, the number of tokens, is what every limit and every price is measured in. And tau is model-specific: two models can give a different n for the same string.
+
+The key idea: the model never sees characters. It sees the integer sequence x one through x n.
+
+Two point seven. Definition 2: the autoregressive language model.
+
+A language model with parameters theta assigns a probability to every token sequence by the chain rule of probability. Dictated: p theta of x one through x T equals the product, over t from one to T, of p theta of x sub t given x before t, where x before t means x one through x t minus one.
+
+The chain rule is an identity, not an assumption: any distribution over sequences factors this way. The modelling choice is that one network computes every one of those conditionals; each is a vector in the simplex over the vocabulary.
+
+Generation means: draw the next token from p theta given everything so far, append it, and repeat, until an end token, a stop sequence, or the caller's maximum number of output tokens.
+
+A deeper look at Definition 2.
+
+Why is the chain rule "not an assumption"? Because it is the definition of conditional probability applied repeatedly, as in part one. The assumption is elsewhere: that a single network with a fixed set of parameters can represent all of those conditionals well, for every prefix, including prefixes it never saw. That is a bet on generalization, and part five shows where the bet fails.
+
+What breaks if you factor in a different order? Nothing mathematically: you could factor right to left. But a left-to-right factorization is what lets you generate text as it is written and, combined with the causal mask of part three, is what makes the KV cache possible.
+
+A common confusion: "the model predicts the answer". It predicts one token. An answer of 500 tokens is 500 separate draws, each conditioned on the previous draws, including any earlier mistake. Berryman and Ziegler stress the consequence: once it has put out a token, the model is committed to it and cannot erase it; it does not backtrack the way a human editor does (Prompt Engineering for LLMs, chapter 2, printed page 30). Huyen describes the same effect from the hallucination side, in part five.
+
+Where it is used later. Class 03 builds the agent loop on top of this generation loop; Class 07 treats every generated program as one sample from this distribution.
+
+Two point eight. Definition 3: training objective, cross-entropy and perplexity.
+
+Given a corpus token sequence x one through x T, the average cross-entropy, also called the negative log-likelihood, is dictated as: script L of theta equals minus one over T, times the sum over t from one to T, of the log of p theta of x sub t given x before t.
+
+Perplexity is e to the power of that loss. A model with perplexity k is, on average, as uncertain as a uniform choice among k tokens.
+
+Pre-training chooses theta hat, the value of theta that minimizes the loss, by stochastic gradient descent over a very large corpus.
+
+The pitfall: the loss measures the likelihood of text, not the correctness of code. Nothing in this definition mentions truth, tests or compilers.
+
+A deeper look at Definition 3: two worked examples.
+
+The first is from the exercise list: list L01, exercise 10, which reproduces Exercise 3.12 of Jurafsky and Martin's Speech and Language Processing, the 2020 draft, chapter 3, printed page 54; the book gives no answer. A training set of 100 digits has 91 zeros and one each of the digits 1 through 9. The test set is ten digits: nine zeros and a single 3. What is the unigram perplexity?
+
+Step one, train the model. A unigram model ignores context and uses counts: the probability of 0 is 91 over 100, which is 0.91, and each other digit gets 0.01. Check that they sum to one: 0.91 plus nine times 0.01 is one.
+
+Step two, the probability of the test set. A unigram model treats tokens as independent, so multiply: 0.91 to the power of nine, times 0.01, which is 0.0042793.
+
+Step three, perplexity. The book defines it as the probability of the test set to the power of minus one over N, with N equal to ten here. That gives 1.7253. Equivalently, the average surprise is 0.7868 bits per digit.
+
+Step four, read it. The branching factor is still ten, since any digit can follow, but the model is as uncertain as a uniform choice among about 1.73 digits. Look at where the loss comes from: each predictable zero costs 0.094 nats of surprise, the nine together 0.849, while the single 3 costs 4.605 nats, more than five times all the zeros together. One surprising token dominates the loss.
+
+For contrast, the book's own uniform case on the same pages: if all ten digits are equally likely, the perplexity is exactly 10. So perplexity is a "weighted branching factor", and the skewed model is much less perplexed by a skewed test set.
+
+The second example is an illustration, not from the book, tied to part one. The three tokens "def", "f", "(" with conditional probabilities 0.2, 0.1 and 0.9 have surprises 1.6094, 2.3026 and 0.1054. Their average, the cross-entropy, is 1.3391, and the perplexity is e to the 1.3391, which is 3.8157. The middle token, the function name, carries most of the loss: names are the hardest thing to predict, which is also why they are the most common thing to hallucinate.
+
+Discussion. Why the average and not the sum? So that losses of texts of different lengths are comparable. Why the log? Because it turns the product of the chain rule into a sum and punishes confident mistakes heavily: a probability of 0.01 on the true token costs 4.6, while 0.5 costs only 0.69. A common confusion: perplexity numbers of two vendors' models can be compared. They cannot. The book warns on printed page 37 of the 2020 draft that perplexities are only comparable if they use identical vocabularies, and two vendors' tokenizers differ. A "what if" variation: if the test set had been ten zeros, the perplexity would be 1 over 0.91, about 1.10; one rare token is what moved it to 1.73. Where it is used later: Class 11 on evals, where likelihood-based measures are contrasted with task measures such as pass rates.
+
+Two point nine. Definition 4: the context window and statelessness.
+
+The context window, n max, is the maximum number of tokens one call can attend to, input plus output: n in plus n out is at most n max.
+
+A call is a pure function of its input tokens, plus sampling randomness: the model is stateless between calls. "Conversation", "memory", "the files the agent has read": all of it exists only because the harness re-sends it as tokens in the next request.
+
+Read the limit from the Models API, the field named max input tokens, instead of hard-coding it; current Claude models list one million tokens.
+
+The key idea: if it is not in the window, the model does not know it. If it is in the window, the model may still not use it; that is the long-contexts section, in part five.
+
+A deeper look at Definition 4. Why does "input plus output" matter? Because a request that fills the window with input leaves no room for the answer: a 990,000-token prompt on a one-million-token model can produce at most 10,000 output tokens, an illustration, not from the book. Berryman and Ziegler say the same: the prompt plus the completion cannot have more tokens than the context window (chapter 2, printed page 28). What breaks without statelessness? Reproducibility and caching: if hidden server state influenced the output, the same input could legitimately give a different result, and you could not cache a prefix. The deck notes that where a vendor adds server-side conversation state, you should re-check what follows from it.
+
+Two point ten. Notation.
+
+The deck's notation table, spoken row by row. Script V and its size: the vocabulary, typically ten to the four to ten to the five entries. n: the number of tokens in the context, up to n max. d: the model, or residual, width, hundreds to thousands. L: the number of transformer blocks, or layers, tens. h and d k: the number of attention heads and the width per head, with d equal to h times d k. d f f: the MLP hidden width, often four times d. z: the logits for the next token, a vector with one entry per vocabulary item. T, sometimes tau: the sampling temperature, always above zero. The deck adds that sizes of hosted frontier models are not published; the scales are for orientation only, and worked numbers use small, stated, hypothetical shapes.
+
+Two point eleven. Working assumptions, and what each one buys.
+
+The deck has a three-column table: the assumption, what it buys, and what breaks if it is dropped. Five rows.
+
+Decoder-only and causal. It buys one model for prompt and output, and the KV cache. Without it, bidirectional models cannot generate left to right.
+
+A fixed tokenizer. It buys deterministic counts per model. Without it, counts across models differ.
+
+Stateless calls. They buy reproducible inputs and cacheable prefixes. The cost: memory must be engineered.
+
+Outputs are samples. That buys the right habit: measure rates, not single runs. Ignore it, and one green run proves little.
+
+Knowledge frozen at the cutoff. That predicts stale-API errors. Ignore it, and newer libraries look "unknown".
+
+The deck adds that these are properties of the systems you call today, stated so that you can check them.
+
+Two point twelve. The pipeline in one picture.
+
+The deck draws a row of boxes. Text, for example the line "def add of a and b", goes into the tokenizer, which produces ids x one through x n. The ids become embeddings, plus positions. They pass through L transformer blocks. Out come the logits z, one score per vocabulary entry. A sampler picks x n plus one. Then an arrow loops back to the tokenizer input: append and repeat. That loop is what autoregressive means.
+
+Two facts follow. One forward pass produces a probability distribution over the next token only. And generation is a loop, so output length drives latency.
+
+Two point thirteen. The five foundations of this class, said explicitly.
+
+First, the formal definition of the problem. Given a token sequence, produce the conditional distribution of the next token, p theta of x sub t given x before t, for every position, with one network; generate by repeated sampling.
+
+Second, the defining conditions of the solution. Training picks the parameters that minimize the average cross-entropy on the corpus, which, as part five shows, is the same as maximum likelihood and the same as minimizing the Kullback-Leibler divergence from the corpus distribution. At inference, the output at each step is a probability vector that sums to one, and the causal mask guarantees that position i depends only on tokens up to i.
+
+Third, the assumptions and what each buys: the five rows you just heard, decoder-only and causal, a fixed tokenizer, stateless calls, outputs as samples, and knowledge frozen at a cutoff.
+
+Fourth, how the results are stated formally. The class has four propositions: the variance of a scaled dot product is one; no look-ahead under the causal mask; the cost of generating one token is linear in the context length with a KV cache and quadratic without; and the two temperature limits, greedy as the temperature goes to zero and uniform as it goes to infinity.
+
+Fifth, how it is measured. Tokens are counted with the provider's count endpoint for the exact model; variance is measured as a pass rate over repeated calls with a confidence interval; position effects are measured with a needle-in-a-haystack grid. All three are in Lab 01 and in part six.
+
+Think-aloud checks for part two.
+
+Check one. A colleague says, "Our model has a one-million-token window, so I can send 999,000 tokens of code and ask for a full refactor." What is wrong? Pause here and think it through before you go on.
+
+Answer. Input plus output share the window, so at most 1,000 tokens are left for the answer, which cuts off a full refactor. And even if it fit, part five shows that fitting is not the same as being used well.
+
+Check two. Model A has perplexity 3 on your code and model B, from another vendor, has perplexity 5. Which writes better code? Pause here and think it through before you go on.
+
+Answer. You cannot tell. The two perplexities are per token of two different tokenizers, so they are not comparable, and perplexity measures likelihood of text, not correctness. Run both on a held-out task set with tests.
+
+Check three. Is "the agent read my file yesterday, so it knows the file today" true? Pause here and think it through before you go on.
+
+Answer. Not by itself. The model is stateless. The agent knows the file today only if the harness puts it, or a summary of it, into today's request.
+
+Recap of part two. Five symptoms, five mechanisms. Four definitions: the tokenizer, the autoregressive model, the cross-entropy loss with perplexity, and the context window with statelessness. Five working assumptions. The five foundations of the class.
+
+Checklist for part two. You should be able to dictate the chain-rule factorization and the cross-entropy loss, compute a perplexity by hand, say why perplexities of different vendors cannot be compared, and say what lives in the context window and who puts it there.

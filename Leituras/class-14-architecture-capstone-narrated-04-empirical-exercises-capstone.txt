@@ -1,0 +1,205 @@
+Class 14, Architecture, the AI-Native Team and Capstone, part 4 of 5: empirical side, pitfalls, exercises, capstone and wrap-up. A narrated script for listening, one track of the full class narration.
+
+Abbreviations, each expanded here once. FSA is the book Fundamentals of Software Architecture, by Richards and Ford. Hard Parts is Software Architecture: The Hard Parts, by Ford, Richards, Sadalage and Dehghani. PP is The Pragmatic Programmer, by Hunt and Thomas, first edition. AIMA is Russell and Norvig's Artificial Intelligence: A Modern Approach. An ADR is an Architecture Decision Record. CI is continuous integration. An LLM is a large language model; an SDK is a software development kit, here a provider's client library; MCP is the Model Context Protocol. MECE means mutually exclusive and collectively exhaustive. DORA is the DevOps Research and Assessment programme and its delivery metrics. Lista L14 is the course's exercise list for this class; "question 9" means a question on that list. CS146S is the Stanford course this one is modelled on.
+
+Part six. The empirical side.
+
+Six point one, measuring the capstone. The deck's table, which mirrors the Lab 14 table, lists six quantities with how each is measured and its common threat.
+
+First, ADRs written, at least three. Measured by counting the docs adr folder and linting the files. Threat: ADRs written after the fact to justify the code.
+
+Second, mutation score. Measured with mutmut, for Python, or Stryker dot NET, for C sharp, on the core modules, as in Class 07. Threats: equivalent mutants, and excluded files.
+
+Third, eval pass rate with a 95 per cent bootstrap confidence interval. Measured by resampling tasks with replacement, as in Class 11. Threats: a small suite, and tasks leaked into prompts.
+
+Fourth, security findings. Measured as found, fixed, or accepted with a reason, as in Class 10. Threat: static-analysis noise counted as findings.
+
+Fifth, CI gates on the main branch. Measured by listing the required checks and the branch protection. Threat: a gate exists but is not required.
+
+Sixth, open-source pull requests merged. Measured by a link to the merged pull request. Threat: closed or unreviewed pull requests counted.
+
+Two rules go with the table. Every number in the RESULTS dot md file needs its command and its raw output next to it. And report intervals, not single numbers, wherever there is sampling, such as evals and routing rates.
+
+Six point two, did AI spend improve delivery? Testing the claim.
+
+The estimand: the change in delivery outcomes caused by AI use, per change type.
+
+The outcomes: the DORA metrics, which are lead time, deployment frequency, change failure rate and time to restore, from Class 13; plus rework and cost per merged pull request.
+
+Not outcomes: lines generated, pull requests opened, seats bought, tokens spent. These measure activity.
+
+The design: compare like with like, the same change types and the same repos; use before and after with a control; or randomise per issue, as METR did.
+
+The threats, four of them. Perception: in the METR randomised controlled trial, developers took longer with AI allowed while believing they had been sped up; this is recorded in the evals unit rules file. Selection: AI gets used on easier tasks first. Goodhart: a metric turned into a target stops measuring, from Class 13. Hidden costs: review load and rework move off the author's clock.
+
+The key idea: CS146S Fall 2026 week 10 asks, "Does AI Spending Translate to Faster Shipping?" Test it with your own data.
+
+Recap of part six. The capstone is measured by six quantities, each with a command, raw output and its threat; and the claim that AI spend improved delivery is a causal question about outcomes, not activity, open to perception, selection, Goodhart and hidden-cost threats.
+
+Checklist for part six. You should be able to name the six capstone quantities with their threats, separate delivery outcomes from activity measures, and name the four threats to a claim that AI sped delivery up.
+
+Part seven. Pitfalls, as the deck lists them, in three groups. Each is said as the error and its correction.
+
+Pitfalls about decisions.
+
+The error is letting the agent choose by default: its first draft runs, so its architecture ships. The correction is to ask, which decisions did I make, and which did the agent make without asking?
+
+The error is ADRs written after the fact to justify what the agent built. The symptom is no rejected alternative in Context. The correction is to write the ADR before the code, with its alternatives.
+
+The error is rules in prompts with no fitness function behind them, which the next session, or the next agent, ignores. The correction is a check in CI for every checkable rule.
+
+The error is two systems of record: the decision in a chat transcript and a different one in the ADR. The correction is one system of record, linked.
+
+The error is self-approving a Proposed ADR. The correction: cost, cross-team impact or security means someone else approves.
+
+Pitfalls about trade-off analysis.
+
+The error is invented scores that look precise, such as "microservices 7.4, monolith 6.9". The weights decided, and nobody chose them; that is proposition 1. The correction is a qualitative comparison with the drivers stated.
+
+The error is non-MECE options: comparing a queue with an enterprise service bus, or omitting the obvious third option. The correction is to check the option list for overlap and holes first.
+
+The error is the out-of-context trap: a generic "service versus library" table that ignores the one factor that dominates here. The correction is to balance the correct set of trade-offs, not all available ones.
+
+The error is overwhelming evidence: twenty slides for a product owner instead of one bottom-line question. The correction is to reduce the analysis to the question the stakeholder can answer.
+
+The error is evangelism, human or generated. A fluent answer with no downside listed is a red flag. The correction is to demand the downside and the failing scenario.
+
+Pitfalls about the AI-native team and the capstone.
+
+The error is routing without evals: a gateway that routes "by feel", or on point estimates from 50 tasks, as in worked example two. The correction is routing on evals with error bars.
+
+The error is counting cost per call instead of cost per outcome. Cheap models that fail often are expensive once review time counts.
+
+The error is a capstone scope too large to test, evaluate and secure in the time. The correction: cut features, not checks.
+
+The error is a demo, not a system: no evals, no CI gates, no threat model.
+
+The error is open-source slop: an unasked-for, unexplained, untested pull request. The correction is to read the project's CONTRIBUTING file and its AI policy, and to disclose agent use where asked. A closed or unreviewed pull request does not count.
+
+The error is a handbook of impressions. The correction: every claim needs a transcript link or a number from the RESULTS file.
+
+Part eight. In-class exercises.
+
+There are four. Each question is read, then you pause, then the answer.
+
+Exercise one: Covering Your Assets. This is Lista L14, question 4. The source is Richards and Ford, Fundamentals of Software Architecture, first edition, 2020, Appendix "Self-Assessment Questions", Chapter 19, Question 1, printed page 380, PDF page 400. The book gives no answer.
+
+The question: what is the covering your assets anti-pattern? Also: part one, what are FSA's two remedies? Part two, what is the agent-era version of it, and which anti-pattern does it lead to next?
+
+Pause here and work it out before you go on.
+
+The answer. The definition, FSA printed page 282: it "occurs when an architect avoids or defers making an architecture decision out of fear of making the wrong choice."
+
+Remedy one: decide at the last responsible moment, with enough information to justify and validate the decision, but before the delay holds up the teams or becomes Analysis Paralysis.
+
+Remedy two: collaborate continually with the teams that implement the decision, so a decision that does not work in practice is noticed and adjusted quickly. The book's example is a replicated cache, where some services would need more in-process memory than was available.
+
+The agent version: "let the agent decide". No one makes the call, the first draft that runs becomes the architecture, and no reason is recorded. That produces the next anti-pattern, Groundhog Day.
+
+Exercise two: when must an ADR stay Proposed? This is Lista L14, question 6. The source is FSA, Appendix, Chapter 19, Question 7, printed page 380, PDF page 400. No answer in the book.
+
+The question: what are three basic criteria in which you would mark the status of an ADR as Proposed? Then classify two cases. Case a: adopting the LLM gateway of worked example three. Case b: switching one service's summary model inside an already approved budget.
+
+Pause here and work it out before you go on.
+
+The answer. The criteria, from FSA printed pages 287 to 288: cost above an agreed limit, covering licences, hardware, and effort measured as hours times the full-time-equivalent rate; cross-team impact; and security implications. Any one of them means the architect cannot self-approve: a lead architect or a review board approves.
+
+Case a meets all three: a recurring cost, every team's call path changes, and keys and logs are concentrated. So it is Proposed.
+
+Case b meets none, provided the budget and the data handling do not change. So the architect may set it to Accepted.
+
+Exercise three: how much control? This is FSA chapter 22, Table 22-1. Score FSA's scenario 1. Each factor is rated plus 20, toward control freak, or minus 20, toward armchair. The factors and their values: team familiarity, new team members; team size, small, 4 members; overall experience, all experienced; project complexity, relatively simple; project duration, 2 months. Give each a rating and add up the accumulated score. Then: if this team works with coding agents, what does the score suggest about how tight the rule pack and the ADR set should be?
+
+Pause here and work it out before you go on.
+
+The answer. Team familiarity, new team members: plus 20, control freak. Team size, small: minus 20, armchair. Overall experience, all experienced: minus 20, armchair. Project complexity, relatively simple: minus 20, armchair. Project duration, 2 months: minus 20, armchair. The accumulated score is plus 20 minus 20 minus 20 minus 20 minus 20, which is minus 60: armchair. That is FSA Table 22-1, printed page 333. The architect should act as a facilitator, "largely hands-off".
+
+The agent reading, which the deck labels as an analogy, not FSA's claim: a few high-value ADRs with fitness functions, not a long rule pack. Re-score when the team, the scope or the duration change. FSA itself says the scale "is not exact".
+
+Exercise four: what pushes toward distribution? This is Lista L14, question 2. The source is FSA, Appendix, Chapter 18, Question 4, printed page 379, PDF page 399. No answer in the book.
+
+The question: what factor leads an architect toward a distributed architecture? Apply it to a ticketing system whose intake needs high availability and elasticity, while monthly reporting needs neither.
+
+Pause here and work it out before you go on.
+
+The answer: different parts of the system needing different architecture characteristics, that is, more than one architecture quantum, FSA printed page 270. One set of characteristics points to a monolith, though "other factors may drive an architect toward a distributed architecture".
+
+The application: intake and reporting have two sets of characteristics, so two quanta, so distribution is justified. A uniform internal tool stays a modular monolith, which is also simpler for agents to change and to test end to end.
+
+Part nine. The capstone.
+
+Nine point one, the capstone brief. It is modelled on CS146S grading and has three parts.
+
+One, the project, worth 50 per cent. A non-trivial system built end to end with agents, in Python or C sharp. It must have a written spec, from Class 02; at least three ADRs; tests audited for weak assertions, with the mutation score reported, from Class 07; an eval suite with error bars for any LLM feature, from Class 11; CI gates for agent pull requests, from Class 13; and a threat model and static analysis in CI, from Class 10.
+
+Two, the open-source contribution, worth 30 per cent. One merged pull request to a project you do not own, made with agent help, following its contribution rules and disclosing AI use where asked. Keep the transcript.
+
+Three, the handbook chapter, worth 15 per cent here and folded into the labs. A chapter in the style of Brown CSCI 2953A on the workflows and failure modes you observed, drawn from your transcripts and from the 300-word reflections written without AI.
+
+The CS146S Fall 2026 weights are: final project 50 per cent, open-source contributions 30 per cent, weekly assignments 15 per cent, participation 5 per cent. The self-study adaptation in the unit rules file: labs 01 to 13 stand in for the weekly assignments, at 15 per cent, and the transcripts and journal stand in for participation, at 5 per cent.
+
+Nine point two, deliverables and their measurable checks. The deck's table has seven rows.
+
+The SPEC file plus three or more ADRs: the system has two or more components and one external dependency; each ADR has context, decision, consequences, rejected alternatives and a compliance line; and at least one is enforced by a fitness function.
+
+Tests: the suite is green in CI, and the mutation score is reported, from Class 07.
+
+The eval suite for the LLM feature: a pass rate with a 95 per cent bootstrap confidence interval, from Class 11.
+
+The CI pipeline: tests, lint, static analysis and evals as required checks on the main branch, from Class 13.
+
+The security review: a threat model, and findings reported as found, fixed, or accepted with justification, from Class 10.
+
+The open-source contribution: a link to the merged pull request, the transcript, and a summary of the review thread.
+
+The HANDBOOK file: 2,000 to 4,000 words, with evidence in the form of transcript links and numbers from the RESULTS file.
+
+All of it lives in the Lab 14 folder, the architecture-capstone lab, which holds a PROJECT file, the SPEC file, the docs adr folder, the HANDBOOK file, the RESULTS file, a transcript folder, and a REFLECTION file of 300 words written without AI.
+
+Nine point three, the capstone timeline, a suggested four-week plan. The deck draws it on a time axis.
+
+Week 1: the proposal, the spec, ADRs 001 to 003, and picking an open-source issue.
+
+Week 2: a walking skeleton, the CI gates, and the first evals.
+
+Week 3: features, the security review, and the open-source pull request submitted.
+
+Week 4: the eval report with confidence intervals, the handbook chapter, and the final defence.
+
+Three notes. The lab says "plan for several weeks"; stretch the plan as needed, but keep the order. Start the open-source contribution in week 1, because maintainers' response time is outside your control. And gates before features: CI, evals and fitness functions exist before the agent writes most of the code, so every agent pull request has to meet them.
+
+Recap of part nine. The capstone is a project worth 50 per cent, an open-source contribution worth 30, and a handbook chapter worth 15 here, each with measurable checks, built in four weeks with the gates in place before the features.
+
+Checklist for part nine. You should be able to list what the project must contain, state the self-study weight adaptation, name the check for each deliverable, and explain why the open-source issue starts in week 1 and why gates come before features.
+
+Part ten. Wrap-up: lab, readings, self-check, summary, the course in one loop, and what comes next.
+
+Ten point one, the lab brief. Lab 14 is "Capstone: an agent-built project, an open-source contribution, a handbook chapter", in the architecture-capstone lab folder, in Python or C sharp. Five steps. One, write the SPEC file in the Lab 02 format, with at least two components and one external dependency. Two, record at least 3 ADRs in the docs adr folder, one numbered file per decision, each with the trade-off an agent could not make for you. Three, build it with agents, using your best workflow from Lab 06. Four, audit the tests with the mutation score; add evals for any LLM feature; add CI gates; and run a security review with a threat model, using the secreview skill or the security-reviewer agent as a second reader. Five, get one open-source pull request merged, after reading the project's CONTRIBUTING file and AI policy first, and write the HANDBOOK file.
+
+The measurable output: the ADR count, the mutation score, the eval pass rate with its 95 per cent bootstrap confidence interval, security findings found, fixed and accepted, the required CI gates, and 1 merged open-source pull request.
+
+The standing rules: commit transcripts; write the REFLECTION file without AI; and the agent's tests pass your review before its code does.
+
+Ten point two, readings. The deck lists six books and five web sources; they are given as addresses in the reading-route part near the end.
+
+Ten point three, the self-check questions. The deck has nine; you will hear them as the self-test, with pauses.
+
+Ten point four, the summary, in five points. One: architecture is trade-off analysis under context the agent does not have. With no dominant option, the drivers decide, which is proposition 1: agents analyse, you decide. Two: count the quanta, decide where data lives, and default to synchronous; run the Hard Parts method qualitatively, with MECE options and a bottom line. Three: record decisions as ADRs with compliance lines, keep them where agents read them, and enforce them with fitness functions in CI. Four: AI-native teams add gateways, routing, MCP portals and shared context; route on evals with error bars and count cost per outcome, which is proposition 2. Five: effective teams have right-sized boundaries, checklists turned into hooks, peer review over approval boards, and someone who signs every merge.
+
+The key idea: agents make code cheap. Specification, verification and judgment remain scarce, and that is what this course trained.
+
+Ten point five, the course in one loop. The deck draws six boxes around an ellipse, with "one feature" in the centre and an arrow circling. Spec and context: classes 01, 02 and 05. Agent loop and tools: classes 03, 04 and 06. Verify, with tests and review: classes 07, 08 and 09. Secure and evaluate: classes 10 and 11. Ship and measure: classes 12 and 13. Decide and own: class 14. Each capstone feature goes once around this loop; the numbers are the classes that taught each step.
+
+Ten point six, what comes next: the capstone and its defence. The deck draws Class 14, architecture and team, pointing to the capstone, project, open-source pull request and handbook chapter, which points to the defence, run as a code review.
+
+There is no Class 15. What follows is the capstone, in the Lab 14 folder, graded with the rubrics of the course's assessment-style rules file, either by yourself or by a reviewer agent whose grade you then audit.
+
+The defence, in the style of Brown CSCI 1970KF: present the project as in a code review and explain any line or file the reviewer points at, without the agent; and walk through one ADR's trade-offs.
+
+Exam-style practice: Lista L14, questions 1 to 10, the self-check questions of every class, and the Brown CSCI 2953A topic list as a final self-check.
+
+The closing key idea: before you start, open the open-source issue today, and write ADR 001 before the agent writes any code.
+
+Recap of part ten. The lab turns the capstone into five steps and a measurable output; the summary is decide, record, enforce and own, plus routing on evals and cost per outcome; and the defence asks you to explain any line without the agent.
+
+Checklist for part ten. You should be able to list the five lab steps and the standing rules, place each class on the one-feature loop, and describe what the defence asks of you.

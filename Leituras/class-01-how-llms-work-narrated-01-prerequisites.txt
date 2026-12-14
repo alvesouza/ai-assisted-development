@@ -1,0 +1,71 @@
+Class 01, part 1 of 6: what you need, the prerequisites rebuilt in words.
+
+This is one track of the deep narration of this class. Mathematics is spoken in words, and every question comes with a pause cue before its answer.
+
+Part one. What you need before the class starts.
+
+This part rebuilds the facts the deck uses without stopping to explain them. If you know them, treat this as a warm-up; if any one feels shaky, replay it, because every later part leans on it. There are seven items: probability and conditional probability; logarithms and exponentials; the softmax; vectors, dot products and matrix shapes; expectation and variance of a sum; training by gradient descent; and two computing facts, floating-point arithmetic and the difference between a model and the program that calls it.
+
+Item one. Probability and conditional probability.
+
+A probability distribution over a finite set assigns each element a number between zero and one, and the numbers add up to one. The set of all such vectors is called the simplex; the deck writes it as delta, with a superscript of the vocabulary size minus one, because a vector that must sum to one has one fewer free coordinate than it has entries.
+
+A conditional probability, the probability of A given B, is the probability of A and B together, divided by the probability of B. Read it as: restrict attention to the cases where B happened, and ask how often A also happened.
+
+The chain rule of probability follows by applying that definition repeatedly. The probability of A, B and C together equals the probability of A, times the probability of B given A, times the probability of C given A and B. Nothing is assumed: it is an identity. That identity is the whole skeleton of a language model, as part two shows.
+
+A small example, an illustration, not from the book. Suppose a model gives probability 0.2 that a Python file starts with the token "def", probability 0.1 that the next token is the name "f" given "def", and probability 0.9 that the next token is an opening parenthesis given "def f". Then the probability of the three-token start "def f (" is 0.2 times 0.1 times 0.9, which is 0.018. Each factor is a conditional probability; the product is the probability of the whole sequence.
+
+Item two. Logarithms and exponentials.
+
+The natural logarithm turns products into sums: the log of a product is the sum of the logs. That is why training losses are written as sums of log probabilities rather than as a product of probabilities: a product of thousands of numbers below one underflows to zero on a computer, while the sum of their logs is a manageable negative number.
+
+The log of a probability is never above zero, because a probability is at most one. Berryman and Ziegler make the same point about the "logprobs" that APIs return: they are never bigger than zero, and a logprob of zero would mean the model is certain (Prompt Engineering for LLMs, chapter 2, printed page 33).
+
+Minus the log of a probability is a "surprise" score. Probability 0.9 gives a surprise of 0.105; probability 0.1 gives 2.303; probability 0.01 gives 4.605. Those three numbers come back in part two. The exponential function undoes the logarithm: e to the log of p is p.
+
+Item three. The softmax.
+
+A neural network produces raw scores called logits, one per possible outcome. Logits can be any real number, negative included, and they do not sum to one. The softmax turns them into a probability distribution: exponentiate each logit, then divide each result by the sum of all the exponentials. Exponentiating makes every entry positive; dividing by the sum makes them add to one.
+
+Two properties matter all class. First, the softmax keeps the order: a larger logit always gets a larger probability. Second, adding the same constant to every logit changes nothing, because the constant becomes a common factor that cancels between numerator and denominator. Code exploits that second property: it subtracts the largest logit before exponentiating, so no exponential overflows. That is the "stable softmax" you will hear about in part six.
+
+A small example, quoted from Chip Huyen's AI Engineering, chapter 2, printed page 91. Two possible tokens, A and B, with logits 1 and 2. The softmax gives about 0.27 to A and 0.73 to B. In exact terms that is e to the one, over e to the one plus e to the two, which is 0.2689 for A and 0.7311 for B. Keep that pair in mind for part four.
+
+Item four. Vectors, dot products and matrix shapes.
+
+A vector of width d is a list of d numbers. The dot product of two vectors of the same width multiplies them entry by entry and adds the products. It is large and positive when the vectors point the same way, near zero when they are unrelated, and negative when they point opposite ways. Attention is built on dot products, so "how similar are these two vectors" is the question you should hear every time a dot product appears.
+
+A matrix with n rows and d columns is called "n by d". Multiplying an n by d matrix by a d by k matrix gives an n by k matrix: the inner sizes must match and disappear. Most shape questions in this class, including the Géron exercise in part five, are answered with that single rule. "Transposed" means rows become columns.
+
+Item five. Expectation and variance of a sum.
+
+The expectation of a random quantity is its long-run average. The variance is the expected squared distance from that average. Two facts are needed. First, expectations add: the expectation of a sum is the sum of the expectations, always. Second, variances add for independent terms: if the terms of a sum are independent, the variance of the sum is the sum of the variances. Multiplying a random quantity by a constant c multiplies its variance by c squared. Those three sentences are the entire proof of why attention divides by the square root of d k, in part three.
+
+Item six. Training by gradient descent.
+
+A model has parameters, written theta. A loss function measures how badly the model does on data. Training nudges theta, step by step, in the direction that lowers the loss, using the gradient, the vector of partial derivatives. "Stochastic" gradient descent estimates that gradient on a small random batch of data at each step. You do not need the calculus for this class. You need one consequence: whatever the loss rewards is what the model becomes good at, and nothing else. If the loss rewards likely text, you get likely text.
+
+Item seven. Two computing facts.
+
+First, floating-point arithmetic. Computers store real numbers with a fixed number of binary digits, so most decimals are rounded, and the order of additions changes the rounded result. In Python, zero point one plus zero point two, then plus zero point three, gives 0.6000000000000001, while zero point one plus the sum of zero point two and zero point three gives exactly 0.6. Addition is not associative in floating point. Part four uses this to explain why "temperature zero" is not a determinism guarantee.
+
+Second, the model versus the harness. The model is a function: tokens in, a distribution over the next token out. The harness is the ordinary program around it: the chat application, the coding agent, your script. The harness decides what text to send, calls the model repeatedly, runs tools, and stores conversation history. Whenever you hear that a model "remembers" or "read a file", translate it into: the harness put those tokens into the next request.
+
+Think-aloud checks for part one.
+
+Check one. A model assigns probability 0.5 to the first token of a sequence and probability 0.5 to the second token given the first. What is the probability of the two-token sequence, and what is its total surprise in natural-log units? Pause here and think it through before you go on.
+
+Answer. By the chain rule, the sequence probability is 0.5 times 0.5, which is 0.25. The surprise of each token is minus the log of 0.5, which is 0.693, and logs turn the product into a sum, so the total is 1.386, which is also minus the log of 0.25. The two routes agree because the logarithm turns products into sums.
+
+Check two. You add 10 to every logit before the softmax. What happens to the probabilities? And what happens if you multiply every logit by 2 instead? Pause here and think it through before you go on.
+
+Answer. Adding 10 changes nothing: each exponential gets the same factor, e to the ten, which cancels in the ratio. Multiplying by 2 does change things: the gaps between logits double, so the largest logit takes more of the mass. With Huyen's logits 1 and 2, doubling gives 2 and 4, and B's probability rises from 0.7311 to 0.8808. Multiplying by 2 is exactly what dividing by a temperature of one half does, so you have just met temperature.
+
+Check three. Is the variance of the sum of 64 independent terms, each of variance 1, equal to 64 or to 8? Pause here and think it through before you go on.
+
+Answer. 64. Variances of independent terms add. The standard deviation, the square root of the variance, is 8. Dividing the sum by 8 brings its variance back to 1, because dividing by a constant c divides the variance by c squared. That is the scaling of attention in one sentence.
+
+Recap of part one. Probabilities sum to one and chain by multiplication; logs turn products into sums; the softmax turns logits into a distribution and keeps their order; dot products measure alignment; variances of independent terms add; training makes the model good at exactly what the loss rewards; floating-point addition depends on order; and the model is a stateless function inside a harness.
+
+Checklist for part one. You should be able to compute a sequence probability by the chain rule, compute a two-way softmax by hand, state the matrix-shape rule, and explain why the order of floating-point additions can change a result.

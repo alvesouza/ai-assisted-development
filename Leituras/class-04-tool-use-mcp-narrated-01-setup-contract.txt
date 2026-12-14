@@ -1,0 +1,237 @@
+Class 04, Tool Use and the Model Context Protocol, part 1 of 5: opening, formal setup and the tool contract. A narrated script for listening, one track of the full class narration.
+
+How to listen.
+
+This is the listening version of class 04 of the self-study course AI-Assisted Software Development, a course modelled on Stanford's CS146S, with code in Python and in C sharp. It is built from the rebuilt class 04 slide deck, every frame of it, and from the unit rules file for unit four, tool use and MCP. It is not a summary. Every definition, every proposition and its proof, every worked number, every pitfall and every in-class exercise from the deck is here, re-voiced for the ear.
+
+The script has nineteen parts. Parts one to twelve follow the deck in order: the opening and the motivation; the formal setup; layer one, the tool contract; layer two, tool design; layer three, MCP itself; running servers in Claude Code; five worked examples; the code; the empirical side, meaning how to measure a toolset; the deck's pitfalls; four in-class exercises; and the wrap-up, with the lab, the readings, the self-check questions and the summary. Parts thirteen to nineteen are the support parts: pitfalls said as error and correction, a spoken sheet of key rules and formulas, the implementation routines, the reading route and exercises, a self-test, a glossary, and finally the whole topic in five lines.
+
+Any mathematics and any numbers are spoken in words. The deck uses a little notation, and you will hear it said out loud: a tool is written as T, its name n, its description d, its input schema capital S, its effects E f f, and its result shape capital R; its implementation is h. The world state is sigma. V of S is the set of inputs that validate against the schema, and A sub T of sigma is the set of inputs the tool can actually carry out in state sigma. Capital D is the number of tokens taken by all tool definitions sent with one request, and capital N is the number of model calls in a session. The letter q is the probability that a reply is lost, R max is the maximum number of attempts per logical call, and p hat, equal to k over n, is a success rate on a task set.
+
+The abbreviations you need. MCP is the Model Context Protocol. LLM is a large language model. API is an application programming interface; REST is the common web style of API built on HTTP verbs such as GET, POST and PATCH. JSON is JavaScript Object Notation, the text format for structured data. JSON-RPC 2.0 is the JSON remote procedure call protocol, version 2.0, the message format MCP uses. HTTP is the hypertext transfer protocol. stdio means standard input and standard output, the two pipes of a process; standard error, or stderr, is the third. OAuth 2.1 is the open authorization standard, version 2.1. SSE means server-sent events. TLS is transport layer security. CLI is a command-line interface. SDK is a software development kit. GoF, the Gang of Four, refers to the four authors of the book Design Patterns. CI means continuous integration. UUID is a universally unique identifier. MTok means a million tokens. IDE is an integrated development environment.
+
+Code is never read aloud. Python, C sharp, shell commands, JSON messages, schemas and configuration files are each described as an order of operations: what the routine or command is for, its inputs, the steps in sequence, the output, and the one trap that breaks it. Names that matter are said as words, for example "the claude mcp add command", "the project's dot mcp json file", or "the MCPServer class".
+
+Scope notes. First, every price in the deck is a hypothetical price from exercise list L04, in US dollars per million tokens; for real prices, check the provider's pricing page. Second, the command-line scopes and flags of Claude Code were taken from its own help output, version 2.1.346; re-check them on your version. Third, the deck's observed numbers come from scratch scripts run with the Python MCP SDK, called mcp, version 2.3.0, and the C sharp SDK, ModelContextProtocol, version 2.4.1; the Anthropic API calls in code frames 1 and 7 need an API key and were not run. Fourth, defences against prompt injection are previewed here and taught properly in class 10. Fifth, the rules file lists a second book, Berryman and Ziegler, Prompt Engineering for LLMs, chapter 8, which the deck does not use; it is mentioned in the reading route.
+
+Part one. The opening, where this class sits, the learning goals, and the motivation.
+
+The agenda. The class runs in eleven blocks. One: motivation, meaning N times M integrations, and what an API-shaped toolset does to an agent. Two: the formal setup: the tool contract, effects, MCP roles, primitives, transports and configuration scopes. Three: layer one, the tool contract, with validation and strict tools. Four: layer two, tool design, with errors, pagination, standing cost and retries. Five: layer three, MCP, with sessions, the wire, errors, authorization and trust boundaries. Six: running servers in Claude Code. Seven: five worked examples, from exercise list L04 and from Biswas chapter 5. Eight: code, with the Anthropic SDK, a host bridge, an MCP server in Python and in C sharp, and a client test. Nine: the empirical side, measuring a toolset. Ten: pitfalls and in-class exercises. Eleven: Lab 04, readings, self-check and summary.
+
+Where this sits. The previous class, class 03, built the agent loop: the stop reason field, the contract between a tool use block and its tool result block, permissions, and four hand-written tools. Today assumes all of it and does not repeat it.
+
+This class treats tools as a designed product, with names, schemas, outputs, errors and token cost, and introduces the Model Context Protocol, MCP, which lets any agent use them.
+
+The next class, class 05, is context engineering and agent-ready repositories.
+
+The model course is Stanford CS146S. In Fall 2025, week two covered "Building a custom MCP server", and the week-three assignment was "Build a Custom MCP Server". In Fall 2026, week two covers MCP fundamentals and tool design for agent ergonomics, and weeks three and four cover skills versus MCP.
+
+The key idea of this frame. A tool is a prompt the model reads on every request, plus a program whose output the model reads after every call. Design both halves.
+
+The learning goals. By the end of this class you can do six things. One: state a tool as a typed contract, and say what schema validation does and does not guarantee. Two: apply tool-design principles: task-shaped tools, naming, response shape, errors that teach, pagination, token budget and idempotency. Three: explain MCP: host, client and server; tools, resources and prompts; the stdio and Streamable HTTP transports; and the session lifecycle on the wire. Four: build an MCP server in Python and in C sharp, test it with a client, and connect it to a coding agent at the right scope. Five: locate the trust boundaries: OAuth roles and no token passthrough for remote servers, and untrusted tool text for every server. Six: measure a toolset, by selection, success and tokens, and choose between an MCP server, a CLI and a skill.
+
+The rules file states its goals in its own words, and they line up with the deck's: design a tool with its name, description, input schema, output shape, error messages and token cost; explain the architecture, primitives and transports; build a Python MCP server that wraps a real API, with authentication for remote use; measure the context a toolset consumes, definitions plus typical outputs, and cut it without losing task success; and choose between an MCP server, a CLI the agent calls through bash, and a skill.
+
+The basic mechanism, as the rules file puts it. The model receives tool definitions: a name, a description, and a JSON Schema for the input. It emits a structured call. The host executes it and returns a result. The model never runs anything itself; the host is the security boundary. And tool definitions are part of the prompt prefix, paid for on every turn.
+
+Motivation, first frame: why a protocol.
+
+The deck draws two pictures side by side. On the left, three agents, A, B and C, are each wired directly to four services: GitHub, Jira, a database, and a docs service. Every agent has a line to every service, and the caption reads: N times M equals 12 custom integrations. On the right, the same three agents and the same four services, but every line now runs into a single vertical bar labelled MCP in the middle. The caption reads: N plus M equals 7 implementations.
+
+The argument in words. Take N hosts and M services. Without a shared protocol, every pair needs its own adapter, so you write N times M adapters. With one shared protocol, each side implements it once, so you write N plus M. For N equal to 3 and M equal to 4, that is 12 against 7, and the gap widens as either side grows.
+
+MCP is an open protocol, built on JSON-RPC 2.0 messages, for exposing tools, data and prompts to LLM applications. Claude Code, IDE agents and many other hosts speak it.
+
+Motivation, second frame: a concrete incident, from list L04, Question 3.
+
+An issue tracker's REST API was wrapped one tool per endpoint. There were nine tools: GET users; GET one user by id; GET projects; GET issues; GET one issue by id; POST issues, which creates an issue; PATCH one issue by id, which updates it; POST a comment on one issue; and GET labels.
+
+The task: "file a bug about login timeouts, unless one exists, and assign it to Alice".
+
+What the agent does. It calls GET users, to turn the name "alice" into an id. It calls GET issues, which returns raw payloads full of opaque ids. It calls GET labels. Then it calls POST issues.
+
+Three things go wrong. Nine definitions ride along on every turn. Each payload fills the context with fields the task never reads. And the names do not match the task, so selection is guesswork.
+
+The question for today: what should the toolset look like, how is it served to any agent, and how do we measure that it is better?
+
+Motivation, third frame: the problem this class solves, layer by layer. The deck lists five layers, and draws them as a stack of six boxes.
+
+The contract: what a valid call is, meaning the schema, and what validation cannot promise.
+
+The design: what a good call returns: its shape, its errors, its pages, its cost, and how it behaves under retries.
+
+The protocol: how a host discovers and calls tools it has never seen. That is MCP.
+
+Transport and trust: where the server runs, with whose privileges, and whose text reaches the model.
+
+Configuration and evaluation: which servers a session loads, and how you know the toolset works.
+
+The stack, read from the bottom up, is: the contract, holding name, description and schema; then design, holding shape, errors and cost; then the protocol, MCP over JSON-RPC 2.0; then transport and trust, holding stdio, HTTP and OAuth, highlighted as the risky layer; then configuration, holding scopes and per-run configs; and on top, evaluation, holding the task set, success and tokens.
+
+Recap of part one. A tool has two halves: a definition the model reads on every request, and an output it reads after every call. A shared protocol turns N times M integrations into N plus M. An API wrapped one endpoint per tool costs definitions on every turn, floods the context with unread fields, and makes selection guesswork.
+
+Checklist for part one. You should be able to explain, with the numbers 12 and 7, why a protocol reduces integration work; describe the issue-tracker incident and its three failures; and name the five layers of the class, from contract to evaluation.
+
+Part two. The formal setup.
+
+Definition 1: a tool as a typed contract.
+
+A tool, T, is a tuple of five parts, n, d, S, E f f and R, plus an implementation h.
+
+n is the name, unique in the request, and namespaced, for example tracker search issues.
+
+d is the description: what the tool does, when to use it and when not to, what each parameter means with examples, and the output format.
+
+S is the input JSON Schema: the set of well-formed argument objects.
+
+E f f is the effects: what h can change in the world. Nothing, files, or a remote system.
+
+R is the result and error shape: what comes back on success, and the error text on failure.
+
+The model reads only the name, the description and the schema. The host runs h and reads R back into the context. This refines class 03, definition 5, which had only a name, a description, a schema and an implementation.
+
+The key idea of this frame. The name, the description and the schema together are a prompt; the result R is the next prompt. Both are interfaces you design.
+
+Definition 2: valid calls and acceptable calls.
+
+V of S is the set of JSON values that validate against S: the right types, the required keys present, values inside the enums, and any bounds the schema states.
+
+A sub T of sigma is a subset of V of S: the inputs that h can carry out meaningfully in world state sigma. For example, the issue exists, the user may edit it, the date is in the future.
+
+A call with input x is valid if and only if x is in V of S. It is acceptable if and only if x is in A sub T of sigma.
+
+The host answers every call with exactly one outcome: a result, in shape R, or an error the model can read, flagged by the is error field.
+
+The pitfall of this frame. "The input matched the schema" means x is in V of S. It says nothing about A sub T of sigma. Proposition 1 makes this precise.
+
+Definition 3: the call protocol, in two dialects. The frame shows the same call twice, side by side.
+
+On the left, the Claude API dialect from class 03. The assistant message carries a tool use block with an id, toolu 01, the name issues search, and an input object whose query is "login". The next user message carries a tool result block with the same tool use id, a content string that begins "issue 7, open, Login fails", and an is error flag set to false.
+
+On the right, the MCP dialect, from host to server. The host sends a request whose method is tools call, with id 3, and parameters holding the name issues search and the arguments, query "login". The server replies with a message carrying the same id, 3, and a result whose content is a list holding one text item, the same line about issue 7, and an is error flag, false.
+
+What to take from it. It is the same contract with two hops. The model talks to the host in tool use and tool result blocks; the host talks to the server in the tools call method. The host translates between them, and code frame 2 shows how.
+
+A further detail. MCP tools may also declare an output schema; results then carry structured content. These are fields of the Tool type and of the CallToolResult type in the mcp 2.3.0 SDK.
+
+Definition 4: effects, idempotency and annotations.
+
+Read-only: the effects are empty; calling the tool never changes sigma.
+
+Idempotent: executing the call twice leaves the same state as executing it once. Written out: h sub x applied to h sub x of sigma equals h sub x of sigma, for every state sigma. Setting the label of issue 7 to "bug" is idempotent; doing it twice leaves the label "bug". Creating an issue is not; doing it twice leaves two issues.
+
+Destructive: the tool may delete or overwrite. Examples: delete branch, deploy.
+
+Open world: the tool touches systems outside the server's own domain, such as the web or email.
+
+In MCP these four properties are tool annotations: the read-only hint, the destructive hint, the idempotent hint and the open-world hint, as they are named on the wire. In the Python SDK you set them through a ToolAnnotations object with a read only hint argument; in C sharp, through the McpServerTool attribute with its ReadOnly property set to true.
+
+The pitfall. They are hints written by the server author. From a server you do not trust, a "read-only" annotation is a claim, not a guarantee; the host's permissions still decide.
+
+Definition 5: the MCP roles.
+
+The host is the LLM application: Claude Code, an IDE, or your own app. It owns the model, the loop, the permissions and the user interface.
+
+A client is a connector inside the host. There is one client per server, and each holds a one-to-one stateful connection.
+
+A server is a program that exposes capabilities, meaning tools, resources and prompts, to clients. It is either a local process or a remote service.
+
+The data layer is the JSON-RPC 2.0 messages: the lifecycle, capability negotiation, the primitives, and notifications.
+
+The transport layer is how the bytes move: stdio or Streamable HTTP, as definition 7 explains.
+
+The key idea. The model never talks to a server. The host's client does, and the host decides what the model sees.
+
+Definition 6: the MCP primitives, and who controls them. The deck gives a table of six rows; here it is as a list.
+
+Three primitives are offered by the server. Tools are controlled by the model; examples are issues search and run query. Resources are controlled by the application; examples are file contents, a schema, or an address such as issues colon slash slash 412, that is, the issues scheme followed by the issue number. Prompts are controlled by the user; an example is a "triage this issue" template, exposed as a slash command.
+
+Three more are offered by the client. Sampling: the server asks the host's LLM to generate text, for example when a server needs a summary but has no API key of its own. Roots: controlled by the user or the host, they say which directories the server may touch. Elicitation: the server asks the user a question, for example "which environment: staging or prod?".
+
+Two notes. Discovery is dynamic: the client calls the tools list, resources list and prompts list methods, and a server can send a list changed notification when its offering changes. And only tools are invoked by the model on its own; resources and prompts are surfaced by the host or the user.
+
+Definition 7: transports and the session lifecycle.
+
+Two transports. Over stdio, the host launches the server as a subprocess, and they exchange newline-delimited JSON-RPC messages on standard input and standard output; standard error is free for logs. Over Streamable HTTP, there is one HTTP endpoint; the client POSTs messages to it, the server may stream responses back, and authorization is based on OAuth 2.1.
+
+The lifecycle, in four steps. Step one: the initialize request and its reply, in which the protocol version and the capabilities are negotiated. Step two: the notifications initialized message, which has no id and gets no reply. Step three: operation, with tools list, tools call, and so on. Step four: shutdown. Over stdio, the client closes the server's standard input, waits, and then kills the process tree; that is what the mcp SDK's stdio client does.
+
+What was observed. With mcp 2.3.0, in the scratch script client test dot py, the SDK client and the SDK server negotiated protocol version 2025-11-25. The C sharp server, built on ModelContextProtocol 2.4.1, negotiated the same version with that client.
+
+Definition 8: configuration scopes in Claude Code. The deck's table has four rows.
+
+The local scope is the default: it applies to you, in this project. Use it for experiments and for servers that carry personal credentials.
+
+The project scope applies to everyone: it is written to the dot mcp json file at the repository root, which is committed. Use it for the servers the repository needs; each user approves the server on first use.
+
+The user scope applies to you, in every project. Use it for personal tools such as docs search or notes.
+
+The per-run scope is a file or JSON string passed with the mcp config flag. Use it for headless and CI runs, and to give each agent one small toolset.
+
+Two notes. A session's tool surface is the union of the servers its scopes load; the strict mcp config flag restricts it to the per-run file only. And secrets go in environment variables, never in the dot mcp json file.
+
+These scopes and flags are as printed by the claude mcp add help and the claude help, from Claude Code version 2.1.346. Re-check them on your version.
+
+The notation frame. The deck collects its symbols in one table, and you have already heard them in "How to listen". T, the tuple of n, d, S, E f f and R, with h, is a tool and its implementation, from definition 1. V of S and A sub T of sigma are the valid inputs and the acceptable inputs in state sigma, from definition 2. D is the tokens of all tool definitions sent with a request, and N is the number of model calls, or turns, in a session; both are used in proposition 3. q is the probability that a call's reply is lost, by timeout, and R max is the maximum number of attempts per logical call; both are used in proposition 4. p hat, equal to k over n, is the success rate on a task set, used on the empirical side. And once more: prices in the deck are the hypothetical ones of list L04, in US dollars per million tokens.
+
+Working assumptions, and what each one buys. The deck gives five rows, each with what it buys and what breaks if it is dropped.
+
+First assumption: the host executes, and the model only requests. It buys one place for permissions and logs. If it is dropped, a model with direct access has no gate.
+
+Second: tool definitions are re-sent with every request. It buys a predictable standing cost, N times D. Tool search and deferred loading change D, so they break this assumption on purpose.
+
+Third: tool text is untrusted. It buys a design in which injection is planned for. If it is dropped, "trusted" servers become an attack path.
+
+Fourth: the model is stateless, as in class 01. It buys the fact that a result is seen one call later, as in class 03. The deck lists nothing for what breaks.
+
+Fifth: replies can be lost. It buys planned retries. If it is dropped, you get duplicate side effects.
+
+Each row is a property of the hosts and APIs used in this course, stated so you can check it on yours.
+
+Recap of part two. A tool is a five-part contract plus an implementation; the model reads name, description and schema, the host runs the implementation and returns the result. Valid means the input matches the schema; acceptable means it can be carried out in the current state. The same call travels as tool use and tool result between model and host, and as tools call between host and server. Effects come as four MCP annotations, and they are hints, not guarantees. MCP has hosts, clients and servers; three server primitives, tools, resources and prompts, controlled by the model, the application and the user; three client features, sampling, roots and elicitation; two transports; a four-step lifecycle; and, in Claude Code, four configuration scopes.
+
+Checklist for part two. You should be able to state the five parts of a tool and say which ones the model reads; define valid and acceptable calls; translate a tool use block into a tools call request; define idempotency as an equation and give one idempotent and one non-idempotent example; name the four annotations and say why they are only hints; name the roles, the six primitives and who controls each; describe the two transports and the four lifecycle steps; and choose among the local, project, user and per-run scopes.
+
+Part three. Layer one: the tool contract.
+
+Three point one. The tool-call lifecycle inside the host.
+
+The deck draws a loop of six boxes. The model emits a tool use block, with an id, a name and an input. Box one: validate the input against the schema S. Box two: the permission check, from class 03. Box three: execute h, either as a local function or as an MCP tools call. Box four: shape the result, meaning truncate it, page it, or write the error text. Box five: the tool result block, placed in the next user message. And from there the arrow returns to the model. Two dashed failure arrows cut across: if the input is invalid, step one jumps straight to step four with an error result; if permission is denied, step two jumps to step four with an error result.
+
+Two things to take from the figure. Every path ends in exactly one tool result per tool use id, which is class 03's contract; failures are results with is error set to true. And steps one and four are today's subject; step two was class 03; step three is where MCP sits.
+
+Three point two. Proposition 1: a schema guarantees shape, not semantics.
+
+The statement. Let S be a JSON Schema and A sub T of sigma the acceptable inputs of tool T in state sigma. Validation decides membership in V of S only. Hence, part one: if x is not in V of S, the call can be rejected before h runs. But part two: x being in V of S does not imply that x is in A sub T of sigma, unless V of S is a subset of A sub T of sigma.
+
+The proof, in three steps.
+
+Step one. A validator is a function of x and S only; the state sigma is not one of its arguments. So it can decide only properties that can be expressed in S.
+
+Step two. Part one is simply the definition of validation.
+
+Step three. For part two, it is enough to exhibit one input that is in V of S but not in A sub T of sigma. Take a schema with a query that is a string and a state that is an enum. The input with query equal to the empty string and state "open" validates, as the scratch script strict schema check dot py confirmed, yet an empty search is meaningless. Similarly, get issue with number 99999 validates, and the issue does not exist in sigma. That ends the proof.
+
+Three point three. Proposition 1: consequences you can act on.
+
+First consequence: push what you can into S. Use enums, required keys, additional properties set to false, and bounds. This shrinks the gap between V of S and A sub T, the set of inputs that validate but cannot be carried out.
+
+Second: know what S cannot say. It cannot say that issue 7 exists, which is existence. It cannot say that you may close it, which is authorization. It cannot state relations between fields, or anything else that depends on sigma.
+
+Third: so h validates again, against sigma, and returns an actionable error. That is the next layer.
+
+The deck backs this with a small table, run with the jsonschema library on Draft 2020-12, in the scratch script strict schema check dot py, against the strict schema of code frame 1. Six inputs. Query "login" with state "open": valid. Query only, with no state: not valid, because state is required. An extra key, limit: not valid, because additional properties are forbidden. State "Open" with a capital O: not valid, because it is not in the enum. Query as the empty string: valid, and the deck marks it in bold. Query "zzzz-no-such-issue": valid, also in bold. The last two are exactly the inputs that pass the schema and still cannot do anything useful.
+
+The key idea. Schema checks are the cheap first gate. The tool's own checks against the world are the second, and they must speak to the model.
+
+Three point four. Proposition 2: what strict tools buy.
+
+The statement. Assume three hypotheses. H1: the tool is declared with strict set to true. H2: its schema sets additional properties to false and lists its required keys. H3: the provider's guarantee holds, that under strict mode every emitted input validates against S. Then every tool use input the host receives is in V of S; and by proposition 1, it may still lie outside A sub T of sigma.
+
+The argument. H1 and H2 are what strict mode requires. H3 is the documented guarantee. The first conclusion is H3 restated for this tool. The second conclusion is proposition 1, part two, applied to an input x that is in V of S. That ends the argument.
+
+Two practical notes. Keep host-side validation anyway: it is cheap, and it catches the non-strict tools and the MCP servers whose schemas you did not write. And on current Claude models, a forced tool choice, either "any" or a named tool, is rejected with a 400 error. Use tool choice "auto", plus strict, plus an instruction in the prompt.
+
+Recap of part three. The host runs a five-step lifecycle per call: validate, check permission, execute, shape, return; every call gets exactly one result. Proposition 1: a schema decides shape only, because the validator never sees the world state; the empty query and the nonexistent issue number both validate. Proposition 2: strict tools guarantee every input is valid, never that it is acceptable.
+
+Checklist for part three. You should be able to draw the five-step lifecycle and say where invalid and denied calls go; state and prove proposition 1, including the two counterexamples; list what a schema cannot express; read the six-row validation table; and state proposition 2 with its three hypotheses, plus the rule about forced tool choice.
